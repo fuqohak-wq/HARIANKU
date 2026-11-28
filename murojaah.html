@@ -59,6 +59,10 @@
       <button id="fullscreenToggleBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/15 hover:bg-white/25 text-white border border-white/30 transition cursor-pointer">
         🖥️ Mode Layar Penuh
       </button>
+      <button id="openArchiveBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-400/95 hover:bg-amber-300 text-amber-950 border border-amber-200 transition cursor-pointer shadow-sm">
+        <span>📦 Kotak Arsip</span>
+        <span id="headerArchiveBadge" class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-950/15 text-amber-950">0</span>
+      </button>
     </div>
   </header>
 
@@ -188,28 +192,6 @@
       </div>
     </div>
 
-    <!-- KOTAK ARSIP REKAMAN HARIAN & RIWAYAT AUDIO -->
-    <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 mb-8 space-y-4">
-      <div class="flex flex-wrap justify-between items-center gap-3 border-b border-gray-100 pb-3">
-        <div>
-          <h2 class="text-lg font-semibold text-gray-700 flex items-center gap-2 flex-wrap">
-            📦 Kotak Arsip Rekaman (Aman Tahan Error &amp; Refresh)
-            <span id="archiveCountBadge" class="bg-amber-100 text-amber-800 text-xs font-bold px-2.5 py-0.5 rounded-full">0 Hari Ini • 0 Total</span>
-          </h2>
-          <p class="text-xs text-gray-400 mt-0.5">Setiap selesai merekam otomatis masuk arsip (±30 menit/bagian). Jika hasil AI error atau terputus, ulangi kirim kapan saja dari sini.</p>
-        </div>
-        <div class="flex items-center gap-1.5 bg-gray-100 p-1 rounded-xl">
-          <button id="archiveFilterTodayBtn" type="button" class="text-xs font-bold px-3 py-1.5 rounded-lg transition bg-white text-emerald-700 shadow-2xs">
-            📅 Hari Ini (0)
-          </button>
-          <button id="archiveFilterAllBtn" type="button" class="text-xs font-bold px-3 py-1.5 rounded-lg transition text-gray-600 hover:text-gray-800">
-            🗂️ Semua Arsip (0)
-          </button>
-        </div>
-      </div>
-      <div id="archiveContainer" class="space-y-3"></div>
-    </div>
-
     <!-- DAFTAR LAPORAN RIWAYAT PER HARI (1 KARTU = 1 HARI = 1 LAYAR PENUH) -->
     <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
       <div class="flex justify-between items-center mb-4 flex-wrap gap-2">
@@ -221,10 +203,12 @@
           <p class="text-xs text-gray-400 mt-0.5">Semua sesi dalam satu hari otomatis digabung menjadi satu layar koreksi.</p>
         </div>
         <div class="flex items-center gap-2 flex-wrap">
-          <button id="deleteAllBtn" type="button" class="text-xs bg-red-50 hover:bg-red-100 text-red-600 px-3 py-1.5 rounded-lg transition font-medium border border-red-200">🗑️ Hapus Semua</button>
+          <button id="deleteAllBtn" type="button" class="text-xs bg-red-50 hover:bg-red-100 text-red-600 px-3 py-1.5 rounded-lg transition font-medium border border-red-200 disabled:opacity-50">🗑️ Hapus Semua</button>
           <button id="refreshReportsBtn" type="button" class="text-xs bg-gray-100 hover:bg-gray-200 text-gray-600 px-3 py-1.5 rounded-lg transition font-medium">🔄 Segarkan Data</button>
         </div>
       </div>
+
+      <div id="reportStatusBox" class="hidden mb-4 p-3.5 rounded-xl text-xs sm:text-sm font-medium border"></div>
 
       <div class="mb-4">
         <input type="text" id="searchInput" placeholder="🔍 Cari ayat, surah, tanggal, atau catatan koreksi..." class="w-full px-4 py-2 border border-gray-200 rounded-xl text-xs md:text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-gray-50/50" />
@@ -265,6 +249,43 @@
     </div>
     <div class="max-w-4xl mx-auto px-6 py-8">
       <div id="modalBody" class="space-y-8 pb-16"></div>
+    </div>
+  </div>
+
+  <!-- MODAL KOTAK ARSIP REKAMAN (TERPISAH DARI DAFTAR LAPORAN) -->
+  <div id="archiveModal" class="hidden fixed inset-0 z-50 bg-gray-50 overflow-y-auto h-screen w-screen">
+    <div class="sticky top-0 bg-white/95 backdrop-blur-md border-b border-gray-200 py-4 px-5 sm:px-6 flex flex-wrap justify-between items-center gap-3 z-10 shadow-sm">
+      <div class="flex items-center gap-3">
+        <span class="text-2xl sm:text-3xl">📦</span>
+        <div>
+          <h2 class="text-base sm:text-lg font-bold text-gray-800 flex items-center gap-2 flex-wrap">
+            Kotak Arsip Rekaman
+            <span id="archiveCountBadge" class="bg-amber-100 text-amber-800 text-xs font-bold px-2.5 py-0.5 rounded-full">0 Hari Ini • 0 Total</span>
+          </h2>
+          <p class="text-xs text-gray-400">Setiap selesai merekam otomatis masuk sini (±30 menit/bagian). Bisa diputar, disimpan, atau dikirim ulang jika error.</p>
+        </div>
+      </div>
+      <button id="closeArchiveModalBtn" type="button" class="bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold px-4 py-2 rounded-xl transition text-xs sm:text-sm flex items-center gap-1.5 shadow-sm">
+        ✕ Tutup Arsip
+      </button>
+    </div>
+    <div class="max-w-4xl mx-auto px-4 sm:px-6 py-6 space-y-4 pb-16">
+      <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border border-gray-200 shadow-2xs">
+        <div class="flex items-center gap-1.5 bg-gray-100 p-1 rounded-xl">
+          <button id="archiveFilterTodayBtn" type="button" class="text-xs font-bold px-3 py-1.5 rounded-lg transition bg-white text-emerald-700 shadow-2xs">
+            📅 Hari Ini (0)
+          </button>
+          <button id="archiveFilterAllBtn" type="button" class="text-xs font-bold px-3 py-1.5 rounded-lg transition text-gray-600 hover:text-gray-800">
+            🗂️ Semua Arsip (0)
+          </button>
+        </div>
+        <button id="archiveDeleteAllBtn" type="button" class="text-xs bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3 py-1.5 rounded-lg font-semibold transition">
+          🗑️ Kosongkan Arsip
+        </button>
+      </div>
+
+      <div id="archiveStatusBanner" class="hidden p-3.5 rounded-xl text-xs sm:text-sm font-medium border"></div>
+      <div id="archiveContainer" class="space-y-3"></div>
     </div>
   </div>
 
@@ -387,14 +408,21 @@
   const downloadLastBtn = document.getElementById('downloadLastBtn');
   const resendBtn = document.getElementById('resendBtn');
 
+  const openArchiveBtn = document.getElementById('openArchiveBtn');
+  const headerArchiveBadge = document.getElementById('headerArchiveBadge');
+  const archiveModal = document.getElementById('archiveModal');
+  const closeArchiveModalBtn = document.getElementById('closeArchiveModalBtn');
   const archiveCountBadge = document.getElementById('archiveCountBadge');
   const archiveFilterTodayBtn = document.getElementById('archiveFilterTodayBtn');
   const archiveFilterAllBtn = document.getElementById('archiveFilterAllBtn');
+  const archiveDeleteAllBtn = document.getElementById('archiveDeleteAllBtn');
+  const archiveStatusBanner = document.getElementById('archiveStatusBanner');
   const archiveContainer = document.getElementById('archiveContainer');
 
   const totalDataBadge = document.getElementById('totalDataBadge');
   const deleteAllBtn = document.getElementById('deleteAllBtn');
   const refreshReportsBtn = document.getElementById('refreshReportsBtn');
+  const reportStatusBox = document.getElementById('reportStatusBox');
   const searchInput = document.getElementById('searchInput');
   const containerLaporan = document.getElementById('containerLaporan');
   const paginationControls = document.getElementById('paginationControls');
@@ -545,20 +573,32 @@
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
 
-  function tampilkanStatus(title, text, styleClass, isError = false) {
-    statusHasError = isError;
-    statusBox.className = `mt-4 p-4 rounded-xl text-sm font-medium border ${styleClass}`;
-    statusBox.textContent = '';
+  function renderBannerBox(el, baseClass, title, text, styleClass) {
+    el.className = `${baseClass} ${styleClass}`;
+    el.textContent = '';
     if (title) {
       const strong = document.createElement('strong');
       strong.className = 'mr-1.5';
       strong.textContent = title;
-      statusBox.appendChild(strong);
+      el.appendChild(strong);
     }
     const span = document.createElement('span');
     span.textContent = text;
-    statusBox.appendChild(span);
-    statusBox.classList.remove('hidden');
+    el.appendChild(span);
+    el.classList.remove('hidden');
+  }
+
+  function tampilkanStatus(title, text, styleClass, isError = false) {
+    statusHasError = isError;
+    renderBannerBox(statusBox, 'mt-4 p-4 rounded-xl text-sm font-medium border', title, text, styleClass);
+    if (archiveModal && !archiveModal.classList.contains('hidden')) {
+      renderBannerBox(archiveStatusBanner, 'p-3.5 rounded-xl text-xs sm:text-sm font-medium border', title, text, styleClass);
+    }
+  }
+
+  function tampilkanStatusLaporan(title, text, styleClass, isError = false) {
+    renderBannerBox(reportStatusBox, 'mb-4 p-3.5 rounded-xl text-xs sm:text-sm font-medium border', title, text, styleClass);
+    tampilkanStatus(title, text, styleClass, isError);
   }
 
   // ========================================================================
@@ -1956,6 +1996,15 @@
     progressPercent.textContent = `${percent}%`;
     uploadProgressBar.style.width = `${percent}%`;
     retryUploadBox.classList.add('hidden');
+    if (archiveModal && !archiveModal.classList.contains('hidden')) {
+      renderBannerBox(
+        archiveStatusBanner,
+        'p-3.5 rounded-xl text-xs sm:text-sm font-medium border',
+        `${percent}%`,
+        text,
+        'bg-emerald-50 border-emerald-200 text-emerald-800'
+      );
+    }
   }
 
   function kirimSatuChunk(chunkBlob, filename, chunkIndex, totalChunks, surahHint) {
@@ -2100,8 +2149,50 @@
   });
 
   // ========================================================================
-  // KOTAK ARSIP RENDERER
+  // KOTAK ARSIP MODAL & RENDERER
   // ========================================================================
+  function bukaKotakArsipModal() {
+    mintaWakeLockPermanen();
+    archiveStatusBanner.classList.add('hidden');
+    refreshArchiveList();
+    archiveModal.classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+  }
+
+  function tutupKotakArsipModal() {
+    archiveModal.classList.add('hidden');
+    if (fullscreenModal.classList.contains('hidden') && !isPocketLocked) {
+      document.body.style.overflow = '';
+    }
+    mintaWakeLockPermanen();
+  }
+
+  openArchiveBtn.addEventListener('click', bukaKotakArsipModal);
+  closeArchiveModalBtn.addEventListener('click', tutupKotakArsipModal);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !archiveModal.classList.contains('hidden') && confirmModal.classList.contains('hidden') && pinModal.classList.contains('hidden')) {
+      tutupKotakArsipModal();
+    }
+  });
+
+  archiveDeleteAllBtn.addEventListener('click', () => {
+    if (archiveSessions.length === 0 || isUploading) return;
+    openConfirmModal(
+      '🗑️ Kosongkan Semua Kotak Arsip?',
+      `Yakin ingin menghapus semua ${archiveSessions.length} rekaman di Kotak Arsip browser ini? Aksi ini tidak memengaruhi laporan yang sudah masuk Google Sheets.`,
+      '🗑️ Ya, Kosongkan',
+      async () => {
+        for (const s of archiveSessions) {
+          await hapusArsipById(s.id);
+        }
+        archivePlayerUrls.forEach((url) => URL.revokeObjectURL(url));
+        archivePlayerUrls.clear();
+        await refreshArchiveList();
+        renderBannerBox(archiveStatusBanner, 'p-3.5 rounded-xl text-xs sm:text-sm font-medium border', '🗑️ Arsip Dikosongkan:', 'Seluruh file audio lokal di Kotak Arsip telah dihapus.', 'bg-gray-50 border-gray-200 text-gray-700');
+      }
+    );
+  });
+
   async function refreshArchiveList() {
     archiveSessions = await ambilSemuaArsip();
     renderArchiveBox();
@@ -2114,6 +2205,12 @@
     const todayKey = getLocalDateKey(new Date());
     const todaySessions = archiveSessions.filter((s) => s.dateKey === todayKey);
     const displayed = archiveFilterMode === 'today' ? todaySessions : archiveSessions;
+    const hasErrorPart = archiveSessions.some((s) => s.parts.some((p) => p.status === 'error'));
+
+    headerArchiveBadge.textContent = hasErrorPart
+      ? `${archiveSessions.length} • ⚠️`
+      : String(archiveSessions.length);
+    archiveDeleteAllBtn.classList.toggle('hidden', archiveSessions.length === 0);
 
     archiveCountBadge.textContent = `${todaySessions.length} Hari Ini • ${archiveSessions.length} Total`;
     archiveFilterTodayBtn.textContent = `📅 Hari Ini (${todaySessions.length})`;
@@ -2754,16 +2851,16 @@
         const indicesDesc = dayGroup.items.map((it) => it.sheetIndex).sort((a, b) => b - a);
         openPinModal('🔐 Hapus Laporan Hari Ini', `Masukkan Password Penghapusan untuk laporan ${dayGroup.displayDate} (Ketik: 123)`, async () => {
           try {
-            tampilkanStatus('⏳ Menghapus:', `Sedang menghapus laporan ${dayGroup.displayDate} di Google Sheets...`, 'bg-amber-50 border-amber-200 text-amber-700');
+            tampilkanStatusLaporan('⏳ Menghapus:', `Sedang menghapus laporan ${dayGroup.displayDate} di Google Sheets...`, 'bg-amber-50 border-amber-200 text-amber-700');
             for (const idx of indicesDesc) {
-              await fetch(`${GSCRIPT_GET_URL}?aksi=hapus&baris_ke=${idx}`, { method: 'GET' });
+              await panggilAksiSheets(`aksi=hapus&baris_ke=${idx}`);
+              await new Promise((r) => setTimeout(r, 250));
             }
-            setTimeout(() => {
-              tampilkanStatus('🗑️ Terhapus!', `Laporan hari ${dayGroup.displayDate} berhasil dihapus!`, 'bg-green-50 border-green-200 text-green-700');
-              muatLaporan(true);
-            }, 1500);
+            await new Promise((r) => setTimeout(r, 1200));
+            await muatLaporan(true);
+            tampilkanStatusLaporan('🗑️ Terhapus!', `Laporan hari ${dayGroup.displayDate} berhasil dihapus!`, 'bg-green-50 border-green-200 text-green-700');
           } catch (err) {
-            tampilkanStatus('❌ Gagal Hapus:', `Gagal menghapus data: ${err.message}`, 'bg-rose-50 border-rose-200 text-rose-700', true);
+            tampilkanStatusLaporan('❌ Gagal Hapus:', `Gagal menghapus data: ${err.message}`, 'bg-rose-50 border-rose-200 text-rose-700', true);
           }
         });
       });
@@ -2785,19 +2882,37 @@
     }
   }
 
+  async function panggilAksiSheets(queryString) {
+    const sep = GSCRIPT_GET_URL.includes('?') ? '&' : '?';
+    const url = `${GSCRIPT_GET_URL}${sep}${queryString}&_t=${Date.now()}`;
+    try {
+      const res = await fetch(url, { method: 'GET', cache: 'no-store' });
+      const text = await res.text().catch(() => '');
+      return { ok: res.ok, status: res.status, text };
+    } catch {
+      await fetch(url, { method: 'GET', mode: 'no-cors', cache: 'no-store' });
+      return { ok: true, status: 0, text: '' };
+    }
+  }
+
+  async function ambilDataRiwayatFresh() {
+    const sep = GSCRIPT_GET_URL.includes('?') ? '&' : '?';
+    const urlFetch = `${GSCRIPT_GET_URL}${sep}_t=${Date.now()}`;
+    const res = await fetch(urlFetch, { cache: 'no-store' });
+    const data = await res.json();
+    return Array.isArray(data) ? data : [];
+  }
+
   async function muatLaporan(isManual = false) {
     try {
       if (isManual && semuaDataRiwayat.length === 0) {
         containerLaporan.innerHTML = '<p class="text-center py-4 text-gray-400">Sedang menyegarkan data dari server...</p>';
       }
-      const cacheBuster = `_t=${Date.now()}`;
-      const urlFetch = GSCRIPT_GET_URL.includes('?') ? `${GSCRIPT_GET_URL}&${cacheBuster}` : `${GSCRIPT_GET_URL}?${cacheBuster}`;
-      const res = await fetch(urlFetch);
-      const data = await res.json();
+      const data = await ambilDataRiwayatFresh();
       const str = JSON.stringify(data);
       if (str === lastDataString && !isManual) return;
       lastDataString = str;
-      semuaDataRiwayat = (Array.isArray(data) ? data : []).map((item, idx) => ({ ...item, sheetIndex: idx }));
+      semuaDataRiwayat = data.map((item, idx) => ({ ...item, sheetIndex: idx }));
       renderLaporanPerHari();
       if (!statusHasError) progressContainer.classList.add('hidden');
     } catch (err) {
@@ -2813,15 +2928,58 @@
   refreshReportsBtn.addEventListener('click', () => muatLaporan(true));
   deleteAllBtn.addEventListener('click', () => {
     openPinModal('⚠️ Hapus Semua Riwayat Laporan', 'Masukkan Password Master untuk menghapus SEMUA riwayat di Google Sheets (Ketik: 123)', async () => {
+      deleteAllBtn.disabled = true;
+      const originalText = deleteAllBtn.textContent;
+      deleteAllBtn.textContent = '⏳ Menghapus...';
       try {
-        tampilkanStatus('⏳ Menghapus Semua:', 'Sedang menghapus seluruh riwayat di Google Sheets...', 'bg-amber-50 border-amber-200 text-amber-700');
-        await fetch(`${GSCRIPT_GET_URL}?aksi=hapus_semua`, { method: 'GET' });
-        setTimeout(() => {
-          tampilkanStatus('🗑️ Terhapus!', 'Seluruh riwayat berhasil dihapus!', 'bg-green-50 border-green-200 text-green-700');
-          muatLaporan(true);
-        }, 1500);
+        tampilkanStatusLaporan('⏳ Menghapus Semua:', 'Sedang menghapus seluruh riwayat di Google Sheets...', 'bg-amber-50 border-amber-200 text-amber-700');
+
+        // 1. Coba perintah hapus_semua pada Google Apps Script
+        try {
+          await panggilAksiSheets('aksi=hapus_semua');
+        } catch {}
+
+        await new Promise((r) => setTimeout(r, 1000));
+        let sisaData = await ambilDataRiwayatFresh();
+
+        // 2. Fallback otomatis: jika server masih menyisakan data, hapus baris per baris dari indeks terbesar ke terkecil
+        if (sisaData.length > 0) {
+          for (let pass = 0; pass < 2 && sisaData.length > 0; pass++) {
+            const totalBaris = sisaData.length;
+            for (let idx = totalBaris - 1; idx >= 0; idx--) {
+              const done = totalBaris - idx;
+              tampilkanStatusLaporan(
+                '⏳ Menghapus Semua:',
+                `Menghapus seluruh baris di Google Sheets (${done}/${totalBaris})...`,
+                'bg-amber-50 border-amber-200 text-amber-700'
+              );
+              await panggilAksiSheets(`aksi=hapus&baris_ke=${idx}`);
+              await new Promise((r) => setTimeout(r, 250));
+            }
+            await new Promise((r) => setTimeout(r, 900));
+            sisaData = await ambilDataRiwayatFresh();
+          }
+        }
+
+        lastDataString = JSON.stringify(sisaData);
+        semuaDataRiwayat = sisaData.map((item, idx) => ({ ...item, sheetIndex: idx }));
+        renderLaporanPerHari();
+
+        if (sisaData.length === 0) {
+          tampilkanStatusLaporan('🗑️ Terhapus!', 'Seluruh riwayat laporan berhasil dihapus dari Google Sheets!', 'bg-green-50 border-green-200 text-green-700');
+        } else {
+          tampilkanStatusLaporan(
+            '⚠️ Sebagian Masih Tersisa:',
+            `Masih tersisa ${sisaData.length} data di Google Sheets. Coba klik Hapus Semua sekali lagi.`,
+            'bg-rose-50 border-rose-200 text-rose-700',
+            true
+          );
+        }
       } catch (err) {
-        tampilkanStatus('❌ Gagal Hapus:', `Gagal menghapus semua data: ${err.message}`, 'bg-rose-50 border-rose-200 text-rose-700', true);
+        tampilkanStatusLaporan('❌ Gagal Hapus:', `Gagal menghapus semua data: ${err.message}`, 'bg-rose-50 border-rose-200 text-rose-700', true);
+      } finally {
+        deleteAllBtn.disabled = false;
+        deleteAllBtn.textContent = originalText;
       }
     });
   });
