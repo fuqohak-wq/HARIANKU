@@ -16,26 +16,14 @@
 <link rel="manifest" href="manifest.json">
 
 <script src="https://cdn.tailwindcss.com"></script>
-<script>
-tailwind.config = {
-  darkMode: 'class'
-};
-</script>
-<!-- Library Chart.js untuk Grafik -->
+<!-- Library Chart.js untuk Grafik Kedua -->
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
 <style>
-html {
-color-scheme: light;
-}
-html.dark {
-color-scheme: dark;
-}
 body { 
 font-family: 'Plus Jakarta Sans', sans-serif; 
 background: #070d19; 
-color: #0f172a;
 margin: 0; 
 padding: 0; 
 min-height: 100vh; 
@@ -49,7 +37,6 @@ max-width: 100%;
 height: 100vh; 
 height: 100dvh; 
 background: #f1f5f9; 
-color: #0f172a;
 display: flex; 
 flex-direction: column; 
 justify-content: space-between; 
@@ -67,8 +54,8 @@ box-sizing: border-box;
 }
 
 .dark-mode-bg { background: #050b14 !important; color: #f8fafc !important; }
-.dark-card { background: rgba(15, 23, 42, 0.78) !important; border: 1px solid rgba(255, 255, 255, 0.08) !important; color: #f8fafc !important; box-shadow: 0 4px 12px rgba(0,0,0,0.25) !important; }
-.glass-card { background: rgba(255, 255, 255, 0.94); color: #0f172a; border: 1px solid rgba(148, 163, 184, 0.35); box-shadow: 0 4px 10px rgba(15, 23, 42, 0.05); }
+.dark-card { background: rgba(15, 23, 42, 0.6) !important; border: 1px solid rgba(255, 255, 255, 0.04) !important; color: white !important; box-shadow: 0 4px 12px rgba(0,0,0,0.2) !important; }
+.glass-card { background: rgba(255, 255, 255, 0.75); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.4); box-shadow: 0 4px 10px rgba(0,0,0,0.03); }
 .scroll-ai::-webkit-scrollbar { width: 3px; }
 .scroll-ai::-webkit-scrollbar-thumb { background: rgba(147, 51, 234, 0.3); border-radius: 9px; }
 #ai-result-modal, #keuangan-modal, #english-modal { 
@@ -167,37 +154,37 @@ top: 100%;
 <!-- METRICS GRID -->
 <div class="grid grid-cols-2 gap-1.5 shrink-0">
 <div class="glass-card p-1.5 pl-2.5 rounded-xl shadow-sm border-l-4 border-orange-500 flex flex-col justify-between" id="card-kalori">
-<p class="text-[7.5px] font-extrabold text-slate-500 dark:text-slate-400 uppercase tracking-wider">🔥 Kalori In</p>
+<p class="text-[7.5px] font-extrabold text-slate-400 uppercase tracking-wider">🔥 Kalori In</p>
 <div class="flex items-baseline gap-0.5 leading-none mt-0.5">
-<h2 class="text-sm font-black text-slate-800 dark:text-white" id="val-kalori">0</h2>
-<span class="text-[7px] text-slate-500 dark:text-slate-400 font-bold">kcal</span>
+<h2 class="text-sm font-black text-slate-800" id="val-kalori">0</h2>
+<span class="text-[7px] text-slate-400 font-bold">kcal</span>
 </div>
-<div class="w-full bg-slate-200/80 dark:bg-slate-700/60 h-0.5 mt-1 rounded-full overflow-hidden">
+<div class="w-full bg-slate-200/60 h-0.5 mt-1 rounded-full overflow-hidden">
 <div id="bar-kalori" class="bg-gradient-to-r from-orange-500 to-amber-400 h-full transition-all duration-500" style="width:0%"></div>
 </div>
 </div>
 
 <div class="glass-card p-1.5 pl-2.5 rounded-xl shadow-sm border-l-4 border-emerald-500 flex flex-col justify-between" id="card-out">
-<p class="text-[7.5px] font-extrabold text-slate-500 dark:text-slate-400 uppercase tracking-wider">🏃‍♂️ Kalori Out</p>
-<div class="flex items-baseline gap-0.5 text-emerald-600 dark:text-emerald-400 leading-none mt-0.5">
+<p class="text-[7.5px] font-extrabold text-slate-400 uppercase tracking-wider">🏃‍♂️ Kalori Out</p>
+<div class="flex items-baseline gap-0.5 text-emerald-600 leading-none mt-0.5">
 <h2 class="text-sm font-black" id="val-kalori-keluar">0</h2>
-<span class="text-[7px] font-bold text-slate-500 dark:text-slate-400">kcal</span>
+<span class="text-[7px] font-bold text-slate-400">kcal</span>
 </div>
 </div>
 
 <div onclick="tambahAir()" class="glass-card p-1.5 pl-2.5 rounded-xl shadow-sm border-l-4 border-blue-500 cursor-pointer hover:scale-[1.01] active:scale-95 transition flex flex-col justify-between" id="card-air">
-<p class="text-[7.5px] font-extrabold text-slate-500 dark:text-slate-400 uppercase tracking-wider">💧 Hidrasi</p>
-<div class="flex items-baseline gap-0.5 text-blue-600 dark:text-blue-400 leading-none mt-0.5">
+<p class="text-[7.5px] font-extrabold text-slate-400 uppercase tracking-wider">💧 Hidrasi</p>
+<div class="flex items-baseline gap-0.5 text-blue-500 leading-none mt-0.5">
 <h2 class="text-sm font-black" id="val-air">0</h2>
-<span class="text-[7px] font-bold text-slate-500 dark:text-slate-400"> Gelas</span>
+<span class="text-[7px] font-bold text-slate-400"> Gelas</span>
 </div>
 </div>
 
 <div class="glass-card p-1.5 pl-2.5 rounded-xl shadow-sm border-l-4 border-rose-500 flex flex-col justify-between" id="card-hp">
-<p class="text-[7.5px] font-extrabold text-slate-500 dark:text-slate-400 uppercase tracking-wider">📱 Screen Time</p>
-<div class="flex items-baseline gap-0.5 text-rose-600 dark:text-rose-400 leading-none mt-0.5">
+<p class="text-[7.5px] font-extrabold text-slate-400 uppercase tracking-wider">📱 Screen Time</p>
+<div class="flex items-baseline gap-0.5 text-rose-500 leading-none mt-0.5">
 <h2 class="text-sm font-black" id="val-hp">0</h2>
-<span class="text-[7px] font-bold text-slate-500 dark:text-slate-400">Jam</span>
+<span class="text-[7px] font-bold text-slate-400">Jam</span>
 </div>
 </div>
 </div>
@@ -214,18 +201,18 @@ top: 100%;
 
 <div class="grid grid-cols-2 gap-1.5">
 <a href="writer.html" class="block glass-card p-1.5 rounded-xl shadow-sm hover:scale-[1.01] active:scale-95 transition flex flex-col justify-between" id="card-menulis">
-<p class="text-[7.5px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">✍️ Menulis</p>
+<p class="text-[7.5px] font-bold text-slate-400 uppercase tracking-wider">✍️ Menulis</p>
 <div class="flex justify-between items-baseline leading-none mt-0.5">
-<span class="text-[7px] text-slate-600 dark:text-slate-300 font-bold">Progres ➔</span>
-<span class="text-[10px] font-black text-indigo-600 dark:text-indigo-400" id="val-menulis">0</span>
+<span class="text-[7px] text-slate-500 font-bold">Progres ➔</span>
+<span class="text-[10px] font-black text-indigo-600" id="val-menulis">0</span>
 </div>
 </a>
 
 <a href="membaca.html" class="block glass-card p-1.5 rounded-xl shadow-sm hover:scale-[1.01] active:scale-95 transition flex flex-col justify-between" id="card-membaca">
-<p class="text-[7.5px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">📚 Membaca</p>
+<p class="text-[7.5px] font-bold text-slate-400 uppercase tracking-wider">📚 Membaca</p>
 <div class="flex justify-between items-baseline leading-none mt-0.5">
-<span class="text-[7px] text-slate-600 dark:text-slate-300 font-bold">Buka ➔</span>
-<span class="text-[10px] font-black text-emerald-600 dark:text-emerald-400">📖</span>
+<span class="text-[7px] text-slate-500 font-bold">Buka ➔</span>
+<span class="text-[10px] font-black text-emerald-600">📖</span>
 </div>
 </a>
 </div>
@@ -233,20 +220,20 @@ top: 100%;
 
 <!-- SPIRITUAL & IBADAH -->
 <div class="glass-card p-1.5 rounded-xl shadow-sm shrink-0" id="card-shalat">
-<div class="flex justify-between items-center border-b border-slate-200 dark:border-slate-700 pb-0.5 mb-0.5">
-<h3 class="text-[8.5px] font-black text-slate-800 dark:text-white" id="title-spiritual">🕌 Spiritual & Ibadah</h3>
+<div class="flex justify-between items-center border-b border-slate-100 dark:border-slate-700 pb-0.5 mb-0.5">
+<h3 class="text-[8.5px] font-black text-slate-800" id="title-spiritual">🕌 Spiritual & Ibadah</h3>
 <span id="val-konsistensi" class="text-[7.5px] font-black bg-emerald-100 text-emerald-700 px-1.5 py-0.2 rounded-full">0%</span>
 </div>
 <div class="flex justify-between text-center leading-none">
 <div class="flex items-center gap-1.5">
 <span class="text-[10px]">🕌</span>
-<span class="text-[8.5px] font-bold text-slate-700 dark:text-slate-300">Jamaah:</span>
-<span class="text-[10px] font-black text-emerald-600 dark:text-emerald-400" id="val-shalat">0/7</span>
+<span class="text-[8.5px] font-bold text-slate-600 dark:text-slate-300">Jamaah:</span>
+<span class="text-[10px] font-black text-emerald-600" id="val-shalat">0/7</span>
 </div>
 <a href="murojaah.html" id="card-murojaah" class="flex items-center gap-1.5 cursor-pointer hover:scale-105 transition">
 <span class="text-[10px]">📖</span>
-<span class="text-[8.5px] font-bold text-slate-700 dark:text-slate-300">Murojaah:</span>
-<span class="text-[10px] font-black text-emerald-600 dark:text-emerald-400" id="val-murojaah">0/3</span>
+<span class="text-[8.5px] font-bold text-slate-600 dark:text-slate-300">Murojaah:</span>
+<span class="text-[10px] font-black text-emerald-600" id="val-murojaah">0/3</span>
 </a>
 </div>
 </div>
@@ -256,7 +243,7 @@ top: 100%;
 <a href="ceramah.html" class="glass-card p-1.5 rounded-xl shadow-sm cursor-pointer hover:scale-[1.01] active:scale-95 transition flex justify-between items-center" id="card-ceramah">
 <div class="flex items-center gap-1 min-w-0">
 <span class="text-[10px] shrink-0">🎤</span>
-<span class="text-[7.5px] font-bold text-slate-700 dark:text-slate-300 truncate">Ceramah</span>
+<span class="text-[7.5px] font-bold text-slate-600 dark:text-slate-300 truncate">Ceramah</span>
 </div>
 <span id="badge-ceramah" class="text-[7.5px] font-black bg-rose-100 text-rose-700 px-1.5 rounded-md shrink-0">0</span>
 </a>
@@ -264,7 +251,7 @@ top: 100%;
 <a href="tugas.html" class="glass-card p-1.5 rounded-xl shadow-sm cursor-pointer hover:scale-[1.01] active:scale-95 transition flex justify-between items-center" id="card-todolist">
 <div class="flex items-center gap-1 min-w-0">
 <span class="text-[10px] shrink-0">📋</span>
-<span class="text-[7.5px] font-bold text-slate-700 dark:text-slate-300 truncate">Tugas</span>
+<span class="text-[7.5px] font-bold text-slate-600 dark:text-slate-300 truncate">Tugas</span>
 </div>
 <span id="badge-tugas" class="text-[7.5px] font-black bg-indigo-100 text-indigo-700 px-1.5 rounded-md shrink-0">0</span>
 </a>
@@ -272,40 +259,31 @@ top: 100%;
 <a href="kampus.html" class="glass-card p-1.5 rounded-xl shadow-sm cursor-pointer hover:scale-[1.01] active:scale-95 transition flex justify-between items-center" id="card-kampus">
 <div class="flex items-center gap-1 min-w-0">
 <span class="text-[10px] shrink-0">🎓</span>
-<span class="text-[7.5px] font-bold text-slate-700 dark:text-slate-300 truncate">Kampus</span>
+<span class="text-[7.5px] font-bold text-slate-600 dark:text-slate-300 truncate">Kampus</span>
 </div>
 <span id="badge-kampus" class="text-[7.5px] font-black bg-emerald-100 text-emerald-700 px-1.5 rounded-md shrink-0">0</span>
 </a>
 </div>
 
-<!-- GRAFIK ATAS: TREN MOOD & PRODUKTIVITAS (MODEL GARIS + TITIK WARNA-WARNI) -->
-<div class="glass-card p-2 rounded-xl shadow-sm flex flex-col justify-between shrink-0 animate-fade" id="card-grafik-riwayat">
-<div class="flex justify-between items-center mb-1">
-<span class="text-[7.5px] font-extrabold text-slate-500 dark:text-slate-400 uppercase tracking-wider">📈 Tren Mood & Produktivitas</span>
+<!-- GRAFIK TREN MOOD & PRODUKTIVITAS -->
+<div class="glass-card p-1.5 rounded-xl shadow-sm flex flex-col justify-between shrink-0 animate-fade" id="card-grafik-riwayat">
+<div class="flex justify-between items-center mb-0.5">
+<span class="text-[7.5px] font-extrabold text-slate-400 uppercase tracking-wider">📈 Tren Mood & Produktivitas</span>
 <span id="label-tren" class="text-[7px] font-black bg-blue-100 text-blue-700 px-1 rounded">MEMUAT</span>
 </div>
-<div id="container-grafik" class="w-full relative" style="height: 82px;">
-<canvas id="moodChart"></canvas>
+<div id="container-grafik" class="h-10 w-full relative flex items-end justify-between px-1">
+<svg id="grafik-svg" class="w-full h-full" viewBox="0 0 100 35" preserveAspectRatio="none">
+</svg>
 </div>
 </div>
 
-<!-- GRAFIK BAWAH: KEHADIRAN RUTINITAS (MODEL TONGKAT WARNA-WARNI) -->
+<!-- GRAFIK KEDUA: KEHADIRAN RUTINITAS HARIAN -->
 <div class="glass-card p-2 rounded-xl shadow-sm flex flex-col justify-between shrink-0 animate-fade" id="card-grafik-rutinitas">
-<div class="flex justify-between items-center mb-0.5">
-<span class="text-[7.5px] font-extrabold text-slate-500 dark:text-slate-400 uppercase tracking-wider">📊 Grafik Kehadiran Rutinitas</span>
-<div class="flex items-center gap-1.5">
-<span id="loading-rutinitas-text" class="text-[7px] font-bold text-emerald-600 dark:text-emerald-400">Memuat...</span>
-<button id="btn-refresh-rutinitas" onclick="loadRoutineChartData(true)" title="Refresh Grafik" class="text-[7px] font-black bg-emerald-600 text-white px-1.5 py-0.5 rounded-full active:scale-95 transition">🔄</button>
+<div class="flex justify-between items-center mb-1">
+<span class="text-[7.5px] font-extrabold text-slate-400 uppercase tracking-wider">📊 Grafik Kehadiran Rutinitas</span>
+<span id="loading-rutinitas-text" class="text-[7px] font-bold text-emerald-600">Memuat...</span>
 </div>
-</div>
-<div class="flex items-center gap-2 text-[6.5px] font-bold text-slate-500 dark:text-slate-400 mb-1">
-<span>🟢 Besar</span>
-<span>🔵 Bagus</span>
-<span>🟠 Sedang</span>
-<span>⚫ Agak Kecil</span>
-<span>🔴 Kecil</span>
-</div>
-<div class="w-full relative" style="height: 88px;">
+<div class="w-full relative" style="height: 100px;">
 <canvas id="rutinitasChart"></canvas>
 </div>
 </div>
@@ -320,11 +298,11 @@ top: 100%;
 </div>
 </div>
 <div class="flex-1 overflow-y-auto scroll-ai pr-1 flex flex-col justify-start">
-<div id="ai-rutinitas-loading" class="text-[8px] text-slate-600 dark:text-slate-400 font-semibold italic flex items-center gap-1.5 py-1">
+<div id="ai-rutinitas-loading" class="text-[8px] text-slate-500 font-semibold italic flex items-center gap-1.5 py-1">
 <div class="w-1.5 h-1.5 rounded-full bg-purple-600 animate-ping"></div>
 Mengkalkulasi koordinasi waktu produktif Anda...
 </div>
-<p id="ai-rutinitas-teks" onclick="tampilkanNasehatBerikutnya()" title="Klik untuk nasehat berikutnya" class="text-[11px] text-slate-800 dark:text-slate-200 font-bold leading-relaxed transition-all duration-500 ease-in-out hidden opacity-0 text-justify cursor-pointer select-none active:scale-[0.99] hover:text-purple-600 dark:hover:text-purple-400">
+<p id="ai-rutinitas-teks" onclick="tampilkanNasehatBerikutnya()" title="Klik untuk nasehat berikutnya" class="text-[11px] text-slate-700 dark:text-slate-200 font-bold leading-relaxed transition-all duration-500 ease-in-out hidden opacity-0 text-justify cursor-pointer select-none active:scale-[0.99] hover:text-purple-600 dark:hover:text-purple-400">
 Menghubungkan satelit harian...
 </p>
 </div>
@@ -523,41 +501,6 @@ const PERSONAL_AI_URL = "/api/nasehat";
 
 const API_URL = BASE_WEB_APP_URL;
 const FINANCE_API_URL = BASE_WEB_APP_URL;
-const LOG_DAILY_ENTRIES_CACHE_KEY = "fuqohak_log_daily_entries_v4";
-
-const LOG_DAILY_FALLBACK_SNAPSHOT = [
-  { tanggal: "2026-10-09", jumlah: 0 }, { tanggal: "2026-10-10", jumlah: 5 },
-  { tanggal: "2026-10-11", jumlah: 10 }, { tanggal: "2026-10-12", jumlah: 15 },
-  { tanggal: "2026-10-13", jumlah: 18 }, { tanggal: "2026-10-14", jumlah: 19 },
-  { tanggal: "2026-10-15", jumlah: 19 }, { tanggal: "2026-10-16", jumlah: 16 },
-  { tanggal: "2026-10-17", jumlah: 14 }, { tanggal: "2026-10-18", jumlah: 11 },
-  { tanggal: "2026-10-19", jumlah: 13 }, { tanggal: "2026-10-20", jumlah: 16 },
-  { tanggal: "2026-10-21", jumlah: 16 }, { tanggal: "2026-10-22", jumlah: 16 },
-  { tanggal: "2026-10-23", jumlah: 12 }, { tanggal: "2026-10-24", jumlah: 13 },
-  { tanggal: "2026-10-25", jumlah: 12 }, { tanggal: "2026-10-26", jumlah: 13 },
-  { tanggal: "2026-10-27", jumlah: 7 }, { tanggal: "2026-10-28", jumlah: 13 },
-  { tanggal: "2026-10-29", jumlah: 11 }, { tanggal: "2026-10-30", jumlah: 16 },
-  { tanggal: "2026-10-31", jumlah: 15 }, { tanggal: "2026-11-01", jumlah: 16 },
-  { tanggal: "2026-11-02", jumlah: 17 }, { tanggal: "2026-11-03", jumlah: 15 },
-  { tanggal: "2026-11-04", jumlah: 5 }, { tanggal: "2026-11-05", jumlah: 14 },
-  { tanggal: "2026-11-06", jumlah: 14 }, { tanggal: "2026-11-07", jumlah: 4 },
-  { tanggal: "2026-11-08", jumlah: 14 }, { tanggal: "2026-11-09", jumlah: 17 },
-  { tanggal: "2026-11-10", jumlah: 18 }, { tanggal: "2026-11-11", jumlah: 17 },
-  { tanggal: "2026-11-12", jumlah: 1 }, { tanggal: "2026-11-13", jumlah: 0 },
-  { tanggal: "2026-11-14", jumlah: 0 }, { tanggal: "2026-11-15", jumlah: 0 },
-  { tanggal: "2026-11-16", jumlah: 16 }, { tanggal: "2026-11-17", jumlah: 19 },
-  { tanggal: "2026-11-18", jumlah: 17 }, { tanggal: "2026-11-19", jumlah: 18 },
-  { tanggal: "2026-11-20", jumlah: 15 }, { tanggal: "2026-11-21", jumlah: 9 },
-  { tanggal: "2026-11-22", jumlah: 11 }, { tanggal: "2026-11-23", jumlah: 13 },
-  { tanggal: "2026-11-24", jumlah: 6 }, { tanggal: "2026-11-25", jumlah: 1 },
-  { tanggal: "2026-11-26", jumlah: 4 }, { tanggal: "2026-11-27", jumlah: 6 },
-  { tanggal: "2026-11-28", jumlah: 14 }, { tanggal: "2026-11-29", jumlah: 5 },
-  { tanggal: "2026-11-30", jumlah: 3 }, { tanggal: "2026-12-01", jumlah: 2 },
-  { tanggal: "2026-12-02", jumlah: 1 }, { tanggal: "2026-12-03", jumlah: 0 },
-  { tanggal: "2026-12-04", jumlah: 0 }, { tanggal: "2026-12-05", jumlah: 0 },
-  { tanggal: "2026-12-06", jumlah: 0 }, { tanggal: "2026-12-07", jumlah: 1 },
-  { tanggal: "2026-12-08", jumlah: 2 }, { tanggal: "2026-12-09", jumlah: 14 }
-];
 
 const KUMPULAN_TEMA = [
 "linear-gradient(135deg, #1e56e3 0%, #0369a1 100%)",
@@ -611,25 +554,18 @@ lastUpdated: 0
 let localAiAdvices = [];
 let currentAdviceIndex = 0;
 let aiRotationInterval = null;
-let moodChartInstance = null;
 let rutinitasChartInstance = null;
-let lastRoutineEntries = [];
 
 window.onload = function() {
-  localStorage.removeItem("fuqohak_routine_chart_cache");
-  localStorage.removeItem("fuqohak_log_daily_chart_cache_v2");
-  localStorage.removeItem("fuqohak_log_daily_values_v3");
-
   initWaterLocal();
   tentukanKalenderDasar();
   terapkanSistemTema();
   evaluasiVisualModeMalam();
   
   muatDataDariOffline(); 
-  renderRoutineChartFromCacheInstant();
   inisialisasiRotasiNasehatLokal();
   muatNasehatLatarBelakang();
-  loadRoutineChartData(false);
+  loadRoutineChartData();
 
   sinkronisasiDataLatarBelakangLegacy();
   setInterval(sinkronisasiDataLatarBelakangLegacy, 25000);
@@ -744,7 +680,7 @@ async function loadDashboard() {
 if (!BASE_WEB_APP_URL || BASE_WEB_APP_URL.includes("DISINI")) return;
 try {
 const controller = new AbortController();
-const idTimeout = setTimeout(function() { controller.abort(); }, 8000);
+const idTimeout = setTimeout(function() { controller.abort(); }, 6000);
 
 const res = await fetch(API_URL, { signal: controller.signal });
 clearTimeout(idTimeout);
@@ -758,467 +694,59 @@ console.warn("Koneksi bermasalah saat memuat dasbor.");
 }
 }
 
-function parseNumSafe(val) {
-  if (typeof val === "number") return isNaN(val) ? 0 : val;
-  if (typeof val === "string") {
-    const cleaned = val.trim().replace(",", ".");
-    const parsed = Number(cleaned);
-    return isNaN(parsed) ? 0 : parsed;
-  }
-  return 0;
-}
+async function loadRoutineChartData() {
+    try {
+        const response = await fetch(ROUTINE_CHART_URL);
+        const data = await response.json();
+        
+        const loadingText = document.getElementById('loading-rutinitas-text');
+        if (loadingText) loadingText.style.display = 'none';
 
-function parseDateTimestamp(rawDate) {
-  if (!rawDate) return null;
-  const str = String(rawDate).trim();
-  const isoMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (isoMatch) {
-    return new Date(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3])).getTime();
-  }
-  const dmyMatch = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
-  if (dmyMatch) {
-    return new Date(Number(dmyMatch[3]), Number(dmyMatch[2]) - 1, Number(dmyMatch[1])).getTime();
-  }
-  const d = new Date(str);
-  return isNaN(d.getTime()) ? null : d.getTime();
-}
-
-function formatDateLabel(rawDate, idx) {
-  if (!rawDate) return "H-" + (idx + 1);
-  const str = String(rawDate).trim();
-  const isoMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (isoMatch) return isoMatch[3] + "/" + isoMatch[2];
-  const dmyMatch = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
-  if (dmyMatch) return String(dmyMatch[1]).padStart(2, '0') + "/" + String(dmyMatch[2]).padStart(2, '0');
-  const d = new Date(str);
-  if (!isNaN(d.getTime())) {
-    const dd = String(d.getDate()).padStart(2, '0');
-    const mm = String(d.getMonth() + 1).padStart(2, '0');
-    return dd + "/" + mm;
-  }
-  return str.length > 6 ? str.slice(0, 5) : str;
-}
-
-function findArrayInResponse(raw) {
-  if (!raw) return null;
-  if (Array.isArray(raw)) return raw;
-
-  const preferredKeys = [
-    "LOG_DAILY", "log_daily", "logDaily", "jumlah_hadir", "jumlahHadir",
-    "hadir", "data", "values", "rows", "items", "result", "records",
-    "daily", "sheet", "RUTINITAS", "rutinitas", "list"
-  ];
-
-  for (let i = 0; i < preferredKeys.length; i++) {
-    const k = preferredKeys[i];
-    if (Array.isArray(raw[k]) && raw[k].length > 0) return raw[k];
-  }
-
-  if (raw.data && typeof raw.data === "object" && !Array.isArray(raw.data)) {
-    for (let i = 0; i < preferredKeys.length; i++) {
-      const k = preferredKeys[i];
-      if (Array.isArray(raw.data[k]) && raw.data[k].length > 0) return raw.data[k];
-    }
-    for (let k in raw.data) {
-      if (Array.isArray(raw.data[k]) && raw.data[k].length > 0) return raw.data[k];
-    }
-  }
-
-  for (let k in raw) {
-    if (Array.isArray(raw[k]) && raw[k].length > 0) return raw[k];
-  }
-
-  return null;
-}
-
-function tryZipParallelArrays(obj) {
-  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null;
-  const dateArr = obj.tanggal || obj.Tanggal || obj.TANGGAL || obj.dates || obj.labels;
-  const valArr = obj.jumlah_hadir || obj.Jumlah_Hadir || obj.JUMLAH_HADIR || obj.jumlahHadir || obj.hadir || obj.data || obj.values || obj.jumlah;
-  if (Array.isArray(dateArr) && Array.isArray(valArr) && valArr.length > 0 && typeof valArr[0] !== "object") {
-    const zipped = [];
-    for (let i = 0; i < valArr.length; i++) {
-      if (valArr[i] === "" || valArr[i] === null || valArr[i] === undefined) continue;
-      zipped.push({
-        tanggal: dateArr[i] || "",
-        jumlah: parseNumSafe(valArr[i])
-      });
-    }
-    return zipped.length > 0 ? normalizeChronologicalOrder(zipped) : null;
-  }
-  return null;
-}
-
-function extractLogDailyEntries(raw) {
-  if (!raw) return null;
-
-  // Kasus string CSV/TSV jika respon bukan JSON
-  if (typeof raw === "string") {
-    const trimmed = raw.trim();
-    if (!trimmed || trimmed.startsWith("<")) return null;
-    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-      try {
-        return extractLogDailyEntries(JSON.parse(trimmed));
-      } catch (e) {}
-    }
-    const lines = trimmed.split(/\r?\n/).filter(function(l) { return l.trim() !== ""; });
-    if (lines.length >= 2) {
-      const sep = lines[0].includes("\t") ? "\t" : (lines[0].includes(";") ? ";" : ",");
-      const table = lines.map(function(line) { return line.split(sep).map(function(c) { return c.replace(/^"|"$/g, "").trim(); }); });
-      return extractLogDailyEntries(table);
-    }
-    return null;
-  }
-
-  // Kasus khusus array paralel di root atau di raw.data
-  const zippedRoot = tryZipParallelArrays(raw);
-  if (zippedRoot) return zippedRoot;
-  if (raw.data && typeof raw.data === "object") {
-    const zippedNested = tryZipParallelArrays(raw.data);
-    if (zippedNested) return zippedNested;
-  }
-
-  const arr = findArrayInResponse(raw);
-  if (!arr || arr.length === 0) return null;
-
-  const entries = [];
-
-  // Kasus 2D Array dari getValues() Google Sheets
-  if (Array.isArray(arr[0])) {
-    let startIdx = 0;
-    let dateCol = 0;
-    let valCol = 1;
-
-    const firstRow = arr[0];
-    const headerLike = firstRow.some(function(cell) {
-      const s = String(cell || "").toUpperCase();
-      return s.includes("TANGGAL") || s.includes("DATE") || s.includes("HADIR") || s.includes("JUMLAH");
-    });
-
-    if (headerLike) {
-      startIdx = 1;
-      firstRow.forEach(function(cell, idx) {
-        const s = String(cell || "").toUpperCase().replace(/[\s_\-]/g, "");
-        if (s.includes("TANGGAL") || s.includes("DATE") || s.includes("TGL")) dateCol = idx;
-        if (s.includes("JUMLAHHADIR") || s.includes("HADIR") || s.includes("JUMLAH") || s.includes("NILAI")) valCol = idx;
-      });
-    }
-
-    for (let i = startIdx; i < arr.length; i++) {
-      const row = arr[i];
-      if (!Array.isArray(row)) continue;
-      const rawTgl = row[dateCol];
-      const rawVal = row[valCol];
-      if ((rawTgl === "" || rawTgl === null || rawTgl === undefined) && (rawVal === "" || rawVal === null || rawVal === undefined)) continue;
-      entries.push({
-        tanggal: rawTgl || "",
-        jumlah: parseNumSafe(rawVal)
-      });
-    }
-    return entries.length > 0 ? normalizeChronologicalOrder(entries) : null;
-  }
-
-  // Kasus Array angka langsung [0, 5, 10, ...]
-  if (typeof arr[0] === "number" || typeof arr[0] === "string") {
-    arr.forEach(function(v) {
-      if (v === "" || v === null || v === undefined) return;
-      entries.push({ tanggal: "", jumlah: parseNumSafe(v) });
-    });
-    return entries.length > 0 ? entries : null;
-  }
-
-  // Kasus Array objek [{ Tanggal: "...", Jumlah_Hadir: 15 }, ...]
-  arr.forEach(function(item) {
-    if (!item || typeof item !== "object") return;
-    const norm = {};
-    for (let k in item) {
-      norm[k.toUpperCase().replace(/[\s_\-]/g, "")] = item[k];
-    }
-    const tgl = norm["TANGGAL"] ?? norm["DATE"] ?? norm["TGL"] ?? norm["WAKTU"] ?? norm["HARI"] ?? "";
-    let rawVal = norm["JUMLAHHADIR"] ?? norm["HADIR"] ?? norm["JUMLAH"] ?? norm["KEHADIRAN"] ?? norm["NILAI"] ?? norm["DATA"] ?? norm["VALUE"] ?? norm["TOTAL"] ?? norm["COUNT"] ?? norm["SKOR"];
-
-    if (rawVal === undefined) {
-      for (let k in item) {
-        if (typeof item[k] === "number") {
-          rawVal = item[k];
-          break;
+        const ctx = document.getElementById('rutinitasChart').getContext('2d');
+        if (rutinitasChartInstance) {
+            rutinitasChartInstance.destroy();
         }
-      }
+
+        rutinitasChartInstance = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: data.labels,
+                datasets: [{
+                    label: 'Kegiatan Terlaksana',
+                    data: data.data,
+                    borderColor: '#10b981',
+                    backgroundColor: 'rgba(16, 185, 129, 0.15)',
+                    borderWidth: 2,
+                    fill: true,
+                    tension: 0.3,
+                    pointRadius: 3,
+                    pointBackgroundColor: '#059669'
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        ticks: { precision: 0, font: { size: 8 } },
+                        grid: { color: 'rgba(255, 255, 255, 0.05)' }
+                    },
+                    x: {
+                        ticks: { font: { size: 8 } },
+                        grid: { display: false }
+                    }
+                }
+            }
+        });
+    } catch (error) {
+        const loadingText = document.getElementById('loading-rutinitas-text');
+        if (loadingText) loadingText.innerText = "Gagal memuat grafik.";
+        console.error("Error loading routine chart data:", error);
     }
-
-    if ((tgl === "" || tgl === null || tgl === undefined) && (rawVal === "" || rawVal === null || rawVal === undefined)) return;
-    entries.push({
-      tanggal: tgl,
-      jumlah: parseNumSafe(rawVal)
-    });
-  });
-
-  return entries.length > 0 ? normalizeChronologicalOrder(entries) : null;
-}
-
-function normalizeChronologicalOrder(entries) {
-  if (!entries || entries.length < 2) return entries;
-  const firstT = parseDateTimestamp(entries[0].tanggal);
-  const lastT = parseDateTimestamp(entries[entries.length - 1].tanggal);
-  if (firstT !== null && lastT !== null && firstT > lastT) {
-    return [].concat(entries).reverse();
-  }
-  return entries;
-}
-
-function getColorfulBarPalette(values) {
-  const maxVal = Math.max.apply(null, [].concat(values, [1]));
-  const darkFill = modeMalamManual ? '#64748b' : '#1e293b';
-  const darkBorder = modeMalamManual ? '#94a3b8' : '#0f172a';
-
-  const bgColors = [];
-  const borderColors = [];
-
-  values.forEach(function(v) {
-    const ratio = maxVal > 0 ? (v / maxVal) : 0;
-
-    if (v > 0 && ratio >= 0.65) {
-      // 🟢 Besar
-      bgColors.push('#10b981');
-      borderColors.push('#059669');
-    } else if (v > 0 && ratio >= 0.40) {
-      // 🔵 Bagus
-      bgColors.push('#3b82f6');
-      borderColors.push('#2563eb');
-    } else if (v > 0 && ratio >= 0.20) {
-      // 🟠 Sedang
-      bgColors.push('#f59e0b');
-      borderColors.push('#d97706');
-    } else if (v > 0 && ratio >= 0.10) {
-      // ⚫ Agak Kecil
-      bgColors.push(darkFill);
-      borderColors.push(darkBorder);
-    } else {
-      // 🔴 Kecil (0 atau sangat kecil)
-      bgColors.push('#ef4444');
-      borderColors.push('#dc2626');
-    }
-  });
-
-  return { bgColors: bgColors, borderColors: borderColors };
-}
-
-function renderBothChartsFromEntries(entries, statusText, statusTooltip) {
-  if (!Array.isArray(entries) || entries.length === 0) return;
-
-  lastRoutineEntries = [].concat(entries);
-  buildLineChart(entries);
-  renderRoutineNumbersChart(entries, statusText, statusTooltip);
-}
-
-function renderRoutineNumbersChart(entries, statusText, statusTooltip) {
-  const canvas = document.getElementById('rutinitasChart');
-  const loadingText = document.getElementById('loading-rutinitas-text');
-  const refreshBtn = document.getElementById('btn-refresh-rutinitas');
-  if (!canvas || typeof Chart === 'undefined' || !Array.isArray(entries) || entries.length === 0) return;
-
-  const values = entries.map(function(e) { return Number(e.jumlah) || 0; });
-  const labels = entries.map(function(e, i) { return formatDateLabel(e.tanggal, i); });
-  const hasRealDates = entries.some(function(e) { return Boolean(e.tanggal); });
-
-  if (loadingText) {
-    loadingText.innerText = statusText || ("Aktif (" + values.length + ")");
-    if (statusTooltip) loadingText.title = statusTooltip;
-  }
-  if (refreshBtn && statusTooltip) {
-    refreshBtn.title = statusTooltip;
-  }
-
-  const tickColor = modeMalamManual ? '#94a3b8' : '#475569';
-  const gridColor = modeMalamManual ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.08)';
-  const palette = getColorfulBarPalette(values);
-
-  if (rutinitasChartInstance) {
-    rutinitasChartInstance.data.labels = labels;
-    rutinitasChartInstance.data.datasets[0].data = values;
-    rutinitasChartInstance.data.datasets[0].backgroundColor = palette.bgColors;
-    rutinitasChartInstance.data.datasets[0].borderColor = palette.borderColors;
-    rutinitasChartInstance.options.scales.x.display = hasRealDates;
-    rutinitasChartInstance.update('none');
-    return;
-  }
-
-  const ctx = canvas.getContext('2d');
-  rutinitasChartInstance = new Chart(ctx, {
-    type: 'bar',
-    data: {
-      labels: labels,
-      datasets: [{
-        label: 'Jumlah Hadir',
-        data: values,
-        backgroundColor: palette.bgColors,
-        borderColor: palette.borderColors,
-        borderWidth: 1,
-        borderRadius: 4,
-        borderSkipped: false,
-        minBarLength: 3,
-        barPercentage: 0.78,
-        categoryPercentage: 0.88
-      }]
-    },
-    options: {
-      animation: false,
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        legend: { display: false },
-        tooltip: {
-          callbacks: {
-            title: function(items) { return items[0] ? items[0].label : ''; },
-            label: function(ctx) { return 'Jumlah Hadir: ' + ctx.parsed.y; }
-          }
-        }
-      },
-      scales: {
-        y: {
-          beginAtZero: true,
-          ticks: { precision: 0, maxTicksLimit: 5, font: { size: 8 }, color: tickColor },
-          grid: { color: gridColor }
-        },
-        x: {
-          display: hasRealDates,
-          ticks: {
-            font: { size: 7 },
-            color: tickColor,
-            autoSkip: true,
-            maxTicksLimit: 6,
-            maxRotation: 0
-          },
-          grid: { display: false }
-        }
-      }
-    }
-  });
-}
-
-function updateAllChartsTheme() {
-  const tickColor = modeMalamManual ? '#94a3b8' : '#475569';
-  const gridColor = modeMalamManual ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.08)';
-  const values = lastRoutineEntries.map(function(e) { return Number(e.jumlah) || 0; });
-  const palette = values.length > 0 ? getColorfulBarPalette(values) : null;
-
-  if (moodChartInstance && moodChartInstance.options && moodChartInstance.options.scales) {
-    if (moodChartInstance.options.scales.y) {
-      moodChartInstance.options.scales.y.ticks.color = tickColor;
-      moodChartInstance.options.scales.y.grid.color = gridColor;
-    }
-    if (moodChartInstance.options.scales.x) {
-      moodChartInstance.options.scales.x.ticks.color = tickColor;
-    }
-    if (palette && moodChartInstance.data.datasets[0]) {
-      moodChartInstance.data.datasets[0].pointBackgroundColor = palette.bgColors;
-      moodChartInstance.data.datasets[0].pointBorderColor = palette.borderColors;
-    }
-    moodChartInstance.update('none');
-  }
-
-  if (rutinitasChartInstance && rutinitasChartInstance.options && rutinitasChartInstance.options.scales) {
-    if (rutinitasChartInstance.options.scales.y) {
-      rutinitasChartInstance.options.scales.y.ticks.color = tickColor;
-      rutinitasChartInstance.options.scales.y.grid.color = gridColor;
-    }
-    if (rutinitasChartInstance.options.scales.x) {
-      rutinitasChartInstance.options.scales.x.ticks.color = tickColor;
-    }
-    if (palette && rutinitasChartInstance.data.datasets[0]) {
-      rutinitasChartInstance.data.datasets[0].backgroundColor = palette.bgColors;
-      rutinitasChartInstance.data.datasets[0].borderColor = palette.borderColors;
-    }
-    rutinitasChartInstance.update('none');
-  }
-}
-
-function getCachedLogDailyEntries() {
-  try {
-    const cached = JSON.parse(localStorage.getItem(LOG_DAILY_ENTRIES_CACHE_KEY) || "null");
-    if (Array.isArray(cached) && cached.length > 0) return cached;
-  } catch (e) {}
-
-  try {
-    const tracker = JSON.parse(localStorage.getItem("fuqohak_tracker_cache") || "null");
-    if (tracker && (tracker.LOG_DAILY || tracker.log_daily)) {
-      const fromDash = extractLogDailyEntries(tracker.LOG_DAILY || tracker.log_daily);
-      if (fromDash && fromDash.length > 0) return fromDash;
-    }
-  } catch (e) {}
-
-  return null;
-}
-
-function renderRoutineChartFromCacheInstant() {
-  const entries = getCachedLogDailyEntries();
-  if (entries && entries.length > 0) {
-    renderBothChartsFromEntries(entries, "Instan (" + entries.length + ")");
-    return true;
-  }
-  return false;
-}
-
-async function fetchEntriesFromUrl(url) {
-  let idTimeout;
-  try {
-    const controller = new AbortController();
-    idTimeout = setTimeout(function() { controller.abort(); }, 10000);
-    const response = await fetch(url, { signal: controller.signal });
-    clearTimeout(idTimeout);
-
-    if (!response.ok) throw new Error("HTTP " + response.status);
-    const text = await response.text();
-    const entries = extractLogDailyEntries(text);
-    if (!entries || entries.length === 0) {
-      throw new Error("Struktur LOG_DAILY tidak ditemukan");
-    }
-    return entries;
-  } catch (err) {
-    if (idTimeout) clearTimeout(idTimeout);
-    throw err;
-  }
-}
-
-async function loadRoutineChartData(isManual) {
-    const loadingText = document.getElementById('loading-rutinitas-text');
-    if (isManual && loadingText) {
-      loadingText.innerText = "Sync...";
-    }
-
-    const candidateUrls = [
-      ROUTINE_CHART_URL,
-      ROUTINE_CHART_URL + (ROUTINE_CHART_URL.includes("?") ? "&" : "?") + "sheet=LOG_DAILY",
-      BASE_WEB_APP_URL + "?sheet=LOG_DAILY",
-      BASE_WEB_APP_URL + "?aksi=getLogDaily"
-    ];
-
-    let lastErrorMsg = "";
-    for (let i = 0; i < candidateUrls.length; i++) {
-      try {
-        const entries = await fetchEntriesFromUrl(candidateUrls[i]);
-        if (entries && entries.length > 0) {
-          localStorage.setItem(LOG_DAILY_ENTRIES_CACHE_KEY, JSON.stringify(entries));
-          renderBothChartsFromEntries(entries, "Live (" + entries.length + ")", "Sumber Live: " + candidateUrls[i]);
-          return;
-        }
-      } catch (err) {
-        lastErrorMsg = (err && err.message) ? err.message : "Gagal fetch";
-      }
-    }
-
-    // Jika semua endpoint GAS LOG_DAILY gagal, gunakan cache lokal atau snapshot sheet asli LOG_DAILY
-    const cached = getCachedLogDailyEntries();
-    if (cached && cached.length > 0) {
-      renderBothChartsFromEntries(cached, "Cache (" + cached.length + ")", "Endpoint LOG_DAILY error: " + lastErrorMsg);
-    } else {
-      renderBothChartsFromEntries(
-        LOG_DAILY_FALLBACK_SNAPSHOT,
-        "Sheet (" + LOG_DAILY_FALLBACK_SNAPSHOT.length + ")",
-        "Endpoint LOG_DAILY error (" + lastErrorMsg + "). Pastikan Apps Script di-deploy 'Anyone'."
-      );
-    }
-    console.warn("Routine chart fallback dipakai. Error terakhir:", lastErrorMsg);
 }
 
 function normalizeRow(row) {
@@ -1397,14 +925,6 @@ if (localKampus) {
 
 globalRutinitas = data["RUTINITAS"] || [];
 
-if (data["LOG_DAILY"] || data["log_daily"]) {
-  const entriesDash = extractLogDailyEntries(data["LOG_DAILY"] || data["log_daily"]);
-  if (entriesDash && entriesDash.length > 0) {
-    localStorage.setItem(LOG_DAILY_ENTRIES_CACHE_KEY, JSON.stringify(entriesDash));
-    renderBothChartsFromEntries(entriesDash, "Live (" + entriesDash.length + ")");
-  }
-}
-
 globalTasks.forEach(function(item) {
   const itemStatus = String(item.status || item.STATUS || item.Status || "BELUM").toUpperCase().trim();
   const rowIdVal = String(item.rowId || item.ROWID || item.rowid || item.ID || item.id || "").trim();
@@ -1534,12 +1054,8 @@ const rawKaloriMasuk = (data["KALORI MASUK"] && data["KALORI MASUK"].value) ? da
 const progressIn = (Number(rawKaloriMasuk) / 2000) * 100;
 document.getElementById("bar-kalori").style.width = Math.min(progressIn, 100) + "%";
 
-// Pastikan grafik atas selalu memakai data LOG_DAILY jika sudah ada (jangan ditimpa RIWAYAT)
-const cachedLogDaily = getCachedLogDailyEntries();
-if (cachedLogDaily && cachedLogDaily.length > 0) {
-  buildLineChart(cachedLogDaily);
-} else if (!lastRoutineEntries.length) {
-  buildLineChart(LOG_DAILY_FALLBACK_SNAPSHOT);
+if (data["RIWAYAT"]) {
+buildLineChart(data["RIWAYAT"]);
 }
 }
 
@@ -1568,20 +1084,43 @@ console.error("Gagal mengirim data hidrasi ke server:", e);
 }
 }
 
-function buildLineChart(entries) {
-  if (!entries || entries.length < 2) return;
+function buildLineChart(riwayat) {
+  if (!riwayat || riwayat.length < 2) return;
 
-  const canvas = document.getElementById("moodChart");
-  if (!canvas || typeof Chart === "undefined") return;
+  const svg = document.getElementById("grafik-svg");
+  const chronologicalData = [].concat(riwayat).reverse();
+  const values = chronologicalData.map(function(item) { return item.jumlah; });
+  const minVal = Math.min.apply(null, [].concat(values, [0]));
+  const maxVal = Math.max.apply(null, [].concat(values, [50])); 
+  const valRange = maxVal - minVal || 1;
 
-  const chronologicalData = normalizeChronologicalOrder(entries);
-  const values = chronologicalData.map(function(item) { return Number(item.jumlah) || 0; });
-  const labels = chronologicalData.map(function(item, i) { return formatDateLabel(item.tanggal, i); });
-  const palette = getColorfulBarPalette(values);
+  const w = 100; 
+  const h = 35; 
+  const paddingY = 4;
+  const graphH = h - (paddingY * 2);
+
+  const points = chronologicalData.map(function(item, index) {
+    const x = (index / (chronologicalData.length - 1)) * w;
+    const y = h - paddingY - (((item.jumlah - minVal) / valRange) * graphH);
+    return { x: x, y: y, val: item.jumlah, date: item.tanggal };
+  });
+
+  let pathD = "M " + points[0].x + " " + points[0].y;
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[i];
+    const p1 = points[i + 1];
+    const cpX1 = p0.x + (p1.x - p0.x) / 2;
+    const cpY1 = p0.y;
+    const cpX2 = p0.x + (p1.x - p0.x) / 2;
+    const cpY2 = p1.y;
+    pathD += " C " + cpX1 + " " + cpY1 + ", " + cpX2 + " " + cpY2 + ", " + p1.x + " " + p1.y;
+  }
+
+  let areaD = pathD + " L " + points[points.length-1].x + " " + h + " L " + points[0].x + " " + h + " Z";
 
   const lastVal = values[values.length - 1] || 0;
   const prevVal = values[values.length - 2] || 0;
-
+  
   let badgeTren = document.getElementById("label-tren");
   if (lastVal > prevVal) {
     badgeTren.innerText = "📈 NAIK";
@@ -1594,71 +1133,21 @@ function buildLineChart(entries) {
     badgeTren.className = "text-[7px] font-black bg-blue-100 text-blue-700 px-1 py-0.2 rounded";
   }
 
-  const tickColor = modeMalamManual ? '#94a3b8' : '#475569';
-  const gridColor = modeMalamManual ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.08)';
-  const pointRadiusSize = values.length > 45 ? 2 : 2.8;
-
-  if (moodChartInstance) {
-    moodChartInstance.data.labels = labels;
-    moodChartInstance.data.datasets[0].data = values;
-    moodChartInstance.data.datasets[0].pointRadius = pointRadiusSize;
-    moodChartInstance.data.datasets[0].pointBackgroundColor = palette.bgColors;
-    moodChartInstance.data.datasets[0].pointBorderColor = palette.borderColors;
-    moodChartInstance.update('none');
-    return;
-  }
-
-  const ctx = canvas.getContext('2d');
-  moodChartInstance = new Chart(ctx, {
-    type: 'line',
-    data: {
-      labels: labels,
-      datasets: [{
-        label: 'Jumlah Hadir',
-        data: values,
-        borderColor: '#10b981',
-        backgroundColor: 'rgba(16, 185, 129, 0.14)',
-        borderWidth: 2,
-        fill: true,
-        tension: 0.25,
-        pointRadius: pointRadiusSize,
-        pointHoverRadius: 4.5,
-        pointBackgroundColor: palette.bgColors,
-        pointBorderColor: palette.borderColors,
-        pointBorderWidth: 1
-      }]
-    },
-    options: {
-      animation: false,
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        legend: { display: false },
-        tooltip: {
-          callbacks: {
-            label: function(ctx) { return 'Jumlah Hadir: ' + ctx.parsed.y; }
-          }
-        }
-      },
-      scales: {
-        y: {
-          beginAtZero: true,
-          ticks: { precision: 0, maxTicksLimit: 5, font: { size: 8 }, color: tickColor },
-          grid: { color: gridColor }
-        },
-        x: {
-          ticks: {
-            font: { size: 7.5 },
-            color: tickColor,
-            autoSkip: true,
-            maxTicksLimit: 6,
-            maxRotation: 0
-          },
-          grid: { display: false }
-        }
-      }
-    }
-  });
+  svg.innerHTML = `
+  <defs>
+    <linearGradient id="gradien-area-energetic" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fbbf24" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.0"/>
+    </linearGradient>
+    <linearGradient id="gradien-stroke-energetic" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#f43f5e" />
+      <stop offset="50%" stop-color="#f59e0b" />
+      <stop offset="100%" stop-color="#10b981" />
+    </linearGradient>
+  </defs>
+  <path d="${areaD}" fill="url(#gradien-area-energetic)" />
+  <path d="${pathD}" fill="none" stroke="url(#gradien-stroke-energetic)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+  `;
 }
 
 let daftarPotonganKalimat = [];
@@ -1873,19 +1362,14 @@ function evaluasiVisualModeMalam() {
 const app = document.getElementById("main-app");
 const listKartu = document.querySelectorAll(".glass-card");
 if (modeMalamManual) {
-document.documentElement.classList.add("dark");
-document.documentElement.style.colorScheme = "dark";
 app.classList.add("dark-mode-bg");
 document.getElementById("time-indicator").innerText = "🌙";
 listKartu.forEach(function(k) { k.classList.add("dark-card"); });
 } else {
-document.documentElement.classList.remove("dark");
-document.documentElement.style.colorScheme = "light";
 app.classList.remove("dark-mode-bg");
 document.getElementById("time-indicator").innerText = "☀️";
 listKartu.forEach(function(k) { k.classList.remove("dark-card"); });
 }
-updateAllChartsTheme();
 }
 
 function toggleThemeLock() {
