@@ -290,13 +290,16 @@ top: 100%;
 </div>
 </div>
 
-<!-- GRAFIK KEDUA: KEHADIRAN RUTINITAS HARIAN (LOG_DAILY) -->
+<!-- GRAFIK KEDUA: KEHADIRAN RUTINITAS HARIAN (ANGKA SAJA, RINGAN & CEPAT) -->
 <div class="glass-card p-2 rounded-xl shadow-sm flex flex-col justify-between shrink-0 animate-fade" id="card-grafik-rutinitas">
 <div class="flex justify-between items-center mb-1">
-<span class="text-[7.5px] font-extrabold text-slate-500 dark:text-slate-400 uppercase tracking-wider">📊 Grafik Kehadiran Rutinitas (LOG_DAILY)</span>
+<span class="text-[7.5px] font-extrabold text-slate-500 dark:text-slate-400 uppercase tracking-wider">📊 Grafik Kehadiran Rutinitas</span>
+<div class="flex items-center gap-1.5">
 <span id="loading-rutinitas-text" class="text-[7px] font-bold text-emerald-600 dark:text-emerald-400">Memuat...</span>
+<button onclick="loadRoutineChartData(true)" title="Refresh Grafik" class="text-[7px] font-black bg-emerald-600 text-white px-1.5 py-0.5 rounded-full active:scale-95 transition">🔄</button>
 </div>
-<div class="w-full relative" style="height: 100px;">
+</div>
+<div class="w-full relative" style="height: 92px;">
 <canvas id="rutinitasChart"></canvas>
 </div>
 </div>
@@ -514,7 +517,7 @@ const PERSONAL_AI_URL = "/api/nasehat";
 
 const API_URL = BASE_WEB_APP_URL;
 const FINANCE_API_URL = BASE_WEB_APP_URL;
-const ROUTINE_CACHE_KEY = "fuqohak_log_daily_chart_cache_v2";
+const ROUTINE_VALUES_CACHE_KEY = "fuqohak_log_daily_values_v3";
 
 const KUMPULAN_TEMA = [
 "linear-gradient(135deg, #1e56e3 0%, #0369a1 100%)",
@@ -569,19 +572,21 @@ let localAiAdvices = [];
 let currentAdviceIndex = 0;
 let aiRotationInterval = null;
 let rutinitasChartInstance = null;
-let currentRoutinePointsCount = 0;
 
 window.onload = function() {
   localStorage.removeItem("fuqohak_routine_chart_cache");
+  localStorage.removeItem("fuqohak_log_daily_chart_cache_v2");
+
   initWaterLocal();
   tentukanKalenderDasar();
   terapkanSistemTema();
   evaluasiVisualModeMalam();
   
   muatDataDariOffline(); 
+  renderRoutineChartFromCacheInstant();
   inisialisasiRotasiNasehatLokal();
   muatNasehatLatarBelakang();
-  loadRoutineChartData();
+  loadRoutineChartData(false);
 
   sinkronisasiDataLatarBelakangLegacy();
   setInterval(sinkronisasiDataLatarBelakangLegacy, 25000);
@@ -696,7 +701,7 @@ async function loadDashboard() {
 if (!BASE_WEB_APP_URL || BASE_WEB_APP_URL.includes("DISINI")) return;
 try {
 const controller = new AbortController();
-const idTimeout = setTimeout(function() { controller.abort(); }, 10000);
+const idTimeout = setTimeout(function() { controller.abort(); }, 6000);
 
 const res = await fetch(API_URL, { signal: controller.signal });
 clearTimeout(idTimeout);
@@ -710,180 +715,104 @@ console.warn("Koneksi bermasalah saat memuat dasbor.");
 }
 }
 
-function formatShortDateLabel(rawDate, idx) {
-  if (rawDate === null || rawDate === undefined || rawDate === "") {
-    return "H-" + (idx + 1);
+function extractNumericValue(item) {
+  if (typeof item === "number") return isNaN(item) ? 0 : item;
+  if (typeof item === "string") return Number(item.replace(",", ".")) || 0;
+  if (item && typeof item === "object") {
+    const norm = {};
+    for (let k in item) {
+      norm[k.toUpperCase().replace(/[\s_\-]/g, "")] = item[k];
+    }
+    const rawVal = norm["JUMLAHHADIR"] ?? norm["HADIR"] ?? norm["JUMLAH"] ?? norm["DATA"] ?? norm["VALUE"] ?? norm["TOTAL"] ?? norm["COUNT"] ?? norm["SKOR"] ?? 0;
+    return Number(String(rawVal).replace(",", ".")) || 0;
   }
-  const str = String(rawDate).trim();
-  const isoMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (isoMatch) {
-    return isoMatch[3] + "/" + isoMatch[2];
-  }
-  const slashMatch = str.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
-  if (slashMatch) {
-    return slashMatch[1] + "/" + slashMatch[2];
-  }
-  return str.length > 10 ? str.slice(0, 10) : str;
+  return 0;
 }
 
-function normalizeRoutineItem(item, idx) {
-  if (!item || typeof item !== "object") return null;
-  const norm = {};
-  for (let k in item) {
-    norm[k.toUpperCase().replace(/[\s_\-]/g, "")] = item[k];
-  }
-  const rawDate = norm["TANGGAL"] || norm["DATE"] || norm["LABEL"] || norm["HARI"] || norm["WAKTU"] || norm["NAMA"] || "";
-  const rawVal = norm["JUMLAHHADIR"] ?? norm["HADIR"] ?? norm["JUMLAH"] ?? norm["DATA"] ?? norm["VALUE"] ?? norm["TOTAL"] ?? norm["COUNT"] ?? norm["SKOR"] ?? 0;
-  return {
-    label: formatShortDateLabel(rawDate, idx),
-    value: Number(String(rawVal).replace(",", ".")) || 0
-  };
-}
-
-function parseRoutinePayload(raw) {
+function extractRoutineNumbersOnly(raw) {
   if (!raw) return null;
 
-  if (Array.isArray(raw.labels) && Array.isArray(raw.data || raw.values)) {
-    const vals = raw.data || raw.values;
-    return {
-      labels: raw.labels.map(function(l, i) { return formatShortDateLabel(l, i); }),
-      data: vals.map(function(v) { return Number(v) || 0; })
-    };
+  if (Array.isArray(raw)) {
+    const nums = raw.map(extractNumericValue);
+    return nums.length > 0 ? nums : null;
+  }
+
+  const directArr = raw.data || raw.values || raw.jumlah_hadir || raw.jumlahHadir || raw.hadir || raw.LOG_DAILY || raw.log_daily || raw.RUTINITAS || raw.rows;
+  if (Array.isArray(directArr) && directArr.length > 0) {
+    return directArr.map(extractNumericValue);
   }
 
   if (raw.data && !Array.isArray(raw.data)) {
-    if (Array.isArray(raw.data.labels) && Array.isArray(raw.data.data || raw.data.values)) {
-      const vals = raw.data.data || raw.data.values;
-      return {
-        labels: raw.data.labels.map(function(l, i) { return formatShortDateLabel(l, i); }),
-        data: vals.map(function(v) { return Number(v) || 0; })
-      };
-    }
-  }
-
-  const candidateArrays = [
-    Array.isArray(raw) ? raw : null,
-    raw.LOG_DAILY,
-    raw.log_daily,
-    raw.logDaily,
-    raw.LOGDAILY,
-    raw.RUTINITAS,
-    raw.rutinitas,
-    raw.KEHADIRAN,
-    raw.kehadiran,
-    raw.rows,
-    raw.data && Array.isArray(raw.data) ? raw.data : null,
-    raw.data && raw.data.LOG_DAILY ? raw.data.LOG_DAILY : null,
-    raw.data && raw.data.RUTINITAS ? raw.data.RUTINITAS : null
-  ];
-
-  for (let i = 0; i < candidateArrays.length; i++) {
-    const arr = candidateArrays[i];
-    if (Array.isArray(arr) && arr.length > 0) {
-      const labels = [];
-      const values = [];
-      arr.forEach(function(item, idx) {
-        if (typeof item === "number") {
-          labels.push("H-" + (idx + 1));
-          values.push(item);
-        } else {
-          const parsedItem = normalizeRoutineItem(item, idx);
-          if (parsedItem) {
-            labels.push(parsedItem.label);
-            values.push(parsedItem.value);
-          }
-        }
-      });
-      if (labels.length > 0) {
-        return { labels: labels, data: values };
-      }
+    const nestedArr = raw.data.data || raw.data.values || raw.data.jumlah_hadir || raw.data.LOG_DAILY || raw.data.RUTINITAS;
+    if (Array.isArray(nestedArr) && nestedArr.length > 0) {
+      return nestedArr.map(extractNumericValue);
     }
   }
 
   return null;
 }
 
-function extractLogDailyFromDashboard(dashboardObj) {
-  if (!dashboardObj || typeof dashboardObj !== "object") return null;
-  const preferredKeys = ["LOG_DAILY", "log_daily", "logDaily", "LOGDAILY", "KEHADIRAN", "GRAFIK_RUTINITAS", "RUTINITAS"];
-  for (let i = 0; i < preferredKeys.length; i++) {
-    const key = preferredKeys[i];
-    if (dashboardObj[key]) {
-      const parsed = parseRoutinePayload(dashboardObj[key]);
-      if (parsed && parsed.labels.length > 0) {
-        return parsed;
-      }
-    }
-  }
-  return null;
-}
-
-function renderRoutineChart(labels, values, statusText) {
+function renderRoutineNumbersChart(values, statusText) {
   const canvas = document.getElementById('rutinitasChart');
   const loadingText = document.getElementById('loading-rutinitas-text');
-  if (!canvas || typeof Chart === 'undefined') {
-    if (loadingText) loadingText.innerText = "Chart belum siap";
-    return;
-  }
-
-  currentRoutinePointsCount = labels.length;
+  if (!canvas || typeof Chart === 'undefined' || !Array.isArray(values) || values.length === 0) return;
 
   if (loadingText) {
-    if (statusText) {
-      loadingText.style.display = 'inline';
-      loadingText.innerText = statusText;
-    } else {
-      loadingText.style.display = 'none';
-    }
+    loadingText.innerText = statusText || ("Aktif (" + values.length + ")");
   }
 
   const tickColor = modeMalamManual ? '#94a3b8' : '#475569';
   const gridColor = modeMalamManual ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.08)';
-  const pointRadiusSize = labels.length > 20 ? 1.5 : 3;
+  const pointRadiusSize = values.length > 25 ? 1.2 : 2.5;
+  const dummyLabels = values.map(function(_, i) { return i + 1; });
 
-  const ctx = canvas.getContext('2d');
   if (rutinitasChartInstance) {
-    rutinitasChartInstance.destroy();
+    rutinitasChartInstance.data.labels = dummyLabels;
+    rutinitasChartInstance.data.datasets[0].data = values;
+    rutinitasChartInstance.data.datasets[0].pointRadius = pointRadiusSize;
+    rutinitasChartInstance.update('none');
+    return;
   }
 
+  const ctx = canvas.getContext('2d');
   rutinitasChartInstance = new Chart(ctx, {
     type: 'line',
     data: {
-      labels: labels,
+      labels: dummyLabels,
       datasets: [{
-        label: 'Jumlah Hadir',
+        label: 'Hadir',
         data: values,
         borderColor: '#10b981',
         backgroundColor: 'rgba(16, 185, 129, 0.16)',
         borderWidth: 2,
         fill: true,
-        tension: 0.3,
+        tension: 0.25,
         pointRadius: pointRadiusSize,
         pointHoverRadius: 4,
         pointBackgroundColor: '#059669'
       }]
     },
     options: {
+      animation: false,
       responsive: true,
       maintainAspectRatio: false,
       plugins: {
-        legend: { display: false }
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            title: function() { return ''; },
+            label: function(ctx) { return 'Jumlah Hadir: ' + ctx.parsed.y; }
+          }
+        }
       },
       scales: {
         y: {
           beginAtZero: true,
-          ticks: { precision: 0, font: { size: 8 }, color: tickColor },
+          ticks: { precision: 0, maxTicksLimit: 5, font: { size: 8 }, color: tickColor },
           grid: { color: gridColor }
         },
         x: {
-          ticks: {
-            font: { size: 8 },
-            color: tickColor,
-            autoSkip: true,
-            maxTicksLimit: 8,
-            maxRotation: 0
-          },
-          grid: { display: false }
+          display: false
         }
       }
     }
@@ -894,95 +823,68 @@ function updateRoutineChartTheme() {
   if (!rutinitasChartInstance) return;
   const tickColor = modeMalamManual ? '#94a3b8' : '#475569';
   const gridColor = modeMalamManual ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.08)';
-  if (rutinitasChartInstance.options && rutinitasChartInstance.options.scales) {
-    if (rutinitasChartInstance.options.scales.y) {
-      rutinitasChartInstance.options.scales.y.ticks.color = tickColor;
-      rutinitasChartInstance.options.scales.y.grid.color = gridColor;
-    }
-    if (rutinitasChartInstance.options.scales.x) {
-      rutinitasChartInstance.options.scales.x.ticks.color = tickColor;
-    }
+  if (rutinitasChartInstance.options && rutinitasChartInstance.options.scales && rutinitasChartInstance.options.scales.y) {
+    rutinitasChartInstance.options.scales.y.ticks.color = tickColor;
+    rutinitasChartInstance.options.scales.y.grid.color = gridColor;
     rutinitasChartInstance.update('none');
   }
 }
 
-async function fetchJsonWithTimeout(url, timeoutMs) {
-  const controller = new AbortController();
-  const timer = setTimeout(function() { controller.abort(); }, timeoutMs);
+function renderRoutineChartFromCacheInstant() {
   try {
-    const res = await fetch(url, { signal: controller.signal });
-    clearTimeout(timer);
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    return await res.json();
-  } catch (err) {
-    clearTimeout(timer);
-    throw err;
-  }
+    const cached = JSON.parse(localStorage.getItem(ROUTINE_VALUES_CACHE_KEY) || "null");
+    if (Array.isArray(cached) && cached.length > 0) {
+      renderRoutineNumbersChart(cached, "Instan (" + cached.length + ")");
+      return true;
+    }
+  } catch (e) {}
+
+  try {
+    const tracker = JSON.parse(localStorage.getItem("fuqohak_tracker_cache") || "null");
+    if (tracker) {
+      const fromDash = extractRoutineNumbersOnly(tracker.LOG_DAILY || tracker.log_daily || tracker.RUTINITAS || tracker.RIWAYAT);
+      if (fromDash && fromDash.length > 0) {
+        const ordered = tracker.LOG_DAILY ? fromDash : [].concat(fromDash).reverse();
+        renderRoutineNumbersChart(ordered, "Instan (" + ordered.length + ")");
+        return true;
+      }
+    }
+  } catch (e) {}
+
+  return false;
 }
 
-async function loadRoutineChartData() {
-    try {
-      const cached = localStorage.getItem(ROUTINE_CACHE_KEY);
-      if (cached) {
-        const parsedCache = parseRoutinePayload(JSON.parse(cached));
-        if (parsedCache && parsedCache.labels.length > 0) {
-          renderRoutineChart(parsedCache.labels, parsedCache.data, "Sinkronisasi...");
-        }
-      }
-    } catch (e) {}
-
-    let bestResult = null;
-
-    try {
-      const trackerCache = JSON.parse(localStorage.getItem("fuqohak_tracker_cache") || "null");
-      const fromDashboardCache = extractLogDailyFromDashboard(trackerCache);
-      if (fromDashboardCache && fromDashboardCache.labels.length > 0) {
-        bestResult = fromDashboardCache;
-      }
-    } catch (e) {}
-
-    const candidateUrls = [
-      ROUTINE_CHART_URL,
-      BASE_WEB_APP_URL + "?sheet=LOG_DAILY",
-      BASE_WEB_APP_URL + "?aksi=getLogDaily"
-    ];
-
-    const results = await Promise.allSettled(
-      candidateUrls.map(function(url) {
-        return fetchJsonWithTimeout(url, 18000);
-      })
-    );
-
-    results.forEach(function(res) {
-      if (res.status === "fulfilled" && res.value) {
-        const parsed = parseRoutinePayload(res.value);
-        if (parsed && parsed.labels.length > 0) {
-          if (!bestResult || parsed.labels.length > bestResult.labels.length) {
-            bestResult = parsed;
-          }
-        }
-      }
-    });
-
-    if (bestResult && bestResult.labels.length > 0) {
-      localStorage.setItem(ROUTINE_CACHE_KEY, JSON.stringify(bestResult));
-      renderRoutineChart(bestResult.labels, bestResult.data, bestResult.labels.length + " Hari");
-      return;
+async function loadRoutineChartData(isManual) {
+    const loadingText = document.getElementById('loading-rutinitas-text');
+    if (isManual && loadingText) {
+      loadingText.innerText = "Sync...";
     }
 
+    let idTimeout;
     try {
-      const cached = localStorage.getItem(ROUTINE_CACHE_KEY);
-      if (cached) {
-        const parsedCache = parseRoutinePayload(JSON.parse(cached));
-        if (parsedCache && parsedCache.labels.length > 0) {
-          renderRoutineChart(parsedCache.labels, parsedCache.data, "CACHE LOKAL");
-          return;
-        }
-      }
-    } catch (e) {}
+        const controller = new AbortController();
+        idTimeout = setTimeout(function() { controller.abort(); }, 5000);
+        const response = await fetch(ROUTINE_CHART_URL, { signal: controller.signal });
+        clearTimeout(idTimeout);
 
-    const loadingText = document.getElementById('loading-rutinitas-text');
-    if (loadingText) loadingText.innerText = "Menunggu data LOG_DAILY";
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        const raw = await response.json();
+        const nums = extractRoutineNumbersOnly(raw);
+
+        if (!nums || nums.length === 0) {
+          throw new Error("Data kosong");
+        }
+
+        localStorage.setItem(ROUTINE_VALUES_CACHE_KEY, JSON.stringify(nums));
+        renderRoutineNumbersChart(nums, "Live (" + nums.length + ")");
+    } catch (error) {
+        if (idTimeout) clearTimeout(idTimeout);
+        const hasRendered = renderRoutineChartFromCacheInstant();
+        if (!hasRendered && loadingText) {
+          loadingText.innerText = "Offline / Klik 🔄";
+        }
+        console.warn("Routine chart fast-fallback:", error);
+    }
 }
 
 function normalizeRow(row) {
@@ -1161,10 +1063,12 @@ if (localKampus) {
 
 globalRutinitas = data["RUTINITAS"] || [];
 
-const logDailyFromDash = extractLogDailyFromDashboard(data);
-if (logDailyFromDash && logDailyFromDash.labels.length > 0 && logDailyFromDash.labels.length >= currentRoutinePointsCount) {
-  localStorage.setItem(ROUTINE_CACHE_KEY, JSON.stringify(logDailyFromDash));
-  renderRoutineChart(logDailyFromDash.labels, logDailyFromDash.data, logDailyFromDash.labels.length + " Hari");
+if (data["LOG_DAILY"]) {
+  const numsDash = extractRoutineNumbersOnly(data["LOG_DAILY"]);
+  if (numsDash && numsDash.length > 0) {
+    localStorage.setItem(ROUTINE_VALUES_CACHE_KEY, JSON.stringify(numsDash));
+    renderRoutineNumbersChart(numsDash, "Live (" + numsDash.length + ")");
+  }
 }
 
 globalTasks.forEach(function(item) {
