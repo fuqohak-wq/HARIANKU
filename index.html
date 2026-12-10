@@ -703,21 +703,21 @@ function getBarStyleByStrength(value, maxVal) {
   const ratio = num / ceiling;
 
   if (num <= 0) {
-    return { bg: 'rgba(148, 163, 184, 0.5)', border: '#94a3b8', level: 'Kosong' };
+    return { bg: 'rgba(148, 163, 184, 0.35)', level: 'Kosong' };
   }
   if (ratio <= 0.25) {
-    return { bg: 'rgba(244, 63, 94, 0.85)', border: '#e11d48', level: 'Lemah 🔴' };
+    return { bg: 'rgba(244, 63, 94, 0.90)', level: 'Lemah 🔴' };
   }
   if (ratio <= 0.45) {
-    return { bg: 'rgba(249, 115, 22, 0.88)', border: '#ea580c', level: 'Mulai Jalan 🟠' };
+    return { bg: 'rgba(249, 115, 22, 0.90)', level: 'Mulai Jalan 🟠' };
   }
   if (ratio <= 0.65) {
-    return { bg: 'rgba(234, 179, 8, 0.88)', border: '#ca8a04', level: 'Sedang 🟡' };
+    return { bg: 'rgba(234, 179, 8, 0.90)', level: 'Sedang 🟡' };
   }
   if (ratio <= 0.85) {
-    return { bg: 'rgba(59, 130, 246, 0.88)', border: '#2563eb', level: 'Bagus 🔵' };
+    return { bg: 'rgba(59, 130, 246, 0.90)', level: 'Bagus 🔵' };
   }
-  return { bg: 'rgba(16, 185, 129, 0.92)', border: '#059669', level: 'Sangat Kuat 🟢' };
+  return { bg: 'rgba(16, 185, 129, 0.95)', level: 'Sangat Kuat 🟢' };
 }
 
 async function loadRoutineChartData() {
@@ -734,18 +734,21 @@ async function loadRoutineChartData() {
           }
           return;
         }
-        
-        const labels = Array.isArray(json.labels) ? json.labels : (json.data && Array.isArray(json.data.labels) ? json.data.labels : []);
-        const counts = Array.isArray(json.data) ? json.data : (json.data && Array.isArray(json.data.data) ? json.data.data : []);
+
+        const counts = Array.isArray(json.data)
+          ? json.data
+          : (json.data && Array.isArray(json.data.data) ? json.data.data : []);
+
+        // Label dikosongkan agar tidak ada tampilan tanggal di grafik
+        const emptyLabels = counts.map(function() { return ""; });
 
         if (loadingText) {
-          loadingText.innerText = labels.length > 0 ? "LIVE (" + labels.length + " hari)" : "Kosong";
-          loadingText.className = labels.length > 0 ? "text-[7px] font-bold text-emerald-600 shrink-0" : "text-[7px] font-bold text-amber-500 shrink-0";
+          loadingText.innerText = counts.length > 0 ? "LIVE" : "Kosong";
+          loadingText.className = counts.length > 0 ? "text-[7px] font-bold text-emerald-600 shrink-0" : "text-[7px] font-bold text-amber-500 shrink-0";
         }
 
         const maxVal = counts.length > 0 ? Math.max.apply(null, counts) : 5;
         const barColors = counts.map(function(val) { return getBarStyleByStrength(val, maxVal).bg; });
-        const barBorders = counts.map(function(val) { return getBarStyleByStrength(val, maxVal).border; });
         const barLevels = counts.map(function(val) { return getBarStyleByStrength(val, maxVal).level; });
 
         const ctx = document.getElementById('rutinitasChart').getContext('2d');
@@ -756,17 +759,16 @@ async function loadRoutineChartData() {
         rutinitasChartInstance = new Chart(ctx, {
             type: 'bar',
             data: {
-                labels: labels,
+                labels: emptyLabels,
                 datasets: [{
-                    label: 'Jumlah Kegiatan',
+                    label: 'Jumlah Hadir',
                     data: counts,
                     backgroundColor: barColors,
-                    borderColor: barBorders,
-                    borderWidth: 1.5,
-                    borderRadius: 6,
+                    borderWidth: 0,
+                    borderRadius: 4,
                     borderSkipped: false,
-                    barPercentage: 0.72,
-                    categoryPercentage: 0.82
+                    barPercentage: 0.85,
+                    categoryPercentage: 0.9
                 }]
             },
             options: {
@@ -776,15 +778,16 @@ async function loadRoutineChartData() {
                     legend: { display: false },
                     tooltip: {
                         backgroundColor: 'rgba(15, 23, 42, 0.95)',
-                        titleFont: { size: 10, weight: 'bold' },
-                        bodyFont: { size: 10 },
+                        bodyFont: { size: 10, weight: 'bold' },
                         padding: 8,
                         cornerRadius: 8,
+                        displayColors: true,
                         callbacks: {
+                            title: function() { return ''; },
                             label: function(context) {
                                 const val = context.parsed.y || 0;
                                 const lvl = barLevels[context.dataIndex] || '';
-                                return ` ${val} Kegiatan (${lvl})`;
+                                return ` Jumlah: ${val} (${lvl})`;
                             }
                         }
                     }
@@ -797,7 +800,7 @@ async function loadRoutineChartData() {
                         grid: { color: 'rgba(148, 163, 184, 0.12)' }
                     },
                     x: {
-                        ticks: { font: { size: 8, weight: 'bold' }, color: '#94a3b8' },
+                        display: false,
                         grid: { display: false }
                     }
                 }
