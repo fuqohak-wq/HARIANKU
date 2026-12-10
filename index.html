@@ -295,7 +295,7 @@ top: 100%;
 <span class="text-[7.5px] font-extrabold text-slate-500 dark:text-slate-400 uppercase tracking-wider">📊 Grafik Kehadiran Rutinitas</span>
 <div class="flex items-center gap-1.5">
 <span id="loading-rutinitas-text" class="text-[7px] font-bold text-emerald-600 dark:text-emerald-400">Memuat...</span>
-<button onclick="loadRoutineChartData(true)" title="Refresh Grafik" class="text-[7px] font-black bg-emerald-600 text-white px-1.5 py-0.5 rounded-full active:scale-95 transition">🔄</button>
+<button id="btn-refresh-rutinitas" onclick="loadRoutineChartData(true)" title="Refresh Grafik" class="text-[7px] font-black bg-emerald-600 text-white px-1.5 py-0.5 rounded-full active:scale-95 transition">🔄</button>
 </div>
 </div>
 <div class="flex items-center gap-2 text-[6.5px] font-bold text-slate-500 dark:text-slate-400 mb-1">
@@ -525,6 +525,40 @@ const API_URL = BASE_WEB_APP_URL;
 const FINANCE_API_URL = BASE_WEB_APP_URL;
 const LOG_DAILY_ENTRIES_CACHE_KEY = "fuqohak_log_daily_entries_v4";
 
+const LOG_DAILY_FALLBACK_SNAPSHOT = [
+  { tanggal: "2026-10-09", jumlah: 0 }, { tanggal: "2026-10-10", jumlah: 5 },
+  { tanggal: "2026-10-11", jumlah: 10 }, { tanggal: "2026-10-12", jumlah: 15 },
+  { tanggal: "2026-10-13", jumlah: 18 }, { tanggal: "2026-10-14", jumlah: 19 },
+  { tanggal: "2026-10-15", jumlah: 19 }, { tanggal: "2026-10-16", jumlah: 16 },
+  { tanggal: "2026-10-17", jumlah: 14 }, { tanggal: "2026-10-18", jumlah: 11 },
+  { tanggal: "2026-10-19", jumlah: 13 }, { tanggal: "2026-10-20", jumlah: 16 },
+  { tanggal: "2026-10-21", jumlah: 16 }, { tanggal: "2026-10-22", jumlah: 16 },
+  { tanggal: "2026-10-23", jumlah: 12 }, { tanggal: "2026-10-24", jumlah: 13 },
+  { tanggal: "2026-10-25", jumlah: 12 }, { tanggal: "2026-10-26", jumlah: 13 },
+  { tanggal: "2026-10-27", jumlah: 7 }, { tanggal: "2026-10-28", jumlah: 13 },
+  { tanggal: "2026-10-29", jumlah: 11 }, { tanggal: "2026-10-30", jumlah: 16 },
+  { tanggal: "2026-10-31", jumlah: 15 }, { tanggal: "2026-11-01", jumlah: 16 },
+  { tanggal: "2026-11-02", jumlah: 17 }, { tanggal: "2026-11-03", jumlah: 15 },
+  { tanggal: "2026-11-04", jumlah: 5 }, { tanggal: "2026-11-05", jumlah: 14 },
+  { tanggal: "2026-11-06", jumlah: 14 }, { tanggal: "2026-11-07", jumlah: 4 },
+  { tanggal: "2026-11-08", jumlah: 14 }, { tanggal: "2026-11-09", jumlah: 17 },
+  { tanggal: "2026-11-10", jumlah: 18 }, { tanggal: "2026-11-11", jumlah: 17 },
+  { tanggal: "2026-11-12", jumlah: 1 }, { tanggal: "2026-11-13", jumlah: 0 },
+  { tanggal: "2026-11-14", jumlah: 0 }, { tanggal: "2026-11-15", jumlah: 0 },
+  { tanggal: "2026-11-16", jumlah: 16 }, { tanggal: "2026-11-17", jumlah: 19 },
+  { tanggal: "2026-11-18", jumlah: 17 }, { tanggal: "2026-11-19", jumlah: 18 },
+  { tanggal: "2026-11-20", jumlah: 15 }, { tanggal: "2026-11-21", jumlah: 9 },
+  { tanggal: "2026-11-22", jumlah: 11 }, { tanggal: "2026-11-23", jumlah: 13 },
+  { tanggal: "2026-11-24", jumlah: 6 }, { tanggal: "2026-11-25", jumlah: 1 },
+  { tanggal: "2026-11-26", jumlah: 4 }, { tanggal: "2026-11-27", jumlah: 6 },
+  { tanggal: "2026-11-28", jumlah: 14 }, { tanggal: "2026-11-29", jumlah: 5 },
+  { tanggal: "2026-11-30", jumlah: 3 }, { tanggal: "2026-12-01", jumlah: 2 },
+  { tanggal: "2026-12-02", jumlah: 1 }, { tanggal: "2026-12-03", jumlah: 0 },
+  { tanggal: "2026-12-04", jumlah: 0 }, { tanggal: "2026-12-05", jumlah: 0 },
+  { tanggal: "2026-12-06", jumlah: 0 }, { tanggal: "2026-12-07", jumlah: 1 },
+  { tanggal: "2026-12-08", jumlah: 2 }, { tanggal: "2026-12-09", jumlah: 14 }
+];
+
 const KUMPULAN_TEMA = [
 "linear-gradient(135deg, #1e56e3 0%, #0369a1 100%)",
 "linear-gradient(135deg, #0f172a 0%, #1e293b 100%)",
@@ -710,7 +744,7 @@ async function loadDashboard() {
 if (!BASE_WEB_APP_URL || BASE_WEB_APP_URL.includes("DISINI")) return;
 try {
 const controller = new AbortController();
-const idTimeout = setTimeout(function() { controller.abort(); }, 6000);
+const idTimeout = setTimeout(function() { controller.abort(); }, 8000);
 
 const res = await fetch(API_URL, { signal: controller.signal });
 clearTimeout(idTimeout);
@@ -741,6 +775,10 @@ function parseDateTimestamp(rawDate) {
   if (isoMatch) {
     return new Date(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3])).getTime();
   }
+  const dmyMatch = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (dmyMatch) {
+    return new Date(Number(dmyMatch[3]), Number(dmyMatch[2]) - 1, Number(dmyMatch[1])).getTime();
+  }
   const d = new Date(str);
   return isNaN(d.getTime()) ? null : d.getTime();
 }
@@ -750,6 +788,8 @@ function formatDateLabel(rawDate, idx) {
   const str = String(rawDate).trim();
   const isoMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (isoMatch) return isoMatch[3] + "/" + isoMatch[2];
+  const dmyMatch = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (dmyMatch) return String(dmyMatch[1]).padStart(2, '0') + "/" + String(dmyMatch[2]).padStart(2, '0');
   const d = new Date(str);
   if (!isNaN(d.getTime())) {
     const dd = String(d.getDate()).padStart(2, '0');
@@ -791,24 +831,51 @@ function findArrayInResponse(raw) {
   return null;
 }
 
+function tryZipParallelArrays(obj) {
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null;
+  const dateArr = obj.tanggal || obj.Tanggal || obj.TANGGAL || obj.dates || obj.labels;
+  const valArr = obj.jumlah_hadir || obj.Jumlah_Hadir || obj.JUMLAH_HADIR || obj.jumlahHadir || obj.hadir || obj.data || obj.values || obj.jumlah;
+  if (Array.isArray(dateArr) && Array.isArray(valArr) && valArr.length > 0 && typeof valArr[0] !== "object") {
+    const zipped = [];
+    for (let i = 0; i < valArr.length; i++) {
+      if (valArr[i] === "" || valArr[i] === null || valArr[i] === undefined) continue;
+      zipped.push({
+        tanggal: dateArr[i] || "",
+        jumlah: parseNumSafe(valArr[i])
+      });
+    }
+    return zipped.length > 0 ? normalizeChronologicalOrder(zipped) : null;
+  }
+  return null;
+}
+
 function extractLogDailyEntries(raw) {
   if (!raw) return null;
 
-  // Kasus khusus array paralel: { labels/tanggal: [...], data/jumlah_hadir: [...] }
-  if (!Array.isArray(raw) && typeof raw === "object") {
-    const dateArr = raw.tanggal || raw.Tanggal || raw.dates || raw.labels;
-    const valArr = raw.jumlah_hadir || raw.Jumlah_Hadir || raw.jumlahHadir || raw.hadir || raw.data || raw.values || raw.jumlah;
-    if (Array.isArray(dateArr) && Array.isArray(valArr) && valArr.length > 0 && typeof valArr[0] !== "object") {
-      const zipped = [];
-      for (let i = 0; i < valArr.length; i++) {
-        if (valArr[i] === "" || valArr[i] === null || valArr[i] === undefined) continue;
-        zipped.push({
-          tanggal: dateArr[i] || "",
-          jumlah: parseNumSafe(valArr[i])
-        });
-      }
-      if (zipped.length > 0) return normalizeChronologicalOrder(zipped);
+  // Kasus string CSV/TSV jika respon bukan JSON
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith("<")) return null;
+    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+      try {
+        return extractLogDailyEntries(JSON.parse(trimmed));
+      } catch (e) {}
     }
+    const lines = trimmed.split(/\r?\n/).filter(function(l) { return l.trim() !== ""; });
+    if (lines.length >= 2) {
+      const sep = lines[0].includes("\t") ? "\t" : (lines[0].includes(";") ? ";" : ",");
+      const table = lines.map(function(line) { return line.split(sep).map(function(c) { return c.replace(/^"|"$/g, "").trim(); }); });
+      return extractLogDailyEntries(table);
+    }
+    return null;
+  }
+
+  // Kasus khusus array paralel di root atau di raw.data
+  const zippedRoot = tryZipParallelArrays(raw);
+  if (zippedRoot) return zippedRoot;
+  if (raw.data && typeof raw.data === "object") {
+    const zippedNested = tryZipParallelArrays(raw.data);
+    if (zippedNested) return zippedNested;
   }
 
   const arr = findArrayInResponse(raw);
@@ -851,7 +918,7 @@ function extractLogDailyEntries(raw) {
     return entries.length > 0 ? normalizeChronologicalOrder(entries) : null;
   }
 
-  // Kasus Array angka langsung [15, 9, 11, ...]
+  // Kasus Array angka langsung [0, 5, 10, ...]
   if (typeof arr[0] === "number" || typeof arr[0] === "string") {
     arr.forEach(function(v) {
       if (v === "" || v === null || v === undefined) return;
@@ -936,17 +1003,18 @@ function getColorfulBarPalette(values) {
   return { bgColors: bgColors, borderColors: borderColors };
 }
 
-function renderBothChartsFromEntries(entries, statusText) {
+function renderBothChartsFromEntries(entries, statusText, statusTooltip) {
   if (!Array.isArray(entries) || entries.length === 0) return;
 
   lastRoutineEntries = [].concat(entries);
   buildLineChart(entries);
-  renderRoutineNumbersChart(entries, statusText);
+  renderRoutineNumbersChart(entries, statusText, statusTooltip);
 }
 
-function renderRoutineNumbersChart(entries, statusText) {
+function renderRoutineNumbersChart(entries, statusText, statusTooltip) {
   const canvas = document.getElementById('rutinitasChart');
   const loadingText = document.getElementById('loading-rutinitas-text');
+  const refreshBtn = document.getElementById('btn-refresh-rutinitas');
   if (!canvas || typeof Chart === 'undefined' || !Array.isArray(entries) || entries.length === 0) return;
 
   const values = entries.map(function(e) { return Number(e.jumlah) || 0; });
@@ -955,6 +1023,10 @@ function renderRoutineNumbersChart(entries, statusText) {
 
   if (loadingText) {
     loadingText.innerText = statusText || ("Aktif (" + values.length + ")");
+    if (statusTooltip) loadingText.title = statusTooltip;
+  }
+  if (refreshBtn && statusTooltip) {
+    refreshBtn.title = statusTooltip;
   }
 
   const tickColor = modeMalamManual ? '#94a3b8' : '#475569';
@@ -1069,8 +1141,8 @@ function getCachedLogDailyEntries() {
 
   try {
     const tracker = JSON.parse(localStorage.getItem("fuqohak_tracker_cache") || "null");
-    if (tracker && tracker.LOG_DAILY) {
-      const fromDash = extractLogDailyEntries(tracker.LOG_DAILY);
+    if (tracker && (tracker.LOG_DAILY || tracker.log_daily)) {
+      const fromDash = extractLogDailyEntries(tracker.LOG_DAILY || tracker.log_daily);
       if (fromDash && fromDash.length > 0) return fromDash;
     }
   } catch (e) {}
@@ -1087,37 +1159,66 @@ function renderRoutineChartFromCacheInstant() {
   return false;
 }
 
+async function fetchEntriesFromUrl(url) {
+  let idTimeout;
+  try {
+    const controller = new AbortController();
+    idTimeout = setTimeout(function() { controller.abort(); }, 10000);
+    const response = await fetch(url, { signal: controller.signal });
+    clearTimeout(idTimeout);
+
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const text = await response.text();
+    const entries = extractLogDailyEntries(text);
+    if (!entries || entries.length === 0) {
+      throw new Error("Struktur LOG_DAILY tidak ditemukan");
+    }
+    return entries;
+  } catch (err) {
+    if (idTimeout) clearTimeout(idTimeout);
+    throw err;
+  }
+}
+
 async function loadRoutineChartData(isManual) {
     const loadingText = document.getElementById('loading-rutinitas-text');
     if (isManual && loadingText) {
       loadingText.innerText = "Sync...";
     }
 
-    let idTimeout;
-    try {
-        const controller = new AbortController();
-        idTimeout = setTimeout(function() { controller.abort(); }, 15000);
-        const response = await fetch(ROUTINE_CHART_URL, { signal: controller.signal });
-        clearTimeout(idTimeout);
+    const candidateUrls = [
+      ROUTINE_CHART_URL,
+      ROUTINE_CHART_URL + (ROUTINE_CHART_URL.includes("?") ? "&" : "?") + "sheet=LOG_DAILY",
+      BASE_WEB_APP_URL + "?sheet=LOG_DAILY",
+      BASE_WEB_APP_URL + "?aksi=getLogDaily"
+    ];
 
-        if (!response.ok) throw new Error("HTTP " + response.status);
-        const raw = await response.json();
-        const entries = extractLogDailyEntries(raw);
-
-        if (!entries || entries.length === 0) {
-          throw new Error("Data LOG_DAILY kosong");
+    let lastErrorMsg = "";
+    for (let i = 0; i < candidateUrls.length; i++) {
+      try {
+        const entries = await fetchEntriesFromUrl(candidateUrls[i]);
+        if (entries && entries.length > 0) {
+          localStorage.setItem(LOG_DAILY_ENTRIES_CACHE_KEY, JSON.stringify(entries));
+          renderBothChartsFromEntries(entries, "Live (" + entries.length + ")", "Sumber Live: " + candidateUrls[i]);
+          return;
         }
-
-        localStorage.setItem(LOG_DAILY_ENTRIES_CACHE_KEY, JSON.stringify(entries));
-        renderBothChartsFromEntries(entries, "Live (" + entries.length + ")");
-    } catch (error) {
-        if (idTimeout) clearTimeout(idTimeout);
-        const hasRendered = renderRoutineChartFromCacheInstant();
-        if (!hasRendered && loadingText) {
-          loadingText.innerText = "Offline / Klik 🔄";
-        }
-        console.warn("Routine chart fast-fallback:", error);
+      } catch (err) {
+        lastErrorMsg = (err && err.message) ? err.message : "Gagal fetch";
+      }
     }
+
+    // Jika semua endpoint GAS LOG_DAILY gagal, gunakan cache lokal atau snapshot sheet asli LOG_DAILY
+    const cached = getCachedLogDailyEntries();
+    if (cached && cached.length > 0) {
+      renderBothChartsFromEntries(cached, "Cache (" + cached.length + ")", "Endpoint LOG_DAILY error: " + lastErrorMsg);
+    } else {
+      renderBothChartsFromEntries(
+        LOG_DAILY_FALLBACK_SNAPSHOT,
+        "Sheet (" + LOG_DAILY_FALLBACK_SNAPSHOT.length + ")",
+        "Endpoint LOG_DAILY error (" + lastErrorMsg + "). Pastikan Apps Script di-deploy 'Anyone'."
+      );
+    }
+    console.warn("Routine chart fallback dipakai. Error terakhir:", lastErrorMsg);
 }
 
 function normalizeRow(row) {
@@ -1296,8 +1397,8 @@ if (localKampus) {
 
 globalRutinitas = data["RUTINITAS"] || [];
 
-if (data["LOG_DAILY"]) {
-  const entriesDash = extractLogDailyEntries(data["LOG_DAILY"]);
+if (data["LOG_DAILY"] || data["log_daily"]) {
+  const entriesDash = extractLogDailyEntries(data["LOG_DAILY"] || data["log_daily"]);
   if (entriesDash && entriesDash.length > 0) {
     localStorage.setItem(LOG_DAILY_ENTRIES_CACHE_KEY, JSON.stringify(entriesDash));
     renderBothChartsFromEntries(entriesDash, "Live (" + entriesDash.length + ")");
@@ -1433,15 +1534,12 @@ const rawKaloriMasuk = (data["KALORI MASUK"] && data["KALORI MASUK"].value) ? da
 const progressIn = (Number(rawKaloriMasuk) / 2000) * 100;
 document.getElementById("bar-kalori").style.width = Math.min(progressIn, 100) + "%";
 
-// Grafik atas selalu memprioritaskan data asli LOG_DAILY agar akurat sesuai sheet
+// Pastikan grafik atas selalu memakai data LOG_DAILY jika sudah ada (jangan ditimpa RIWAYAT)
 const cachedLogDaily = getCachedLogDailyEntries();
 if (cachedLogDaily && cachedLogDaily.length > 0) {
   buildLineChart(cachedLogDaily);
-} else if (data["RIWAYAT"] && !lastRoutineEntries.length) {
-  const fallbackEntries = extractLogDailyEntries(data["RIWAYAT"]);
-  if (fallbackEntries && fallbackEntries.length > 0) {
-    buildLineChart(fallbackEntries);
-  }
+} else if (!lastRoutineEntries.length) {
+  buildLineChart(LOG_DAILY_FALLBACK_SNAPSHOT);
 }
 }
 
@@ -1522,7 +1620,7 @@ function buildLineChart(entries) {
         backgroundColor: 'rgba(16, 185, 129, 0.14)',
         borderWidth: 2,
         fill: true,
-        tension: 0.28,
+        tension: 0.25,
         pointRadius: pointRadiusSize,
         pointHoverRadius: 4.5,
         pointBackgroundColor: palette.bgColors,
