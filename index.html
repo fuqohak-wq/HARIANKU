@@ -279,11 +279,11 @@ top: 100%;
 
 <!-- GRAFIK KEDUA: TONGKAT KEHADIRAN RUTINITAS HARIAN (LOG_DAILY) -->
 <div class="glass-card p-2 rounded-xl shadow-sm flex flex-col justify-between shrink-0 animate-fade" id="card-grafik-rutinitas">
-<div class="flex justify-between items-center mb-1">
-<span class="text-[7.5px] font-extrabold text-slate-400 uppercase tracking-wider">📊 Tongkat Rutinitas (LOG_DAILY)</span>
-<div class="flex items-center gap-1.5">
-<span class="text-[6.5px] font-bold text-slate-400 hidden sm:inline">🔴 Lemah 🟡 Sedang 🔵 Bagus 🟢 Kuat</span>
-<span id="loading-rutinitas-text" class="text-[7px] font-bold text-emerald-600">Memuat...</span>
+<div class="flex justify-between items-center mb-1 gap-1">
+<span class="text-[7.5px] font-extrabold text-slate-400 uppercase tracking-wider shrink-0">📊 Tongkat Rutinitas (LOG_DAILY)</span>
+<div class="flex items-center gap-1.5 min-w-0">
+<span class="text-[6.5px] font-bold text-slate-400 hidden sm:inline shrink-0">🔴 🟠 🟡 🔵 🟢</span>
+<span id="loading-rutinitas-text" class="text-[7px] font-bold text-emerald-600 truncate">Memuat...</span>
 </div>
 </div>
 <div class="w-full relative" style="height: 105px;">
@@ -721,16 +721,26 @@ function getBarStyleByStrength(value, maxVal) {
 }
 
 async function loadRoutineChartData() {
+    const loadingText = document.getElementById('loading-rutinitas-text');
     try {
-        const response = await fetch(ROUTINE_CHART_URL);
+        const response = await fetch(ROUTINE_CHART_URL + "?t=" + Date.now());
         const json = await response.json();
+
+        if (json.status === "error") {
+          if (loadingText) {
+            loadingText.innerText = json.message || "Error GAS";
+            loadingText.title = json.message || "Error GAS";
+            loadingText.className = "text-[7px] font-bold text-rose-500 truncate max-w-[140px]";
+          }
+          return;
+        }
         
         const labels = Array.isArray(json.labels) ? json.labels : (json.data && Array.isArray(json.data.labels) ? json.data.labels : []);
         const counts = Array.isArray(json.data) ? json.data : (json.data && Array.isArray(json.data.data) ? json.data.data : []);
 
-        const loadingText = document.getElementById('loading-rutinitas-text');
         if (loadingText) {
-          loadingText.innerText = labels.length > 0 ? "LIVE" : "Kosong";
+          loadingText.innerText = labels.length > 0 ? "LIVE (" + labels.length + " hari)" : "Kosong";
+          loadingText.className = labels.length > 0 ? "text-[7px] font-bold text-emerald-600 shrink-0" : "text-[7px] font-bold text-amber-500 shrink-0";
         }
 
         const maxVal = counts.length > 0 ? Math.max.apply(null, counts) : 5;
@@ -794,10 +804,9 @@ async function loadRoutineChartData() {
             }
         });
     } catch (error) {
-        const loadingText = document.getElementById('loading-rutinitas-text');
         if (loadingText) {
-          loadingText.innerText = "Gagal memuat.";
-          loadingText.className = "text-[7px] font-bold text-rose-500";
+          loadingText.innerText = "Gagal memuat";
+          loadingText.className = "text-[7px] font-bold text-rose-500 shrink-0";
         }
         console.error("Error loading routine chart data:", error);
     }
