@@ -16,14 +16,26 @@
 <link rel="manifest" href="manifest.json">
 
 <script src="https://cdn.tailwindcss.com"></script>
+<script>
+tailwind.config = {
+  darkMode: 'class'
+};
+</script>
 <!-- Library Chart.js untuk Grafik Kedua -->
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
 <style>
+html {
+color-scheme: light;
+}
+html.dark {
+color-scheme: dark;
+}
 body { 
 font-family: 'Plus Jakarta Sans', sans-serif; 
 background: #070d19; 
+color: #0f172a;
 margin: 0; 
 padding: 0; 
 min-height: 100vh; 
@@ -37,6 +49,7 @@ max-width: 100%;
 height: 100vh; 
 height: 100dvh; 
 background: #f1f5f9; 
+color: #0f172a;
 display: flex; 
 flex-direction: column; 
 justify-content: space-between; 
@@ -54,8 +67,8 @@ box-sizing: border-box;
 }
 
 .dark-mode-bg { background: #050b14 !important; color: #f8fafc !important; }
-.dark-card { background: rgba(15, 23, 42, 0.6) !important; border: 1px solid rgba(255, 255, 255, 0.04) !important; color: white !important; box-shadow: 0 4px 12px rgba(0,0,0,0.2) !important; }
-.glass-card { background: rgba(255, 255, 255, 0.75); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.4); box-shadow: 0 4px 10px rgba(0,0,0,0.03); }
+.dark-card { background: rgba(15, 23, 42, 0.78) !important; border: 1px solid rgba(255, 255, 255, 0.08) !important; color: #f8fafc !important; box-shadow: 0 4px 12px rgba(0,0,0,0.25) !important; }
+.glass-card { background: rgba(255, 255, 255, 0.94); color: #0f172a; border: 1px solid rgba(148, 163, 184, 0.35); box-shadow: 0 4px 10px rgba(15, 23, 42, 0.05); }
 .scroll-ai::-webkit-scrollbar { width: 3px; }
 .scroll-ai::-webkit-scrollbar-thumb { background: rgba(147, 51, 234, 0.3); border-radius: 9px; }
 #ai-result-modal, #keuangan-modal, #english-modal { 
@@ -154,37 +167,37 @@ top: 100%;
 <!-- METRICS GRID -->
 <div class="grid grid-cols-2 gap-1.5 shrink-0">
 <div class="glass-card p-1.5 pl-2.5 rounded-xl shadow-sm border-l-4 border-orange-500 flex flex-col justify-between" id="card-kalori">
-<p class="text-[7.5px] font-extrabold text-slate-400 uppercase tracking-wider">🔥 Kalori In</p>
+<p class="text-[7.5px] font-extrabold text-slate-500 dark:text-slate-400 uppercase tracking-wider">🔥 Kalori In</p>
 <div class="flex items-baseline gap-0.5 leading-none mt-0.5">
-<h2 class="text-sm font-black text-slate-800" id="val-kalori">0</h2>
-<span class="text-[7px] text-slate-400 font-bold">kcal</span>
+<h2 class="text-sm font-black text-slate-800 dark:text-white" id="val-kalori">0</h2>
+<span class="text-[7px] text-slate-500 dark:text-slate-400 font-bold">kcal</span>
 </div>
-<div class="w-full bg-slate-200/60 h-0.5 mt-1 rounded-full overflow-hidden">
+<div class="w-full bg-slate-200/80 dark:bg-slate-700/60 h-0.5 mt-1 rounded-full overflow-hidden">
 <div id="bar-kalori" class="bg-gradient-to-r from-orange-500 to-amber-400 h-full transition-all duration-500" style="width:0%"></div>
 </div>
 </div>
 
 <div class="glass-card p-1.5 pl-2.5 rounded-xl shadow-sm border-l-4 border-emerald-500 flex flex-col justify-between" id="card-out">
-<p class="text-[7.5px] font-extrabold text-slate-400 uppercase tracking-wider">🏃‍♂️ Kalori Out</p>
-<div class="flex items-baseline gap-0.5 text-emerald-600 leading-none mt-0.5">
+<p class="text-[7.5px] font-extrabold text-slate-500 dark:text-slate-400 uppercase tracking-wider">🏃‍♂️ Kalori Out</p>
+<div class="flex items-baseline gap-0.5 text-emerald-600 dark:text-emerald-400 leading-none mt-0.5">
 <h2 class="text-sm font-black" id="val-kalori-keluar">0</h2>
-<span class="text-[7px] font-bold text-slate-400">kcal</span>
+<span class="text-[7px] font-bold text-slate-500 dark:text-slate-400">kcal</span>
 </div>
 </div>
 
 <div onclick="tambahAir()" class="glass-card p-1.5 pl-2.5 rounded-xl shadow-sm border-l-4 border-blue-500 cursor-pointer hover:scale-[1.01] active:scale-95 transition flex flex-col justify-between" id="card-air">
-<p class="text-[7.5px] font-extrabold text-slate-400 uppercase tracking-wider">💧 Hidrasi</p>
-<div class="flex items-baseline gap-0.5 text-blue-500 leading-none mt-0.5">
+<p class="text-[7.5px] font-extrabold text-slate-500 dark:text-slate-400 uppercase tracking-wider">💧 Hidrasi</p>
+<div class="flex items-baseline gap-0.5 text-blue-600 dark:text-blue-400 leading-none mt-0.5">
 <h2 class="text-sm font-black" id="val-air">0</h2>
-<span class="text-[7px] font-bold text-slate-400"> Gelas</span>
+<span class="text-[7px] font-bold text-slate-500 dark:text-slate-400"> Gelas</span>
 </div>
 </div>
 
 <div class="glass-card p-1.5 pl-2.5 rounded-xl shadow-sm border-l-4 border-rose-500 flex flex-col justify-between" id="card-hp">
-<p class="text-[7.5px] font-extrabold text-slate-400 uppercase tracking-wider">📱 Screen Time</p>
-<div class="flex items-baseline gap-0.5 text-rose-500 leading-none mt-0.5">
+<p class="text-[7.5px] font-extrabold text-slate-500 dark:text-slate-400 uppercase tracking-wider">📱 Screen Time</p>
+<div class="flex items-baseline gap-0.5 text-rose-600 dark:text-rose-400 leading-none mt-0.5">
 <h2 class="text-sm font-black" id="val-hp">0</h2>
-<span class="text-[7px] font-bold text-slate-400">Jam</span>
+<span class="text-[7px] font-bold text-slate-500 dark:text-slate-400">Jam</span>
 </div>
 </div>
 </div>
@@ -201,18 +214,18 @@ top: 100%;
 
 <div class="grid grid-cols-2 gap-1.5">
 <a href="writer.html" class="block glass-card p-1.5 rounded-xl shadow-sm hover:scale-[1.01] active:scale-95 transition flex flex-col justify-between" id="card-menulis">
-<p class="text-[7.5px] font-bold text-slate-400 uppercase tracking-wider">✍️ Menulis</p>
+<p class="text-[7.5px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">✍️ Menulis</p>
 <div class="flex justify-between items-baseline leading-none mt-0.5">
-<span class="text-[7px] text-slate-500 font-bold">Progres ➔</span>
-<span class="text-[10px] font-black text-indigo-600" id="val-menulis">0</span>
+<span class="text-[7px] text-slate-600 dark:text-slate-300 font-bold">Progres ➔</span>
+<span class="text-[10px] font-black text-indigo-600 dark:text-indigo-400" id="val-menulis">0</span>
 </div>
 </a>
 
 <a href="membaca.html" class="block glass-card p-1.5 rounded-xl shadow-sm hover:scale-[1.01] active:scale-95 transition flex flex-col justify-between" id="card-membaca">
-<p class="text-[7.5px] font-bold text-slate-400 uppercase tracking-wider">📚 Membaca</p>
+<p class="text-[7.5px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">📚 Membaca</p>
 <div class="flex justify-between items-baseline leading-none mt-0.5">
-<span class="text-[7px] text-slate-500 font-bold">Buka ➔</span>
-<span class="text-[10px] font-black text-emerald-600">📖</span>
+<span class="text-[7px] text-slate-600 dark:text-slate-300 font-bold">Buka ➔</span>
+<span class="text-[10px] font-black text-emerald-600 dark:text-emerald-400">📖</span>
 </div>
 </a>
 </div>
@@ -220,20 +233,20 @@ top: 100%;
 
 <!-- SPIRITUAL & IBADAH -->
 <div class="glass-card p-1.5 rounded-xl shadow-sm shrink-0" id="card-shalat">
-<div class="flex justify-between items-center border-b border-slate-100 dark:border-slate-700 pb-0.5 mb-0.5">
-<h3 class="text-[8.5px] font-black text-slate-800" id="title-spiritual">🕌 Spiritual & Ibadah</h3>
+<div class="flex justify-between items-center border-b border-slate-200 dark:border-slate-700 pb-0.5 mb-0.5">
+<h3 class="text-[8.5px] font-black text-slate-800 dark:text-white" id="title-spiritual">🕌 Spiritual & Ibadah</h3>
 <span id="val-konsistensi" class="text-[7.5px] font-black bg-emerald-100 text-emerald-700 px-1.5 py-0.2 rounded-full">0%</span>
 </div>
 <div class="flex justify-between text-center leading-none">
 <div class="flex items-center gap-1.5">
 <span class="text-[10px]">🕌</span>
-<span class="text-[8.5px] font-bold text-slate-600 dark:text-slate-300">Jamaah:</span>
-<span class="text-[10px] font-black text-emerald-600" id="val-shalat">0/7</span>
+<span class="text-[8.5px] font-bold text-slate-700 dark:text-slate-300">Jamaah:</span>
+<span class="text-[10px] font-black text-emerald-600 dark:text-emerald-400" id="val-shalat">0/7</span>
 </div>
 <a href="murojaah.html" id="card-murojaah" class="flex items-center gap-1.5 cursor-pointer hover:scale-105 transition">
 <span class="text-[10px]">📖</span>
-<span class="text-[8.5px] font-bold text-slate-600 dark:text-slate-300">Murojaah:</span>
-<span class="text-[10px] font-black text-emerald-600" id="val-murojaah">0/3</span>
+<span class="text-[8.5px] font-bold text-slate-700 dark:text-slate-300">Murojaah:</span>
+<span class="text-[10px] font-black text-emerald-600 dark:text-emerald-400" id="val-murojaah">0/3</span>
 </a>
 </div>
 </div>
@@ -243,7 +256,7 @@ top: 100%;
 <a href="ceramah.html" class="glass-card p-1.5 rounded-xl shadow-sm cursor-pointer hover:scale-[1.01] active:scale-95 transition flex justify-between items-center" id="card-ceramah">
 <div class="flex items-center gap-1 min-w-0">
 <span class="text-[10px] shrink-0">🎤</span>
-<span class="text-[7.5px] font-bold text-slate-600 dark:text-slate-300 truncate">Ceramah</span>
+<span class="text-[7.5px] font-bold text-slate-700 dark:text-slate-300 truncate">Ceramah</span>
 </div>
 <span id="badge-ceramah" class="text-[7.5px] font-black bg-rose-100 text-rose-700 px-1.5 rounded-md shrink-0">0</span>
 </a>
@@ -251,7 +264,7 @@ top: 100%;
 <a href="tugas.html" class="glass-card p-1.5 rounded-xl shadow-sm cursor-pointer hover:scale-[1.01] active:scale-95 transition flex justify-between items-center" id="card-todolist">
 <div class="flex items-center gap-1 min-w-0">
 <span class="text-[10px] shrink-0">📋</span>
-<span class="text-[7.5px] font-bold text-slate-600 dark:text-slate-300 truncate">Tugas</span>
+<span class="text-[7.5px] font-bold text-slate-700 dark:text-slate-300 truncate">Tugas</span>
 </div>
 <span id="badge-tugas" class="text-[7.5px] font-black bg-indigo-100 text-indigo-700 px-1.5 rounded-md shrink-0">0</span>
 </a>
@@ -259,7 +272,7 @@ top: 100%;
 <a href="kampus.html" class="glass-card p-1.5 rounded-xl shadow-sm cursor-pointer hover:scale-[1.01] active:scale-95 transition flex justify-between items-center" id="card-kampus">
 <div class="flex items-center gap-1 min-w-0">
 <span class="text-[10px] shrink-0">🎓</span>
-<span class="text-[7.5px] font-bold text-slate-600 dark:text-slate-300 truncate">Kampus</span>
+<span class="text-[7.5px] font-bold text-slate-700 dark:text-slate-300 truncate">Kampus</span>
 </div>
 <span id="badge-kampus" class="text-[7.5px] font-black bg-emerald-100 text-emerald-700 px-1.5 rounded-md shrink-0">0</span>
 </a>
@@ -268,7 +281,7 @@ top: 100%;
 <!-- GRAFIK TREN MOOD & PRODUKTIVITAS -->
 <div class="glass-card p-1.5 rounded-xl shadow-sm flex flex-col justify-between shrink-0 animate-fade" id="card-grafik-riwayat">
 <div class="flex justify-between items-center mb-0.5">
-<span class="text-[7.5px] font-extrabold text-slate-400 uppercase tracking-wider">📈 Tren Mood & Produktivitas</span>
+<span class="text-[7.5px] font-extrabold text-slate-500 dark:text-slate-400 uppercase tracking-wider">📈 Tren Mood & Produktivitas</span>
 <span id="label-tren" class="text-[7px] font-black bg-blue-100 text-blue-700 px-1 rounded">MEMUAT</span>
 </div>
 <div id="container-grafik" class="h-10 w-full relative flex items-end justify-between px-1">
@@ -280,8 +293,8 @@ top: 100%;
 <!-- GRAFIK KEDUA: KEHADIRAN RUTINITAS HARIAN -->
 <div class="glass-card p-2 rounded-xl shadow-sm flex flex-col justify-between shrink-0 animate-fade" id="card-grafik-rutinitas">
 <div class="flex justify-between items-center mb-1">
-<span class="text-[7.5px] font-extrabold text-slate-400 uppercase tracking-wider">📊 Grafik Kehadiran Rutinitas</span>
-<span id="loading-rutinitas-text" class="text-[7px] font-bold text-emerald-600">Memuat...</span>
+<span class="text-[7.5px] font-extrabold text-slate-500 dark:text-slate-400 uppercase tracking-wider">📊 Grafik Kehadiran Rutinitas</span>
+<span id="loading-rutinitas-text" class="text-[7px] font-bold text-emerald-600 dark:text-emerald-400">Memuat...</span>
 </div>
 <div class="w-full relative" style="height: 100px;">
 <canvas id="rutinitasChart"></canvas>
@@ -298,11 +311,11 @@ top: 100%;
 </div>
 </div>
 <div class="flex-1 overflow-y-auto scroll-ai pr-1 flex flex-col justify-start">
-<div id="ai-rutinitas-loading" class="text-[8px] text-slate-500 font-semibold italic flex items-center gap-1.5 py-1">
+<div id="ai-rutinitas-loading" class="text-[8px] text-slate-600 dark:text-slate-400 font-semibold italic flex items-center gap-1.5 py-1">
 <div class="w-1.5 h-1.5 rounded-full bg-purple-600 animate-ping"></div>
 Mengkalkulasi koordinasi waktu produktif Anda...
 </div>
-<p id="ai-rutinitas-teks" onclick="tampilkanNasehatBerikutnya()" title="Klik untuk nasehat berikutnya" class="text-[11px] text-slate-700 dark:text-slate-200 font-bold leading-relaxed transition-all duration-500 ease-in-out hidden opacity-0 text-justify cursor-pointer select-none active:scale-[0.99] hover:text-purple-600 dark:hover:text-purple-400">
+<p id="ai-rutinitas-teks" onclick="tampilkanNasehatBerikutnya()" title="Klik untuk nasehat berikutnya" class="text-[11px] text-slate-800 dark:text-slate-200 font-bold leading-relaxed transition-all duration-500 ease-in-out hidden opacity-0 text-justify cursor-pointer select-none active:scale-[0.99] hover:text-purple-600 dark:hover:text-purple-400">
 Menghubungkan satelit harian...
 </p>
 </div>
@@ -555,6 +568,7 @@ let localAiAdvices = [];
 let currentAdviceIndex = 0;
 let aiRotationInterval = null;
 let rutinitasChartInstance = null;
+let hasLiveRoutineChart = false;
 
 window.onload = function() {
   initWaterLocal();
@@ -694,58 +708,196 @@ console.warn("Koneksi bermasalah saat memuat dasbor.");
 }
 }
 
-async function loadRoutineChartData() {
-    try {
-        const response = await fetch(ROUTINE_CHART_URL);
-        const data = await response.json();
-        
-        const loadingText = document.getElementById('loading-rutinitas-text');
-        if (loadingText) loadingText.style.display = 'none';
+function parseRoutinePayload(raw) {
+  if (!raw) return null;
 
-        const ctx = document.getElementById('rutinitasChart').getContext('2d');
-        if (rutinitasChartInstance) {
-            rutinitasChartInstance.destroy();
+  if (Array.isArray(raw.labels) && Array.isArray(raw.data || raw.values)) {
+    return {
+      labels: raw.labels.map(String),
+      data: (raw.data || raw.values).map(function(v) { return Number(v) || 0; })
+    };
+  }
+
+  if (raw.data && !Array.isArray(raw.data) && Array.isArray(raw.data.labels) && Array.isArray(raw.data.data || raw.data.values)) {
+    return {
+      labels: raw.data.labels.map(String),
+      data: (raw.data.data || raw.data.values).map(function(v) { return Number(v) || 0; })
+    };
+  }
+
+  const list = Array.isArray(raw) ? raw : (Array.isArray(raw.data) ? raw.data : (Array.isArray(raw.rows) ? raw.rows : (Array.isArray(raw.rutinitas) ? raw.rutinitas : null)));
+  if (list && list.length > 0) {
+    return {
+      labels: list.map(function(item, idx) {
+        return String(item.label || item.tanggal || item.hari || item.date || item.nama || ("H-" + (idx + 1)));
+      }),
+      data: list.map(function(item) {
+        return Number(item.data ?? item.jumlah ?? item.value ?? item.total ?? item.count ?? item.skor ?? 0) || 0;
+      })
+    };
+  }
+
+  return null;
+}
+
+function buildFallbackRoutineChartData() {
+  try {
+    const cachedChart = localStorage.getItem("fuqohak_routine_chart_cache");
+    if (cachedChart) {
+      const parsedCache = parseRoutinePayload(JSON.parse(cachedChart));
+      if (parsedCache && parsedCache.labels.length > 0) {
+        return { payload: parsedCache, labelStatus: "CACHE LOKAL" };
+      }
+    }
+  } catch (e) {}
+
+  try {
+    const trackerRaw = localStorage.getItem("fuqohak_tracker_cache");
+    if (trackerRaw) {
+      const trackerData = JSON.parse(trackerRaw);
+      if (Array.isArray(trackerData["RUTINITAS"]) && trackerData["RUTINITAS"].length > 0) {
+        const parsedRut = parseRoutinePayload(trackerData["RUTINITAS"]);
+        if (parsedRut && parsedRut.labels.length > 0) {
+          return { payload: parsedRut, labelStatus: "SINKRON DASBOR" };
+        }
+      }
+      if (Array.isArray(trackerData["RIWAYAT"]) && trackerData["RIWAYAT"].length > 0) {
+        const riwayatAsc = [].concat(trackerData["RIWAYAT"]).reverse();
+        return {
+          payload: {
+            labels: riwayatAsc.map(function(item, i) {
+              return String(item.tanggal || ("Hari " + (i + 1))).slice(0, 6);
+            }),
+            data: riwayatAsc.map(function(item) { return Number(item.jumlah) || 0; })
+          },
+          labelStatus: "DATA RIWAYAT"
+        };
+      }
+    }
+  } catch (e) {}
+
+  const hariList = [];
+  const nilaiList = [];
+  const today = new Date();
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(today);
+    d.setDate(today.getDate() - i);
+    hariList.push(d.toLocaleDateString('id-ID', { weekday: 'short' }));
+    nilaiList.push(i === 0 ? 1 : 0);
+  }
+  return {
+    payload: { labels: hariList, data: nilaiList },
+    labelStatus: "MODE LOKAL"
+  };
+}
+
+function renderRoutineChart(labels, values, statusText) {
+  const canvas = document.getElementById('rutinitasChart');
+  const loadingText = document.getElementById('loading-rutinitas-text');
+  if (!canvas || typeof Chart === 'undefined') {
+    if (loadingText) loadingText.innerText = "Chart belum siap";
+    return;
+  }
+
+  if (loadingText) {
+    if (statusText) {
+      loadingText.style.display = 'inline';
+      loadingText.innerText = statusText;
+    } else {
+      loadingText.style.display = 'none';
+    }
+  }
+
+  const tickColor = modeMalamManual ? '#94a3b8' : '#475569';
+  const gridColor = modeMalamManual ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.08)';
+
+  const ctx = canvas.getContext('2d');
+  if (rutinitasChartInstance) {
+    rutinitasChartInstance.destroy();
+  }
+
+  rutinitasChartInstance = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: labels,
+      datasets: [{
+        label: 'Kegiatan Terlaksana',
+        data: values,
+        borderColor: '#10b981',
+        backgroundColor: 'rgba(16, 185, 129, 0.16)',
+        borderWidth: 2,
+        fill: true,
+        tension: 0.3,
+        pointRadius: 3,
+        pointBackgroundColor: '#059669'
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false }
+      },
+      scales: {
+        y: {
+          beginAtZero: true,
+          ticks: { precision: 0, font: { size: 8 }, color: tickColor },
+          grid: { color: gridColor }
+        },
+        x: {
+          ticks: { font: { size: 8 }, color: tickColor },
+          grid: { display: false }
+        }
+      }
+    }
+  });
+}
+
+function updateRoutineChartTheme() {
+  if (!rutinitasChartInstance) return;
+  const tickColor = modeMalamManual ? '#94a3b8' : '#475569';
+  const gridColor = modeMalamManual ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.08)';
+  if (rutinitasChartInstance.options && rutinitasChartInstance.options.scales) {
+    if (rutinitasChartInstance.options.scales.y) {
+      rutinitasChartInstance.options.scales.y.ticks.color = tickColor;
+      rutinitasChartInstance.options.scales.y.grid.color = gridColor;
+    }
+    if (rutinitasChartInstance.options.scales.x) {
+      rutinitasChartInstance.options.scales.x.ticks.color = tickColor;
+    }
+    rutinitasChartInstance.update('none');
+  }
+}
+
+async function loadRoutineChartData() {
+    const initialFallback = buildFallbackRoutineChartData();
+    if (initialFallback && initialFallback.payload) {
+      renderRoutineChart(initialFallback.payload.labels, initialFallback.payload.data, "Sinkronisasi...");
+    }
+
+    let idTimeout;
+    try {
+        const controller = new AbortController();
+        idTimeout = setTimeout(function() { controller.abort(); }, 8000);
+        const response = await fetch(ROUTINE_CHART_URL, { signal: controller.signal });
+        clearTimeout(idTimeout);
+
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        const rawData = await response.json();
+        const parsed = parseRoutinePayload(rawData);
+
+        if (!parsed || parsed.labels.length === 0) {
+          throw new Error("Format data grafik kosong");
         }
 
-        rutinitasChartInstance = new Chart(ctx, {
-            type: 'line',
-            data: {
-                labels: data.labels,
-                datasets: [{
-                    label: 'Kegiatan Terlaksana',
-                    data: data.data,
-                    borderColor: '#10b981',
-                    backgroundColor: 'rgba(16, 185, 129, 0.15)',
-                    borderWidth: 2,
-                    fill: true,
-                    tension: 0.3,
-                    pointRadius: 3,
-                    pointBackgroundColor: '#059669'
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    legend: { display: false }
-                },
-                scales: {
-                    y: {
-                        beginAtZero: true,
-                        ticks: { precision: 0, font: { size: 8 } },
-                        grid: { color: 'rgba(255, 255, 255, 0.05)' }
-                    },
-                    x: {
-                        ticks: { font: { size: 8 } },
-                        grid: { display: false }
-                    }
-                }
-            }
-        });
+        hasLiveRoutineChart = true;
+        localStorage.setItem("fuqohak_routine_chart_cache", JSON.stringify(parsed));
+        renderRoutineChart(parsed.labels, parsed.data, "");
     } catch (error) {
-        const loadingText = document.getElementById('loading-rutinitas-text');
-        if (loadingText) loadingText.innerText = "Gagal memuat grafik.";
-        console.error("Error loading routine chart data:", error);
+        if (idTimeout) clearTimeout(idTimeout);
+        console.warn("Error loading routine chart data, menggunakan fallback:", error);
+        const fallback = buildFallbackRoutineChartData();
+        renderRoutineChart(fallback.payload.labels, fallback.payload.data, fallback.labelStatus);
     }
 }
 
@@ -1057,6 +1209,13 @@ document.getElementById("bar-kalori").style.width = Math.min(progressIn, 100) + 
 if (data["RIWAYAT"]) {
 buildLineChart(data["RIWAYAT"]);
 }
+
+if (!hasLiveRoutineChart) {
+const fallback = buildFallbackRoutineChartData();
+if (fallback && fallback.payload) {
+renderRoutineChart(fallback.payload.labels, fallback.payload.data, fallback.labelStatus);
+}
+}
 }
 
 async function tambahAir() {
@@ -1362,14 +1521,19 @@ function evaluasiVisualModeMalam() {
 const app = document.getElementById("main-app");
 const listKartu = document.querySelectorAll(".glass-card");
 if (modeMalamManual) {
+document.documentElement.classList.add("dark");
+document.documentElement.style.colorScheme = "dark";
 app.classList.add("dark-mode-bg");
 document.getElementById("time-indicator").innerText = "🌙";
 listKartu.forEach(function(k) { k.classList.add("dark-card"); });
 } else {
+document.documentElement.classList.remove("dark");
+document.documentElement.style.colorScheme = "light";
 app.classList.remove("dark-mode-bg");
 document.getElementById("time-indicator").innerText = "☀️";
 listKartu.forEach(function(k) { k.classList.remove("dark-card"); });
 }
+updateRoutineChartTheme();
 }
 
 function toggleThemeLock() {
