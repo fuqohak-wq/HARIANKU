@@ -1,4 +1,7 @@
 {
   "name": "Fuqohak Executive Tracker",
-  "description": "Premium Executive Daily & Finance Tracker for Mas Fuqohak"
+  "description": "Premium Executive Daily & Finance Tracker for Mas Fuqohak",
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

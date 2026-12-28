@@ -199,12 +199,12 @@
             <span id="mainVoiceStatusBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 border border-slate-300">STANDBY</span>
           </div>
           <p id="mainVoiceTranscript" class="text-[11px] text-emerald-800/80 leading-snug mt-0.5">
-            Ucap <strong>"JOS JIS"</strong> utk jeda • Ucap <strong>"LANJUT"</strong> utk lanjut. Sentuhan TWS diabaikan.
+            Ucap <strong>"JOS JIS"</strong> atau <strong>"BERHENTI"</strong> utk jeda (AI Server) • <strong>"LANJUT"</strong> utk lanjut. Sentuhan TWS diabaikan.
           </p>
         </div>
         <div class="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
-          <button id="mainTestJosJisBtn" type="button" class="bg-sky-100 hover:bg-sky-200 text-sky-900 border border-sky-300 text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition" title="Tes perintah suara JOS JIS sebelum merekam">
-            🧪 Tes JOS JIS
+          <button id="mainTestAiBtn" type="button" class="bg-sky-100 hover:bg-sky-200 text-sky-900 border border-sky-300 text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition" title="Tes perintah jeda lewat server AI sebelum merekam">
+            🧪 Tes Jeda AI
           </button>
           <button id="mainVoiceToggleBtn" type="button" class="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg shadow-sm transition">
             🎙️ Suara: ON
@@ -417,15 +417,15 @@
         </div>
         <div class="flex items-center justify-between gap-1.5 flex-wrap text-[10px] font-semibold">
           <div class="flex items-center gap-1.5 flex-wrap">
-            <span class="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30">"JOS JIS" → Jeda</span>
+            <span class="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30">"JOS JIS" / "BERHENTI" → Jeda</span>
             <span class="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">"LANJUT" → Lanjut</span>
           </div>
-          <button id="pocketTestJosJisBtn" data-pocket-btn="true" type="button" class="px-2 py-0.5 rounded-md bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/40 font-bold transition">
-            🧪 Tes JOS JIS
+          <button id="pocketTestAiBtn" data-pocket-btn="true" type="button" class="px-2 py-0.5 rounded-md bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/40 font-bold transition">
+            🧪 Tes Jeda AI
           </button>
         </div>
         <div class="text-[10px] text-emerald-300/90 bg-emerald-500/10 border border-emerald-500/20 rounded-lg px-2.5 py-1 font-medium">
-          🛡️ Anti-bacaan Qur'an &amp; anti-sentuhan TWS • Jalan offline di mic TWS
+          🛡️ AI Server akurat bermasker &amp; kebal bacaan Qur'an • Sentuhan TWS diabaikan
         </div>
         <div class="space-y-1 pt-0.5">
           <div class="flex items-center justify-between text-[10px] font-mono text-slate-400">
@@ -437,7 +437,7 @@
           </div>
         </div>
         <p id="pocketVoiceTranscript" class="text-[10px] text-slate-300 font-mono leading-snug">
-          Siap: ucap "JOS JIS" utk jeda, ucap "LANJUT" utk lanjut.
+          Siap: ucap "JOS JIS" / "BERHENTI" utk jeda (AI), "LANJUT" utk lanjut.
         </p>
       </div>
 
@@ -585,7 +585,7 @@
 
   const mainVoiceStatusBadge = document.getElementById('mainVoiceStatusBadge');
   const mainVoiceTranscript = document.getElementById('mainVoiceTranscript');
-  const mainTestJosJisBtn = document.getElementById('mainTestJosJisBtn');
+  const mainTestAiBtn = document.getElementById('mainTestAiBtn');
   const mainVoiceToggleBtn = document.getElementById('mainVoiceToggleBtn');
 
   const pocketLockScreen = document.getElementById('pocketLockScreen');
@@ -593,7 +593,7 @@
   const pocketTimer = document.getElementById('pocketTimer');
   const pocketVoiceStatusBadge = document.getElementById('pocketVoiceStatusBadge');
   const pocketVoiceLangBtn = document.getElementById('pocketVoiceLangBtn');
-  const pocketTestJosJisBtn = document.getElementById('pocketTestJosJisBtn');
+  const pocketTestAiBtn = document.getElementById('pocketTestAiBtn');
   const pocketVoiceTranscript = document.getElementById('pocketVoiceTranscript');
   const pocketMicMeterText = document.getElementById('pocketMicMeterText');
   const pocketMicDbText = document.getElementById('pocketMicDbText');
@@ -703,26 +703,31 @@
   let pocketVoiceEnabled = localStorage.getItem('murojaah_pocket_voice_enabled') !== '0';
   // Default id-ID untuk perintah pendek Indonesia ("BERHENTI" / "LANJUT")
   let pocketVoiceLang = localStorage.getItem('murojaah_pocket_voice_lang_v2') || 'id-ID';
-  // Bersihkan data voiceprint lama (tidak lagi diperlukan — kini pakai deteksi lokal "JOS JIS"!)
+  // Bersihkan data voiceprint lama (tidak lagi diperlukan — kini pakai AI Server!)
   try {
     localStorage.removeItem('murojaah_stop_voiceprint_v1');
     localStorage.removeItem('murojaah_berhenti_vp_v2');
   } catch {}
-  // State deteksi lokal "JOS JIS" (O→S lalu I→S, aman utk mic TWS & masker, kebal bacaan Al-Qur'an!)
-  let isTestingJosJis = false;
-  let jjTestCleanup = null;
-  let jjTestDeadline = 0;
-  let jjTestDiag = null;
-  let jjState = 'idle'; // 'idle' | 'jos_v' | 'jos_s' | 'gap' | 'jis_v' | 'jis_s'
-  let jjQuietMs = 0;
-  let jjS1 = null;
-  let jjS2 = null;
-  let jjGapAt = 0;
-  let jjCooldownUntil = 0;
-  let jjPendingTimer = null;
-  let jjPendingVoiceMs = 0;
-  let jjPendingMeta = null;
-  let jjBgIntervalId = null;
+  // State deteksi jeda via Server AI (/api/cek-perintah, PCM 16 kHz mono WAV ring buffer)
+  const AI_CMD_ENDPOINT = '/api/cek-perintah';
+  const AI_TARGET_SR = 16000;
+  const AI_RING_SECONDS = 3.0;
+  let isTestingAiCmd = false;
+  let aiTestCleanup = null;
+  let aiScriptNode = null;
+  let aiMuteGain = null;
+  let aiRingBuf = null;
+  let aiRingWriteIdx = 0;
+  let aiRingFilled = 0;
+  let aiRingSampleRate = 48000;
+  let aiNoiseDb = -58;
+  let aiHasNoiseDb = false;
+  let aiUtteranceActive = false;
+  let aiUtteranceMs = 0;
+  let aiSilenceMs = 0;
+  let aiCheckInFlight = false;
+  let aiCooldownUntil = 0;
+  let aiLastErrShownAt = 0;
   let voiceRecognition = null;
   let isVoiceListening = false;
   let isVoiceRestartBlocked = false;
@@ -733,7 +738,7 @@
   let voiceConflictWhileRecording = false;
   let voiceGotRealSignal = false;
   let voiceRecAudioSeenMs = 0;
-  let voiceLastHeardText = 'Siap: ucap "JOS JIS" utk jeda, ucap "LANJUT" utk lanjut.';
+  let voiceLastHeardText = 'Siap: ucap "JOS JIS" / "BERHENTI" utk jeda (AI), "LANJUT" utk lanjut.';
   // Memori ketat untuk perintah 2 kata ("stop stop" / "next next") lintas-ucapan
   let pendingDoubleWord = null; // 'stop' | 'next' | null
   let pendingDoubleWordAt = 0;
@@ -2061,14 +2066,14 @@
         if (err === 'audio-capture' && isRecording && !isPaused) {
           voiceConflictWhileRecording = true;
           updatePocketVoiceUI(
-            'SIAP JOS JIS',
+            'SIAP AI',
             'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
-            'Deteksi "JOS JIS" aktif langsung di mic TWS • Aman offline & bermasker!'
+            'AI Server aktif di mic TWS • Ucap "JOS JIS" atau "BERHENTI" lalu diam sebentar.'
           );
           return;
         }
         if (err === 'network') {
-          updatePocketVoiceUI('OFFLINE', 'bg-slate-800 text-amber-300 border-amber-500/30', '"JOS JIS" tetap aktif offline! ("LANJUT" butuh internet).');
+          updatePocketVoiceUI('OFFLINE', 'bg-slate-800 text-amber-300 border-amber-500/30', 'Koneksi internet diperlukan untuk perintah suara AI.');
         }
       };
 
@@ -2087,9 +2092,9 @@
       if (isRecording && !isPaused) {
         voiceConflictWhileRecording = true;
         updatePocketVoiceUI(
-          'SIAP JOS JIS',
+          'SIAP AI',
           'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
-          'Deteksi "JOS JIS" aktif langsung di mic TWS • Aman offline & bermasker!'
+          'AI Server aktif di mic TWS • Ucap "JOS JIS" atau "BERHENTI" lalu diam sebentar.'
         );
       } else {
         schedulePocketVoiceRestart(400);
@@ -2098,522 +2103,421 @@
   }
 
   // ========================================================================
-  // DETEKSI LOKAL "JOS JIS" (VOKAL O→S lalu I→S, KEBAL BACAAN AL-QUR'AN!)
-  // Bekerja langsung di streamGlobal (offline, TWS 16 kHz / 48 kHz & masker)
+  // DETEKSI JEDA VIA SERVER AI (/api/cek-perintah, PCM 16 kHz MONO WAV)
+  // Akurat untuk "JOS JIS" / "BERHENTI" lewat masker & TWS, kebal Qur'an!
   // ========================================================================
-  function jjBandDb(freqData, sampleRate, fLo, fHi) {
-    const n = freqData.length;
-    const nyquist = (sampleRate || 48000) / 2;
-    const binHz = nyquist / n;
-    const safeHi = Math.min(fHi, Math.max(fLo + binHz, nyquist - 250));
-    const i0 = Math.max(1, Math.floor(fLo / binHz));
-    const i1 = Math.min(n - 1, Math.ceil(safeHi / binHz));
-    if (i1 < i0) return -100;
-    let sumPow = 0;
-    let count = 0;
-    for (let k = i0; k <= i1; k++) {
-      const db = -100 + (freqData[k] / 255) * 70;
-      sumPow += Math.pow(10, db / 10);
-      count++;
-    }
-    return count > 0 ? 10 * Math.log10(Math.max(sumPow / count, 1e-10)) : -100;
+  function resetAiRingState() {
+    aiRingWriteIdx = 0;
+    aiRingFilled = 0;
+    aiUtteranceActive = false;
+    aiUtteranceMs = 0;
+    aiSilenceMs = 0;
+    aiHasNoiseDb = false;
+    aiNoiseDb = -58;
   }
 
-  function analyzeJosJisFrame(freqData, sampleRate) {
-    const lowDb = jjBandDb(freqData, sampleRate, 260, 920);     // Vokal O / F1+F2 rendah
-    const midHiDb = jjBandDb(freqData, sampleRate, 1400, 2350); // Kecerahan F2 vokal I
-    const sibDb = jjBandDb(freqData, sampleRate, 2650, 6200);   // Desis S murni tanpa bocor vokal I (auto-clamp TWS 16/8 kHz)
-    return {
-      lowDb,
-      midHiDb,
-      sibDb,
-      brightDb: midHiDb - lowDb,
-      sibDbRel: sibDb - lowDb,
+  function disconnectAiAudioNodes() {
+    if (aiScriptNode) {
+      try { aiScriptNode.onaudioprocess = null; aiScriptNode.disconnect(); } catch {}
+      aiScriptNode = null;
+    }
+    if (aiMuteGain) {
+      try { aiMuteGain.disconnect(); } catch {}
+      aiMuteGain = null;
+    }
+  }
+
+  function appendAiRingSamples(inputFloat32, sampleRate) {
+    if (!inputFloat32 || !inputFloat32.length) return;
+    if (!aiRingBuf || aiRingSampleRate !== sampleRate) {
+      aiRingSampleRate = sampleRate || 48000;
+      aiRingBuf = new Float32Array(Math.max(AI_TARGET_SR, Math.round(aiRingSampleRate * AI_RING_SECONDS)));
+      aiRingWriteIdx = 0;
+      aiRingFilled = 0;
+    }
+    const cap = aiRingBuf.length;
+    for (let i = 0; i < inputFloat32.length; i++) {
+      aiRingBuf[aiRingWriteIdx] = inputFloat32[i];
+      aiRingWriteIdx = (aiRingWriteIdx + 1) % cap;
+      if (aiRingFilled < cap) aiRingFilled++;
+    }
+  }
+
+  function readAiRingTail(seconds) {
+    if (!aiRingBuf || aiRingFilled <= 0) return null;
+    const cap = aiRingBuf.length;
+    const want = Math.min(aiRingFilled, Math.max(1, Math.round(aiRingSampleRate * seconds)));
+    const out = new Float32Array(want);
+    let idx = (aiRingWriteIdx - want + cap) % cap;
+    for (let i = 0; i < want; i++) {
+      out[i] = aiRingBuf[idx];
+      idx = (idx + 1) % cap;
+    }
+    return { samples: out, sampleRate: aiRingSampleRate };
+  }
+
+  function downsampleTo16k(samples, inputRate) {
+    const srcRate = inputRate || 48000;
+    if (srcRate === AI_TARGET_SR) return samples;
+    const ratio = srcRate / AI_TARGET_SR;
+    const outLen = Math.max(1, Math.round(samples.length / ratio));
+    const out = new Float32Array(outLen);
+    if (srcRate > AI_TARGET_SR) {
+      for (let i = 0; i < outLen; i++) {
+        const start = Math.floor(i * ratio);
+        const end = Math.min(samples.length, Math.floor((i + 1) * ratio));
+        if (end <= start) {
+          out[i] = samples[Math.min(samples.length - 1, start)] || 0;
+        } else {
+          let sum = 0;
+          for (let j = start; j < end; j++) sum += samples[j];
+          out[i] = sum / (end - start);
+        }
+      }
+    } else {
+      for (let i = 0; i < outLen; i++) {
+        const pos = i * ratio;
+        const i0 = Math.floor(pos);
+        const i1 = Math.min(samples.length - 1, i0 + 1);
+        const frac = pos - i0;
+        out[i] = samples[i0] * (1 - frac) + samples[i1] * frac;
+      }
+    }
+    return out;
+  }
+
+  function encodeWav16kBase64(samples, inputRate) {
+    const pcmFloat = downsampleTo16k(samples, inputRate);
+    const numSamples = pcmFloat.length;
+    const byteLen = 44 + numSamples * 2;
+    const buffer = new ArrayBuffer(byteLen);
+    const view = new DataView(buffer);
+    const writeStr = (offset, str) => {
+      for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
     };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + numSamples * 2, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true); // PCM
+    view.setUint16(22, 1, true); // mono
+    view.setUint32(24, AI_TARGET_SR, true);
+    view.setUint32(28, AI_TARGET_SR * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    view.setUint32(40, numSamples * 2, true);
+    let offset = 44;
+    for (let i = 0; i < numSamples; i++) {
+      const s = Math.max(-1, Math.min(1, pcmFloat[i]));
+      view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+      offset += 2;
+    }
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    const chunk = 8192;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary);
   }
 
-  function jjStageRank(st) {
-    const order = { idle: 0, jos_v: 1, jos_s: 2, gap: 3, jis_v: 4, jis_s: 5 };
-    return order[st] || 0;
-  }
-
-  function jjMarkStage(st) {
-    if (!jjTestDiag) return;
-    if (jjStageRank(st) > jjStageRank(jjTestDiag.maxStage)) {
-      jjTestDiag.maxStage = st;
+  async function requestAiPauseCheck(samples, sampleRate, isTestMode) {
+    if (!samples || samples.length < Math.round((sampleRate || 16000) * 0.25)) {
+      return { success: false, error: 'Klip suara terlalu pendek.' };
+    }
+    const audioBase64 = encodeWav16kBase64(samples, sampleRate);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const resp = await fetch(AI_CMD_ENDPOINT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ audioBase64, mimeType: 'audio/wav' }),
+        signal: controller.signal,
+      });
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok || !data || !data.success) {
+        return {
+          success: false,
+          error: (data && data.error) ? data.error : `Server AI gagal (HTTP ${resp.status}).`,
+        };
+      }
+      return {
+        success: true,
+        command: data.command === 'pause' ? 'pause' : 'none',
+        heard: typeof data.heard === 'string' ? data.heard.trim() : '',
+      };
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        return { success: false, error: 'Server AI lambat/timeout (periksa sinyal).' };
+      }
+      return { success: false, error: 'Tidak bisa terhubung ke server AI (periksa internet).' };
+    } finally {
+      clearTimeout(timer);
     }
   }
 
-  function resetJosJisState() {
-    jjState = 'idle';
-    jjQuietMs = 0;
-    jjS1 = null;
-    jjS2 = null;
-    jjGapAt = 0;
+  async function kirimKlipKeAiSaatRekam(durationSec) {
+    if (aiCheckInFlight || !pocketVoiceEnabled || !isRecording || isPaused) return;
+    if (navigator.onLine === false) {
+      const nowOff = Date.now();
+      if (nowOff - aiLastErrShownAt > 5000) {
+        aiLastErrShownAt = nowOff;
+        updatePocketVoiceUI('OFFLINE', 'bg-slate-800 text-amber-300 border-amber-500/30', 'Internet terputus — AI perintah jeda menunggu koneksi.');
+      }
+      return;
+    }
+    const clip = readAiRingTail(durationSec);
+    if (!clip) return;
+
+    aiCheckInFlight = true;
+    aiCooldownUntil = Date.now() + 2600;
+    try {
+      const res = await requestAiPauseCheck(clip.samples, clip.sampleRate, false);
+      if (!isRecording || isPaused || !pocketVoiceEnabled) return;
+      if (!res.success) {
+        const nowErr = Date.now();
+        if (nowErr - aiLastErrShownAt > 4500) {
+          aiLastErrShownAt = nowErr;
+          updatePocketVoiceUI('SERVER AI', 'bg-amber-950/80 text-amber-300 border-amber-500/40', res.error);
+        }
+        return;
+      }
+      if (res.command === 'pause') {
+        const label = res.heard ? `AI: "${res.heard}"` : 'AI: Perintah jeda';
+        eksekusiPerintahSuara('pause', label);
+      } else if (res.heard) {
+        updatePocketVoiceUI(
+          'SIAP AI',
+          'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
+          `AI mendengar: "${res.heard.slice(0, 32)}" (lanjut merekam)`
+        );
+      }
+    } finally {
+      aiCheckInFlight = false;
+    }
   }
 
-  function cancelPendingJosJisPause(reason) {
-    if (jjPendingTimer) {
-      clearTimeout(jjPendingTimer);
-      jjPendingTimer = null;
+  function processAiVadChunk(samples, sampleRate) {
+    if (!samples || !samples.length) return;
+    appendAiRingSamples(samples, sampleRate);
+    if (!pocketVoiceEnabled || !isRecording || isPaused || isTestingAiCmd) {
+      aiUtteranceActive = false;
+      aiUtteranceMs = 0;
+      aiSilenceMs = 0;
+      return;
     }
-    jjPendingVoiceMs = 0;
-    jjPendingMeta = null;
-    if (reason && isRecording && !isPaused) {
-      updatePocketVoiceUI(
-        'SIAP JOS JIS',
-        'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
-        reason
-      );
+
+    let sumSq = 0;
+    for (let i = 0; i < samples.length; i++) sumSq += samples[i] * samples[i];
+    const rms = Math.sqrt(sumSq / samples.length);
+    const db = 20 * Math.log10(Math.max(rms, 1e-5));
+
+    if (!aiHasNoiseDb) {
+      aiNoiseDb = Math.min(-30, Math.max(-75, db));
+      aiHasNoiseDb = true;
+    } else if (db < aiNoiseDb) {
+      aiNoiseDb = aiNoiseDb * 0.85 + db * 0.15;
+    } else if (!aiUtteranceActive && db < aiNoiseDb + 8) {
+      aiNoiseDb = aiNoiseDb * 0.97 + db * 0.03;
+    }
+    aiNoiseDb = Math.min(-26, Math.max(-75, aiNoiseDb));
+    const relDb = Math.max(0, db - aiNoiseDb);
+    const chunkMs = (samples.length / Math.max(8000, sampleRate)) * 1000;
+    const now = Date.now();
+
+    if (relDb >= 7.0) {
+      aiUtteranceActive = true;
+      aiUtteranceMs += chunkMs;
+      aiSilenceMs = 0;
+      return;
+    }
+
+    if (!aiUtteranceActive) return;
+
+    aiSilenceMs += chunkMs;
+    if (aiSilenceMs < 420) return;
+
+    const uMs = aiUtteranceMs;
+    const sMs = aiSilenceMs;
+    aiUtteranceActive = false;
+    aiUtteranceMs = 0;
+    aiSilenceMs = 0;
+
+    // Kirim hanya ucapan pendek (0.28–2.6 dtk) yang diikuti jeda hening -> hemat kuota & kebal tilawah panjang!
+    if (uMs >= 280 && uMs <= 2600 && !aiCheckInFlight && now >= aiCooldownUntil) {
+      const sendSec = Math.min(2.75, Math.max(1.2, (uMs + sMs + 350) / 1000));
+      kirimKlipKeAiSaatRekam(sendSec);
     }
   }
 
-  function renderTestJosJisUI() {
+  function renderTestAiUI() {
     const clsOn = 'animate-pulse';
-    if (pocketTestJosJisBtn) {
-      pocketTestJosJisBtn.textContent = isTestingJosJis ? '🔴 Ucap "JOS JIS"...' : '🧪 Tes JOS JIS';
-      pocketTestJosJisBtn.className = isTestingJosJis
+    if (pocketTestAiBtn) {
+      pocketTestAiBtn.textContent = isTestingAiCmd ? '🔴 Merekam tes...' : '🧪 Tes Jeda AI';
+      pocketTestAiBtn.className = isTestingAiCmd
         ? `px-2 py-0.5 rounded-md bg-rose-600/90 text-white border border-rose-300 font-bold transition ${clsOn}`
         : 'px-2 py-0.5 rounded-md bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/40 font-bold transition';
     }
-    if (mainTestJosJisBtn) {
-      mainTestJosJisBtn.textContent = isTestingJosJis ? '🔴 Ucap "JOS JIS"...' : '🧪 Tes JOS JIS';
-      mainTestJosJisBtn.className = isTestingJosJis
+    if (mainTestAiBtn) {
+      mainTestAiBtn.textContent = isTestingAiCmd ? '🔴 Merekam tes...' : '🧪 Tes Jeda AI';
+      mainTestAiBtn.className = isTestingAiCmd
         ? `bg-rose-600 text-white border border-rose-700 text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition ${clsOn}`
         : 'bg-sky-100 hover:bg-sky-200 text-sky-900 border border-sky-300 text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition';
     }
   }
 
-  function finishJosJisTest(detectedMeta) {
-    if (jjTestCleanup) {
-      const fn = jjTestCleanup;
-      jjTestCleanup = null;
+  function finishAiTestCleanup() {
+    if (aiTestCleanup) {
+      const fn = aiTestCleanup;
+      aiTestCleanup = null;
       fn();
     }
-    const diag = jjTestDiag;
-    jjTestDiag = null;
-    isTestingJosJis = false;
-    resetJosJisState();
-    renderTestJosJisUI();
-    if (detectedMeta) {
-      if (navigator.vibrate) navigator.vibrate([40, 40, 70]);
-      updatePocketVoiceUI(
-        'JOS JIS OK!',
-        'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
-        `✅ "JOS JIS" terdeteksi! (ΔO→I +${detectedMeta.dBright.toFixed(1)} dB, S +${Math.round(detectedMeta.j2)} dB) — siap dipakai!`
-      );
-    } else if (detectedMeta === false) {
-      const stageMap = {
-        idle: 'diam/awal',
-        jos_v: 'vokal JOS',
-        jos_s: 'desis JOS',
-        gap: 'jeda',
-        jis_v: 'vokal JIS',
-        jis_s: 'desis JIS',
-      };
-      const detail = diag
-        ? ` (${stageMap[diag.maxStage] || diag.maxStage} | Mic +${Math.round(diag.peakRelDb)}dB | S-rel ${Math.round(diag.peakSibRel)}dB | S+${Math.round(diag.peakSibJump)}dB${diag.lastDBright !== null ? ` | Δ${diag.lastDBright >= 0 ? '+' : ''}${diag.lastDBright.toFixed(1)}dB` : ''} | ${Math.round((diag.sr || 0) / 1000)}kHz)`
-        : '';
-      updatePocketVoiceUI(
-        'COBA LAGI',
-        'bg-amber-950/80 text-amber-300 border-amber-500/40',
-        `Belum terbaca "JOS JIS".${detail}`
-      );
-    }
+    isTestingAiCmd = false;
+    renderTestAiUI();
     if (isPaused && pocketVoiceEnabled) {
       isVoiceRestartBlocked = false;
       schedulePocketVoiceRestart(150);
     }
   }
 
-  function updateJjVowelAvg(syl, feat) {
-    // Abaikan frame pertama jika >= 2 frame agar bunyi awal "J" tidak menggeser rata-rata vokal
-    if (syl.frames === 1) {
-      syl.low = feat.lowDb;
-      syl.midHi = feat.midHiDb;
-    } else {
-      const k = syl.frames - 1;
-      syl.low = (syl.low * k + feat.lowDb) / syl.frames;
-      syl.midHi = (syl.midHi * k + feat.midHiDb) / syl.frames;
-    }
-    syl.frames++;
-    if (feat.sibDbRel < syl.sibMin) syl.sibMin = feat.sibDbRel;
-  }
-
-  function processJosJisFrame(freqData, sampleRate, relDb, dt, now) {
-    const activeDetect = pocketVoiceEnabled && isRecording && !isPaused;
-    if (!isTestingJosJis && !activeDetect) {
-      if (jjState !== 'idle') resetJosJisState();
-      return;
-    }
-    if (isTestingJosJis && now > jjTestDeadline) {
-      finishJosJisTest(false);
-      return;
-    }
-
-    // Jika sedang menunggu konfirmasi 0.65 dtk pasca "JOS JIS", batalkan otomatis bila bacaan lanjut!
-    if (jjPendingTimer && !isTestingJosJis) {
-      if (relDb >= 9.5) {
-        jjPendingVoiceMs += dt;
-        if (jjPendingVoiceMs >= 260) {
-          cancelPendingJosJisPause('Dibatalkan otomatis karena bacaan berlanjut.');
-        }
-      }
-      return;
-    }
-
-    if (now < jjCooldownUntil && !isTestingJosJis) {
-      if (jjState !== 'idle') resetJosJisState();
-      return;
-    }
-
-    const f = analyzeJosJisFrame(freqData, sampleRate);
-    if (isTestingJosJis && jjTestDiag) {
-      jjTestDiag.sr = sampleRate || 48000;
-      if (relDb > jjTestDiag.peakRelDb) jjTestDiag.peakRelDb = relDb;
-      if (f.sibDbRel > jjTestDiag.peakSibRel && relDb >= 4.0) jjTestDiag.peakSibRel = f.sibDbRel;
-    }
-
-    if (jjState === 'idle') {
-      if (relDb < 5.5) {
-        jjQuietMs += dt;
-      } else if (f.lowDb > -82 && f.sibDbRel <= 0.5 && (isTestingJosJis || jjQuietMs >= 70)) {
-        jjState = 'jos_v';
-        jjMarkStage('jos_v');
-        jjS1 = {
-          start: now,
-          lastVoice: now,
-          frames: 1,
-          low: f.lowDb,
-          midHi: f.midHiDb,
-          sibMin: f.sibDbRel,
-          sibJumpMax: 0,
-          sStart: 0,
-          sEnd: 0,
-        };
-        jjQuietMs = 0;
-      } else {
-        jjQuietMs = 0;
-      }
-      return;
-    }
-
-    if (jjState === 'jos_v') {
-      const dur = now - jjS1.start;
-      if (dur > 680) {
-        jjState = 'idle';
-        jjS1 = null;
-        jjQuietMs = 0;
-        return;
-      }
-      const sibJump = f.sibDbRel - jjS1.sibMin;
-      if (isTestingJosJis && jjTestDiag && sibJump > jjTestDiag.peakSibJump) jjTestDiag.peakSibJump = sibJump;
-      if (f.sibDb > -86 && sibJump >= 5.5 && f.sibDbRel >= -17.5 && dur >= 40) {
-        jjS1.sStart = now;
-        jjS1.sEnd = now;
-        jjS1.sibJumpMax = sibJump;
-        jjS1.sPeakDb = f.sibDb;
-        jjS1.sPeakRel = f.sibDbRel;
-        jjState = 'jos_s';
-        jjMarkStage('jos_s');
-      } else if (f.lowDb > -82 && f.sibDbRel <= 0.5 && relDb >= 3.5) {
-        jjS1.lastVoice = now;
-        updateJjVowelAvg(jjS1, f);
-      } else if (now - jjS1.lastVoice > 140) {
-        jjState = 'idle';
-        jjS1 = null;
-        jjQuietMs = 0;
-      }
-      return;
-    }
-
-    if (jjState === 'jos_s') {
-      const sibJump = f.sibDbRel - jjS1.sibMin;
-      if (isTestingJosJis && jjTestDiag && sibJump > jjTestDiag.peakSibJump) jjTestDiag.peakSibJump = sibJump;
-      if (now - jjS1.sStart > 550) {
-        jjState = 'idle';
-        jjS1 = null;
-        jjQuietMs = 0;
-        return;
-      }
-      const stillS =
-        f.sibDb > -88 &&
-        f.sibDb >= jjS1.sPeakDb - 7.5 &&
-        f.sibDbRel >= jjS1.sPeakRel - 8.5 &&
-        f.sibDbRel >= -19.0;
-      if (stillS) {
-        jjS1.sEnd = now;
-        if (sibJump > jjS1.sibJumpMax) jjS1.sibJumpMax = sibJump;
-        if (f.sibDb > jjS1.sPeakDb) jjS1.sPeakDb = f.sibDb;
-        if (f.sibDbRel > jjS1.sPeakRel) jjS1.sPeakRel = f.sibDbRel;
-      } else {
-        const sDur = (jjS1.sEnd - jjS1.sStart) + dt;
-        if (sDur < 30 || jjS1.sibJumpMax < 6.0) {
-          jjState = 'idle';
-          jjS1 = null;
-          jjQuietMs = 0;
-          return;
-        }
-        jjGapAt = now;
-        jjMarkStage('gap');
-        if (isTestingJosJis) {
-          if (navigator.vibrate) navigator.vibrate(25);
-          updatePocketVoiceUI(
-            '1/2 "JOS" ✓',
-            'bg-sky-900/90 text-sky-100 border-sky-400/60',
-            `Bagus! "JOS" terdengar (S +${Math.round(jjS1.sibJumpMax)} dB) • Sekarang ucap "JIS"...`
-          );
-        }
-        // Dukung pengucapan cepat "josjis" tanpa jeda maupun "jos ... jis"
-        if (f.lowDb > -82 && f.sibDbRel <= 0.5 && relDb >= 4.5) {
-          jjState = 'jis_v';
-          jjMarkStage('jis_v');
-          jjS2 = {
-            start: now,
-            lastVoice: now,
-            frames: 1,
-            low: f.lowDb,
-            midHi: f.midHiDb,
-            sibMin: f.sibDbRel,
-            sibJumpMax: 0,
-            sStart: 0,
-            sEnd: 0,
-          };
-        } else {
-          jjState = 'gap';
-        }
-      }
-      return;
-    }
-
-    if (jjState === 'gap') {
-      if (now - jjGapAt > 1100) {
-        jjState = 'idle';
-        jjS1 = null;
-        jjQuietMs = 0;
-        if (isTestingJosJis) {
-          updatePocketVoiceUI(
-            'TES JOS JIS',
-            'bg-sky-900/90 text-sky-100 border-sky-400/60',
-            'Jeda terlalu lama. Ucap ulang: "JOS ... JIS".'
-          );
-        }
-        return;
-      }
-      if (f.lowDb > -82 && f.sibDbRel <= 0.5 && relDb >= 4.5) {
-        jjState = 'jis_v';
-        jjMarkStage('jis_v');
-        jjS2 = {
-          start: now,
-          lastVoice: now,
-          frames: 1,
-          low: f.lowDb,
-          midHi: f.midHiDb,
-          sibMin: f.sibDbRel,
-          sibJumpMax: 0,
-          sStart: 0,
-          sEnd: 0,
-        };
-      }
-      return;
-    }
-
-    if (jjState === 'jis_v') {
-      const dur = now - jjS2.start;
-      if (dur > 680) {
-        jjState = 'idle';
-        jjS1 = null;
-        jjS2 = null;
-        jjQuietMs = 0;
-        return;
-      }
-      const sibJump = f.sibDbRel - jjS2.sibMin;
-      if (isTestingJosJis && jjTestDiag && sibJump > jjTestDiag.peakSibJump) jjTestDiag.peakSibJump = sibJump;
-      if (f.sibDb > -86 && sibJump >= 5.5 && f.sibDbRel >= -17.5 && dur >= 35) {
-        jjS2.sStart = now;
-        jjS2.sEnd = now;
-        jjS2.sibJumpMax = sibJump;
-        jjS2.sPeakDb = f.sibDb;
-        jjS2.sPeakRel = f.sibDbRel;
-        jjState = 'jis_s';
-        jjMarkStage('jis_s');
-      } else if (f.lowDb > -82 && f.sibDbRel <= 0.5 && relDb >= 3.5) {
-        jjS2.lastVoice = now;
-        updateJjVowelAvg(jjS2, f);
-      } else if (now - jjS2.lastVoice > 140) {
-        jjState = 'idle';
-        jjS1 = null;
-        jjS2 = null;
-        jjQuietMs = 0;
-      }
-      return;
-    }
-
-    if (jjState === 'jis_s') {
-      const sibJump = f.sibDbRel - jjS2.sibMin;
-      if (isTestingJosJis && jjTestDiag && sibJump > jjTestDiag.peakSibJump) jjTestDiag.peakSibJump = sibJump;
-      if (now - jjS2.sStart > 550) {
-        jjState = 'idle';
-        jjS1 = null;
-        jjS2 = null;
-        jjQuietMs = 0;
-        return;
-      }
-      const stillS =
-        f.sibDb > -88 &&
-        f.sibDb >= jjS2.sPeakDb - 7.5 &&
-        f.sibDbRel >= jjS2.sPeakRel - 8.5 &&
-        f.sibDbRel >= -19.0;
-      if (stillS) {
-        jjS2.sEnd = now;
-        if (sibJump > jjS2.sibJumpMax) jjS2.sibJumpMax = sibJump;
-        if (f.sibDb > jjS2.sPeakDb) jjS2.sPeakDb = f.sibDb;
-        if (f.sibDbRel > jjS2.sPeakRel) jjS2.sPeakRel = f.sibDbRel;
-        return;
-      }
-      const sDur = (jjS2.sEnd - jjS2.sStart) + dt;
-      const b1 = jjS1.midHi - jjS1.low;
-      const b2 = jjS2.midHi - jjS2.low;
-      const dBright = b2 - b1;
-      const meta = { dBright, j1: jjS1.sibJumpMax, j2: jjS2.sibJumpMax, sDur };
-      if (isTestingJosJis && jjTestDiag) jjTestDiag.lastDBright = dBright;
-      resetJosJisState();
-
-      // Wajib dua desis S jelas + kontras vokal O -> I (kebal "an-nas.. an-nas", "al-waswas", dll.)
-      const valid = sDur >= 30 && meta.j1 >= 6.0 && meta.j2 >= 6.0 && dBright >= 2.0;
-      if (isTestingJosJis) {
-        if (valid) {
-          finishJosJisTest(meta);
-        } else {
-          updatePocketVoiceUI(
-            'COBA LAGI',
-            'bg-amber-950/80 text-amber-300 border-amber-500/40',
-            `Hampir! ΔO→I ${dBright >= 0 ? '+' : ''}${dBright.toFixed(1)} dB | S1 +${Math.round(meta.j1)} dB | S2 +${Math.round(meta.j2)} dB. Coba ucap "JOS ... JIS" lagi.`
-          );
-        }
-        return;
-      }
-
-      if (valid) {
-        jjCooldownUntil = now + 2600;
-        jjPendingVoiceMs = 0;
-        jjPendingMeta = meta;
-        if (navigator.vibrate) navigator.vibrate(40);
-        updatePocketVoiceUI(
-          'JOS JIS TERDETEKSI',
-          'bg-amber-800/80 text-amber-100 border-amber-400/60',
-          `🛑 "JOS JIS" (Δ +${dBright.toFixed(1)} dB) • Menjeda...`
-        );
-        jjPendingTimer = setTimeout(() => {
-          const m = jjPendingMeta;
-          jjPendingTimer = null;
-          jjPendingMeta = null;
-          jjPendingVoiceMs = 0;
-          if (m && isRecording && !isPaused) {
-            eksekusiPerintahSuara('pause', `"JOS JIS" (Δ +${m.dBright.toFixed(1)} dB)`);
-          }
-        }, 650);
-      }
-    }
-  }
-
-  async function mulaiTesJosJis() {
-    if (isTestingJosJis) {
-      finishJosJisTest(null);
-      updatePocketVoiceUI('DIBATALKAN', 'bg-slate-800 text-slate-300 border-slate-700', 'Tes "JOS JIS" dibatalkan.');
+  async function mulaiTesJedaAi() {
+    if (isTestingAiCmd) {
+      finishAiTestCleanup();
+      updatePocketVoiceUI('DIBATALKAN', 'bg-slate-800 text-slate-300 border-slate-700', 'Tes AI dibatalkan.');
       return;
     }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       updatePocketVoiceUI('MIC TDK ADA', 'bg-rose-950/80 text-rose-300 border-rose-500/40', 'Browser tidak mendukung akses mikrofon.');
       return;
     }
-    resetJosJisState();
-    jjTestDiag = {
-      maxStage: 'idle',
-      peakRelDb: 0,
-      peakSibRel: -100,
-      peakSibJump: 0,
-      lastDBright: null,
-      sr: 0,
-    };
-    jjTestDeadline = Date.now() + 9000;
-    isTestingJosJis = true;
-    renderTestJosJisUI();
+
+    isTestingAiCmd = true;
+    renderTestAiUI();
     updatePocketVoiceUI(
-      'TES JOS JIS',
+      'TES AI (2,4 DTK)',
       'bg-sky-900/90 text-sky-100 border-sky-400/60',
-      'Ucap sekarang: "JOS ... JIS" (boleh santai atau agak panjang)...'
+      'Ucap sekarang: "JOS JIS" atau "BERHENTI"...'
     );
 
-    if (isRecording && !isPaused && visualizerRafId) return;
+    // Jika sedang merekam, cukup ambil 2.4 detik dari ring buffer mic aktif tanpa mengganggu MediaRecorder!
+    if (isRecording && !isPaused && aiRingBuf) {
+      const liveTimer = setTimeout(async () => {
+        if (!isTestingAiCmd) return;
+        const clip = readAiRingTail(2.5);
+        updatePocketVoiceUI('CEK AI...', 'bg-sky-900/90 text-sky-100 border-sky-400/60', 'Mengirim klip pendek ke server AI...');
+        const res = clip ? await requestAiPauseCheck(clip.samples, clip.sampleRate, true) : { success: false, error: 'Buffer mic kosong.' };
+        finishAiTestCleanup();
+        if (!res.success) {
+          updatePocketVoiceUI('SERVER AI', 'bg-rose-950/80 text-rose-300 border-rose-500/40', res.error);
+        } else if (res.command === 'pause') {
+          if (navigator.vibrate) navigator.vibrate([40, 40, 70]);
+          updatePocketVoiceUI('AI OK!', 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40', `✅ AI mendengar: "${res.heard || 'JEDA'}" → Siap menjeda otomatis!`);
+        } else {
+          updatePocketVoiceUI('COBA LAGI', 'bg-amber-950/80 text-amber-300 border-amber-500/40', res.heard ? `AI mendengar: "${res.heard}" (bukan perintah jeda).` : 'AI mendengar hening. Coba ucap lebih dekat ke mic TWS.');
+        }
+      }, 2400);
+      aiTestCleanup = () => clearTimeout(liveTimer);
+      return;
+    }
 
     if (isVoiceListening) stopPocketVoiceRecognition();
     let tempStream = null;
     let tempCtx = null;
-    let tempRaf = null;
+    let tempProc = null;
+    let tempGain = null;
+    let stopTimer = null;
+    const chunks = [];
+    let totalLen = 0;
+
+    aiTestCleanup = () => {
+      if (stopTimer) { clearTimeout(stopTimer); stopTimer = null; }
+      try { if (tempProc) { tempProc.onaudioprocess = null; tempProc.disconnect(); } } catch {}
+      try { if (tempGain) tempGain.disconnect(); } catch {}
+      try { if (tempStream) tempStream.getTracks().forEach((t) => t.stop()); } catch {}
+      try { if (tempCtx) tempCtx.close(); } catch {}
+    };
+
     try {
       tempStream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       tempCtx = new AudioCtx();
-      if (tempCtx.state === 'suspended') {
-        tempCtx.resume().catch(() => {});
-      }
+      if (tempCtx.state === 'suspended') tempCtx.resume().catch(() => {});
       const src = tempCtx.createMediaStreamSource(tempStream);
-      const analyser = tempCtx.createAnalyser();
-      analyser.fftSize = 1024;
-      analyser.smoothingTimeConstant = 0.25;
-      src.connect(analyser);
-      const freq = new Uint8Array(analyser.frequencyBinCount);
-      const td = new Float32Array(analyser.fftSize);
-      let lastT = Date.now();
-      let baseDb = -62;
-      let hasBaseDb = false;
+      const bufSize = tempCtx.sampleRate <= 22050 ? 1024 : 2048;
+      tempProc = tempCtx.createScriptProcessor(bufSize, 1, 1);
+      tempGain = tempCtx.createGain();
+      tempGain.gain.value = 0;
+      const sr = tempCtx.sampleRate;
 
-      jjTestCleanup = () => {
-        if (tempRaf) cancelAnimationFrame(tempRaf);
-        tempRaf = null;
-        try { tempStream.getTracks().forEach((t) => t.stop()); } catch {}
-        try { tempCtx.close(); } catch {}
-      };
-
-      const step = () => {
-        if (!isTestingJosJis) return;
-        tempRaf = requestAnimationFrame(step);
-        analyser.getByteFrequencyData(freq);
-        analyser.getFloatTimeDomainData(td);
+      tempProc.onaudioprocess = (ev) => {
+        if (!isTestingAiCmd) return;
+        const inp = ev.inputBuffer.getChannelData(0);
+        const copy = new Float32Array(inp.length);
+        copy.set(inp);
+        chunks.push(copy);
+        totalLen += copy.length;
         let sumSq = 0;
-        for (let i = 0; i < td.length; i++) sumSq += td[i] * td[i];
-        const rms = Math.sqrt(sumSq / td.length);
-        const db = 20 * Math.log10(Math.max(rms, 1e-5));
-        if (!hasBaseDb) {
-          baseDb = Math.min(-28, Math.max(-75, db));
-          hasBaseDb = true;
-        } else if (db < baseDb) {
-          baseDb = baseDb * 0.85 + db * 0.15;
-        } else if (db < baseDb + 10) {
-          baseDb = baseDb * 0.99 + db * 0.01;
-        }
-        baseDb = Math.min(-24, Math.max(-75, baseDb));
-        const relDb = Math.max(0, db - baseDb);
-        const now = Date.now();
-        const dt = Math.min(100, Math.max(0, now - lastT));
-        lastT = now;
-        if (pocketMicMeterFill) pocketMicMeterFill.style.width = `${Math.min(100, Math.round((relDb / 22) * 100))}%`;
-        if (pocketMicDbText) pocketMicDbText.textContent = `+${Math.round(relDb)} dB`;
-        processJosJisFrame(freq, tempCtx.sampleRate, relDb, dt, now);
+        for (let i = 0; i < copy.length; i++) sumSq += copy[i] * copy[i];
+        const rms = Math.sqrt(sumSq / copy.length);
+        const pct = Math.min(100, Math.round(rms * 420));
+        if (pocketMicMeterFill) pocketMicMeterFill.style.width = `${pct}%`;
+        if (pocketMicDbText) pocketMicDbText.textContent = `${pct}%`;
       };
-      step();
+
+      src.connect(tempProc);
+      tempProc.connect(tempGain);
+      tempGain.connect(tempCtx.destination);
+
+      stopTimer = setTimeout(async () => {
+        if (!isTestingAiCmd) return;
+        // Lepas mic segera setelah 2.4 dtk sebelum kirim ke server AI
+        try { if (tempProc) { tempProc.onaudioprocess = null; tempProc.disconnect(); } } catch {}
+        try { if (tempGain) tempGain.disconnect(); } catch {}
+        try { if (tempStream) tempStream.getTracks().forEach((t) => t.stop()); } catch {}
+        try { if (tempCtx) tempCtx.close(); } catch {}
+
+        const merged = new Float32Array(totalLen);
+        let pos = 0;
+        for (let i = 0; i < chunks.length; i++) {
+          merged.set(chunks[i], pos);
+          pos += chunks[i].length;
+        }
+        updatePocketVoiceUI('CEK AI...', 'bg-sky-900/90 text-sky-100 border-sky-400/60', 'Mengirim klip pendek ke server AI...');
+        const res = await requestAiPauseCheck(merged, sr, true);
+        finishAiTestCleanup();
+        if (!res.success) {
+          updatePocketVoiceUI('SERVER AI', 'bg-rose-950/80 text-rose-300 border-rose-500/40', res.error);
+        } else if (res.command === 'pause') {
+          if (navigator.vibrate) navigator.vibrate([40, 40, 70]);
+          updatePocketVoiceUI(
+            'AI OK!',
+            'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
+            `✅ AI mendengar: "${res.heard || 'JEDA'}" → Siap menjeda otomatis!`
+          );
+        } else {
+          updatePocketVoiceUI(
+            'COBA LAGI',
+            'bg-amber-950/80 text-amber-300 border-amber-500/40',
+            res.heard
+              ? `AI mendengar: "${res.heard}" (bukan perintah jeda).`
+              : 'AI mendengar hening. Coba ucap "JOS JIS" / "BERHENTI" lebih dekat.'
+          );
+        }
+      }, 2400);
     } catch {
-      finishJosJisTest(null);
-      updatePocketVoiceUI('IZIN DITOLAK', 'bg-rose-950/80 text-rose-300 border-rose-500/40', 'Izinkan mikrofon untuk mengetes "JOS JIS".');
+      finishAiTestCleanup();
+      updatePocketVoiceUI('IZIN DITOLAK', 'bg-rose-950/80 text-rose-300 border-rose-500/40', 'Izinkan mikrofon untuk mengetes perintah AI.');
     }
   }
 
-  renderTestJosJisUI();
-  if (pocketTestJosJisBtn) pocketTestJosJisBtn.addEventListener('click', (e) => { e.stopPropagation(); mulaiTesJosJis(); });
-  if (mainTestJosJisBtn) mainTestJosJisBtn.addEventListener('click', (e) => { e.stopPropagation(); mulaiTesJosJis(); });
+  renderTestAiUI();
+  if (pocketTestAiBtn) pocketTestAiBtn.addEventListener('click', (e) => { e.stopPropagation(); mulaiTesJedaAi(); });
+  if (mainTestAiBtn) mainTestAiBtn.addEventListener('click', (e) => { e.stopPropagation(); mulaiTesJedaAi(); });
 
   function pasangKontrolMediaSession() {
     // Sengaja DINONAKTIFKAN agar sentuhan/gesekan TWS pada masker/kulit TIDAK PERNAH menjeda rekaman!
@@ -2783,16 +2687,30 @@
         visualizerSource = null;
       }
 
-      if (jjBgIntervalId) {
-        clearInterval(jjBgIntervalId);
-        jjBgIntervalId = null;
-      }
+      disconnectAiAudioNodes();
+      resetAiRingState();
+
       const analyser = audioCtx.createAnalyser();
       const source = audioCtx.createMediaStreamSource(stream);
       visualizerSource = source;
       source.connect(analyser);
       analyser.fftSize = 1024;
       analyser.smoothingTimeConstant = 0.25;
+
+      // Capture PCM stream langsung ke ring buffer AI (tetap berjalan meski layar HP mati di saku!)
+      const procBufSize = audioCtx.sampleRate <= 22050 ? 1024 : 2048;
+      aiScriptNode = audioCtx.createScriptProcessor(procBufSize, 1, 1);
+      aiMuteGain = audioCtx.createGain();
+      aiMuteGain.gain.value = 0;
+      aiScriptNode.onaudioprocess = (ev) => {
+        if (gen !== visualizerGeneration) return;
+        const inp = ev.inputBuffer.getChannelData(0);
+        processAiVadChunk(inp, audioCtx ? audioCtx.sampleRate : 48000);
+      };
+      source.connect(aiScriptNode);
+      aiScriptNode.connect(aiMuteGain);
+      aiMuteGain.connect(audioCtx.destination);
+
       const bufferLength = analyser.frequencyBinCount;
       const dataArray = new Uint8Array(bufferLength);
       const timeData = new Float32Array(analyser.fftSize);
@@ -2818,9 +2736,6 @@
         const now = Date.now();
         const dt = Math.min(100, Math.max(0, now - lastFrameTime));
         lastFrameTime = now;
-
-        // Deteksi lokal "JOS JIS" langsung di streamGlobal (bekerja offline, TWS 16/48 kHz & layar mati)!
-        processJosJisFrame(dataArray, audioCtx ? audioCtx.sampleRate : 48000, relDb, dt, now);
 
         if (updateMeters) {
           let total = 0;
@@ -2862,29 +2777,19 @@
             } catch {}
             isVoiceListening = false;
             updatePocketVoiceUI(
-              'SIAP JOS JIS',
+              'SIAP AI',
               'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
-              'Deteksi "JOS JIS" aktif langsung di mic TWS • Aman offline & bermasker!'
+              'AI Server aktif di mic TWS • Ucap "JOS JIS" atau "BERHENTI" lalu diam sebentar.'
             );
           }
         }
       }
 
-      // Cadangan saat layar HP dimatikan di saku (requestAnimationFrame di-pause oleh Android!)
-      jjBgIntervalId = setInterval(() => {
-        if (gen !== visualizerGeneration) {
-          clearInterval(jjBgIntervalId);
-          jjBgIntervalId = null;
-          return;
-        }
-        if ((!isRecording && !isTestingMic) || isPaused) return;
-        if (document.hidden) processLiveFrame(false);
-      }, 35);
-
       function draw() {
         if (gen !== visualizerGeneration) return;
         if (!isRecording && !isTestingMic) {
-          if (jjBgIntervalId) { clearInterval(jjBgIntervalId); jjBgIntervalId = null; }
+          disconnectAiAudioNodes();
+          resetAiRingState();
           volumeBar.style.width = '0%';
           volumeLabel.textContent = 'Mic Mati';
           if (pocketMicMeterFill) pocketMicMeterFill.style.width = '0%';
@@ -2894,15 +2799,14 @@
           return;
         }
         if (isPaused) {
-          if (jjBgIntervalId) { clearInterval(jjBgIntervalId); jjBgIntervalId = null; }
+          disconnectAiAudioNodes();
+          resetAiRingState();
           volumeBar.style.width = '0%';
           volumeBar.className = 'bg-amber-400 h-full transition-all duration-75';
           volumeLabel.textContent = '⏸️ Dijeda • Mic Bebas Utk Aplikasi Lain';
           if (pocketMicMeterFill) pocketMicMeterFill.style.width = '0%';
           if (pocketMicMeterText) pocketMicMeterText.textContent = 'Dijeda • ucap "LANJUT" utk lanjut';
           if (pocketMicDbText) pocketMicDbText.textContent = 'SIAP';
-          cancelPendingJosJisPause();
-          resetJosJisState();
           visualizerRafId = null;
           return;
         }
@@ -5112,7 +5016,7 @@
     updatePocketVoiceUI(
       pocketVoiceEnabled ? 'STANDBY' : 'NONAKTIF',
       'bg-slate-800 text-slate-300 border-slate-700',
-      pocketVoiceEnabled ? 'Siap: ucap "JOS JIS" utk jeda, ucap "LANJUT" utk lanjut (sentuhan TWS diabaikan).' : 'Kontrol suara dimatikan.'
+      pocketVoiceEnabled ? 'Siap: ucap "JOS JIS" / "BERHENTI" utk jeda (AI Server), "LANJUT" utk lanjut.' : 'Kontrol suara dimatikan.'
     );
 
     muatLaporan(true);

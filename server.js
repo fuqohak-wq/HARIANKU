@@ -2,6 +2,7 @@ import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import nasehatHandler from './api/nasehat.js';
+import cekPerintahHandler from './api/cek-perintah.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -12,6 +13,14 @@ const HOST = '0.0.0.0';
 
 app.all('/api/nasehat', async (req, res) => {
   await nasehatHandler(req, res);
+});
+
+app.options('/api/cek-perintah', async (req, res) => {
+  await cekPerintahHandler(req, res);
+});
+
+app.post('/api/cek-perintah', express.json({ limit: '1mb' }), async (req, res) => {
+  await cekPerintahHandler(req, res);
 });
 
 app.use((req, res, next) => {
