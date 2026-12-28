@@ -2199,14 +2199,39 @@
     return { peak, rms, peakPct };
   }
 
+  function trimSilenceEdges(pcmFloat, sampleRate) {
+    const minLen = Math.round(sampleRate * 0.55);
+    if (!pcmFloat || pcmFloat.length <= minLen) return pcmFloat;
+    const thr = 0.008;
+    const pad = Math.round(sampleRate * 0.14);
+    let first = -1;
+    let last = -1;
+    for (let i = 0; i < pcmFloat.length; i++) {
+      if (Math.abs(pcmFloat[i]) >= thr) {
+        if (first < 0) first = i;
+        last = i;
+      }
+    }
+    if (first < 0 || last < 0) return pcmFloat;
+    const start = Math.max(0, first - pad);
+    const end = Math.min(pcmFloat.length, last + pad);
+    if (end - start < minLen) {
+      const extra = Math.ceil((minLen - (end - start)) / 2);
+      return pcmFloat.subarray(Math.max(0, start - extra), Math.min(pcmFloat.length, end + extra));
+    }
+    return pcmFloat.subarray(start, end);
+  }
+
   function encodeWav16kBase64(samples, inputRate) {
-    const pcmFloat = downsampleTo16k(samples, inputRate);
+    const downsampled = downsampleTo16k(samples, inputRate);
+    const pcmFloat = trimSilenceEdges(downsampled, AI_TARGET_SR);
     const numSamples = pcmFloat.length;
-    const { peak } = analyzePcmLevel(pcmFloat);
-    // Angkat pelan suara lirih (bermasker/TWS) agar jelas di AI tanpa memotong/clipping suara keras
+    const { peak, rms } = analyzePcmLevel(pcmFloat);
+    // Gunakan patokan RMS-aware agar suara klik mic 1ms tidak mematikan penguatan suara lirih
+    const speechRef = rms > 0.005 ? rms * 4 : peak;
     let gain = 1;
-    if (peak >= 0.004 && peak < 0.55) {
-      gain = Math.min(peak >= 0.01 ? 10 : 6, 0.85 / peak);
+    if (speechRef >= 0.006 && speechRef < 0.55) {
+      gain = Math.min(10, 0.78 / speechRef);
     }
 
     const byteLen = 44 + numSamples * 2;

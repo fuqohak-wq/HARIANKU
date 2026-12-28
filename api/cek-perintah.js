@@ -13,19 +13,29 @@ const ALLOWED_MIME_TYPES = new Set([
   'audio/mpeg',
 ]);
 
-const MAX_BASE64_LENGTH = 600000; // ~450 KB binary (klip pendek 2–4 detik)
-const PRIMARY_MODEL = 'gemini-3.5-flash-lite';
+const MAX_BASE64_LENGTH = 600000; // ~450 KB binary (klip pendek 1–4 detik)
+const PRIMARY_MODEL = 'gemini-3.5-transcribe';
 const FALLBACK_MODEL = 'gemini-helium';
-const UPSTREAM_TIMEOUT_MS = 18000;
+const UPSTREAM_TIMEOUT_MS = 15000;
 
-let cachedAiClient = null;
+let cachedAudioClient = null;
+let cachedFallbackClient = null;
 let cachedApiKey = null;
 
-function getGeminiClient() {
+function ensureClients() {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) return null;
-  if (!cachedAiClient || cachedApiKey !== apiKey) {
-    cachedAiClient = new GoogleGenAI({
+  if (!cachedAudioClient || !cachedFallbackClient || cachedApiKey !== apiKey) {
+    // gemini-3.5-transcribe wajib menggunakan apiVersion: "v1beta" (SDK 3.x default ke v1)
+    cachedAudioClient = new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: { 'User-Agent': 'aistudio-build' },
+        timeout: UPSTREAM_TIMEOUT_MS,
+      },
+    });
+    cachedFallbackClient = new GoogleGenAI({
       apiKey,
       httpOptions: {
         headers: { 'User-Agent': 'aistudio-build' },
@@ -34,72 +44,100 @@ function getGeminiClient() {
     });
     cachedApiKey = apiKey;
   }
-  return cachedAiClient;
+  return { audioAi: cachedAudioClient, fallbackAi: cachedFallbackClient };
 }
 
-const SYSTEM_INSTRUCTION = [
-  'Pendeteksi perintah jeda perekam murojaah Indonesia (sering bermasker & TWS Bluetooth di tempat bising).',
-  'Kembalikan command="pause" HANYA jika pengguna jelas mengucapkan: "jos jis" (atau josjis/joss jiss/jos gis), "berhenti" (atau berenti/brenti), "jeda rekaman", "stop rekaman", atau "pause rekaman".',
-  'Kembalikan command="none" untuk SEMUA bacaan Al-Qur\'an berbahasa Arab, dzikir, doa, napas, batuk, suara jalan/angin, atau kata yang tidak jelas.',
-  'Jika ragu, wajib command="none".',
-  'Isi "heard" dengan transkrip singkat maksimal 5 kata dari suara apa pun yang terdengar (meski lirih/terputus), kosongkan hanya jika benar-benar hening.',
-].join(' ');
+function normalizeTranscript(text) {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
-const RESPONSE_SCHEMA = {
-  type: 'object',
-  properties: {
-    command: {
-      type: 'string',
-      enum: ['pause', 'none'],
-    },
-    heard: {
-      type: 'string',
-    },
-  },
-  required: ['command', 'heard'],
-};
+function detectPauseCommand(rawTranscript) {
+  const norm = normalizeTranscript(rawTranscript);
+  if (!norm) return false;
 
-async function runCommandCheck(ai, model, mimeType, audioBase64) {
-  const callPromise = ai.interactions.create({
-    model,
-    input: [
-      {
-        type: 'audio',
-        mime_type: mimeType,
-        data: audioBase64,
-      },
-      {
-        type: 'text',
-        text: 'Deteksi perintah jeda. Kembalikan JSON.',
-      },
-    ],
-    system_instruction: SYSTEM_INSTRUCTION,
-    generation_config: {
-      thinking_level: 'minimal',
-    },
-    response_format: {
-      type: 'text',
-      mime_type: 'application/json',
-      schema: RESPONSE_SCHEMA,
-    },
-    store: false,
-  });
+  // 1) "JOS JIS" beserta variasi ejaan transkripsi (masker/TWS)
+  if (/\b(jos+|joss|jus+|joes|joz|gos|yos|djos|jhos|zosh?)\s+(jis+|jiss|jes+|jiz|gis|chis|yis)\b/.test(norm)) {
+    return true;
+  }
+  if (/\b(josjis|jossjiss|josgis|jusjis|joesjis|jozjis|josjiss|jossjis|djosjis|yosyis)\b/.test(norm)) {
+    return true;
+  }
 
+  // 2) "BERHENTI" (Indonesia, bukan kosakata Arab Al-Qur'an)
+  if (/\b(berh?ent[iy]\w*|brent[iy]\w*)\b/.test(norm)) {
+    return true;
+  }
+
+  // 3) Frasa eksplisit dua kata
+  if (/\b(jeda|stop|pause)\s+rekam\w*\b/.test(norm)) {
+    return true;
+  }
+
+  return false;
+}
+
+function withTimeout(promise, ms) {
   let timer = null;
   const timeoutPromise = new Promise((_, reject) => {
     timer = setTimeout(() => {
       const err = new Error('Upstream Gemini timeout');
       err.code = 'UPSTREAM_TIMEOUT';
       reject(err);
-    }, UPSTREAM_TIMEOUT_MS);
+    }, ms);
   });
-
-  try {
-    return await Promise.race([callPromise, timeoutPromise]);
-  } finally {
+  return Promise.race([promise, timeoutPromise]).finally(() => {
     if (timer) clearTimeout(timer);
-    callPromise.catch(() => {});
-  }
+    promise.catch(() => {});
+  });
+}
+
+async function transcribeWithPrimary(audioAi, mimeType, audioBase64) {
+  return withTimeout(
+    audioAi.interactions.create({
+      model: PRIMARY_MODEL,
+      input: [
+        {
+          type: 'audio',
+          data: audioBase64,
+          mime_type: mimeType,
+        },
+        {
+          type: 'text',
+          text: 'Transcribe this short audio verbatim in its original language (Indonesian or Arabic). Output only the spoken words, or empty string if silent.',
+        },
+      ],
+      store: false,
+    }),
+    UPSTREAM_TIMEOUT_MS
+  );
+}
+
+async function transcribeWithFallback(fallbackAi, mimeType, audioBase64) {
+  return withTimeout(
+    fallbackAi.interactions.create({
+      model: FALLBACK_MODEL,
+      input: [
+        {
+          type: 'audio',
+          data: audioBase64,
+          mime_type: mimeType,
+        },
+        {
+          type: 'text',
+          text: 'Transcribe only the words actually spoken in this audio. If there is no speech, output nothing.',
+        },
+      ],
+      generation_config: {
+        thinking_level: 'minimal',
+      },
+      store: false,
+    }),
+    UPSTREAM_TIMEOUT_MS
+  );
 }
 
 export default async function handler(req, res) {
@@ -123,8 +161,8 @@ export default async function handler(req, res) {
   }
 
   const startedAt = Date.now();
-  const ai = getGeminiClient();
-  if (!ai) {
+  const clients = ensureClients();
+  if (!clients) {
     return res.status(503).json({
       success: false,
       error: 'Kunci server AI (GEMINI_API_KEY) belum dikonfigurasi di server.',
@@ -151,39 +189,27 @@ export default async function handler(req, res) {
   try {
     let interaction;
     try {
-      interaction = await runCommandCheck(ai, PRIMARY_MODEL, mimeType, audioBase64);
+      interaction = await transcribeWithPrimary(clients.audioAi, mimeType, audioBase64);
     } catch (firstErr) {
       const firstStatus = typeof firstErr?.status === 'number' ? firstErr.status : 0;
       const firstMsg = String(firstErr?.message || '');
-      // Jika model lite belum tersedia/404, coba sekali dengan gemini-helium
       if (firstStatus === 404 || /NOT_FOUND|not found|unsupported/i.test(firstMsg)) {
         usedModel = FALLBACK_MODEL;
-        interaction = await runCommandCheck(ai, FALLBACK_MODEL, mimeType, audioBase64);
+        interaction = await transcribeWithFallback(clients.fallbackAi, mimeType, audioBase64);
       } else {
         throw firstErr;
       }
     }
 
-    const rawText = (interaction.output_text || '').trim();
-    let parsed = { command: 'none', heard: '' };
-    if (rawText) {
-      try {
-        const obj = JSON.parse(rawText);
-        if (obj && typeof obj === 'object') {
-          parsed = {
-            command: obj.command === 'pause' ? 'pause' : 'none',
-            heard: typeof obj.heard === 'string' ? obj.heard.trim().slice(0, 80) : '',
-          };
-        }
-      } catch {
-        parsed = { command: 'none', heard: rawText.slice(0, 60) };
-      }
-    }
+    const heardRaw = (interaction?.output_text || '').trim();
+    // Bersihkan tanda kutip pembungkus jika model menambahkannya
+    const heard = heardRaw.replace(/^["'`]+|["'`]+$/g, '').trim().slice(0, 80);
+    const isPause = detectPauseCommand(heard);
 
     return res.status(200).json({
       success: true,
-      command: parsed.command,
-      heard: parsed.heard,
+      command: isPause ? 'pause' : 'none',
+      heard,
       model: usedModel,
       elapsedMs: Date.now() - startedAt,
     });
