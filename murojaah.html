@@ -10,16 +10,41 @@
   <meta property="og:type" content="website" />
   <meta name="twitter:card" content="summary_large_image" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400;1,700&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400;1,700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <style>
     body {
       font-family: 'Plus Jakarta Sans', sans-serif;
+      background-color: #f6f4ef;
+    }
+    .hero-mushaf {
+      background:
+        radial-gradient(circle at 18% 20%, rgba(52, 211, 153, 0.22), transparent 45%),
+        radial-gradient(circle at 82% 10%, rgba(251, 191, 36, 0.16), transparent 40%),
+        linear-gradient(135deg, #064e3b 0%, #047857 52%, #0f766e 100%);
+    }
+    .mushaf-surface {
+      background-color: #f8f6f0;
+      background-image: radial-gradient(rgba(6, 78, 59, 0.03) 1px, transparent 1px);
+      background-size: 20px 20px;
     }
     .arabic-text {
       font-family: 'Amiri', serif;
       direction: rtl;
       font-weight: 400;
+      line-height: 2.15;
+      word-spacing: 0.04em;
     }
+    .arabic-size-sm { font-size: 1.25rem; }
+    .arabic-size-md { font-size: 1.55rem; }
+    .arabic-size-lg { font-size: 1.95rem; }
+    .arabic-size-xl { font-size: 2.3rem; }
+    @media (min-width: 640px) {
+      .arabic-size-sm { font-size: 1.4rem; }
+      .arabic-size-md { font-size: 1.75rem; }
+      .arabic-size-lg { font-size: 2.15rem; }
+      .arabic-size-xl { font-size: 2.6rem; }
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
     #fullscreenModal {
       -webkit-overflow-scrolling: touch;
     }
@@ -28,6 +53,9 @@
       user-select: none;
       -webkit-user-select: none;
       pointer-events: auto;
+      background:
+        radial-gradient(circle at 50% 30%, rgba(16, 185, 129, 0.12), transparent 55%),
+        #030712;
     }
     [data-pocket-btn="true"], #unlockPocketBtn {
       touch-action: manipulation;
@@ -41,28 +69,45 @@
       opacity: 0.01;
       pointer-events: none;
     }
+    .correction-checked {
+      opacity: 0.58;
+      background-color: #f3f6f4 !important;
+      border-color: #bbf7d0 !important;
+    }
   </style>
 </head>
-<body class="bg-gray-50 text-gray-800 antialiased min-h-screen">
+<body class="text-slate-800 antialiased min-h-screen">
 
   <!-- ELEMEN TERSEMBUNYI UNTUK MENJAGA SISTEM HP TIDAK TIDUR -->
   <video id="keepAliveMedia" playsinline muted loop autoplay></video>
 
-  <header class="bg-emerald-600 text-white shadow-md py-6 px-4 mb-8 text-center relative">
-    <h1 class="text-2xl md:text-3xl font-bold">🕌 Asisten Murojaah AI</h1>
-    <p class="text-sm mt-2 opacity-90">Sistem Murojaah: Rekam hafalan hingga 3 jam non-stop, jeda tahan refresh, masuk kotak arsip, &amp; kirim otomatis per ±30 menit ke AI.</p>
-    <div class="mt-3 flex flex-wrap justify-center items-center gap-2">
-      <span id="wakeLockStatusBadge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-700/80 text-emerald-100 border border-emerald-400/30">
-        <span class="w-2 h-2 rounded-full bg-emerald-300 animate-ping"></span>
-        <span>🔆 Layar Terjaga Aktif (Anti Mati)</span>
-      </span>
-      <button id="fullscreenToggleBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/15 hover:bg-white/25 text-white border border-white/30 transition cursor-pointer">
-        🖥️ Mode Layar Penuh
-      </button>
-      <button id="openArchiveBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-400/95 hover:bg-amber-300 text-amber-950 border border-amber-200 transition cursor-pointer shadow-sm">
-        <span>📦 Kotak Arsip</span>
-        <span id="headerArchiveBadge" class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-950/15 text-amber-950">0</span>
-      </button>
+  <header class="hero-mushaf text-white shadow-lg py-6 px-4 mb-7 relative overflow-hidden">
+    <div class="max-w-4xl mx-auto">
+      <div class="flex items-center justify-between gap-3 mb-3">
+        <a href="index.html" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-white/10 hover:bg-white/20 text-emerald-50 border border-white/20 transition">
+          ← Beranda
+        </a>
+        <span class="text-[11px] font-semibold tracking-wider uppercase text-emerald-200/90">
+          Fuqohak • Murojaah
+        </span>
+      </div>
+      <div class="text-center">
+        <h1 class="text-2xl md:text-3xl font-extrabold tracking-tight">🕌 Asisten Murojaah AI</h1>
+        <p class="text-xs sm:text-sm mt-2 text-emerald-100/90 max-w-2xl mx-auto leading-relaxed">Rekam hafalan hingga 3 jam non-stop, jeda tahan refresh, arsip harian otomatis, &amp; koreksi urut sesuai mushaf.</p>
+        <div class="mt-4 flex flex-wrap justify-center items-center gap-2">
+          <span id="wakeLockStatusBadge" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-950/45 text-emerald-100 border border-emerald-300/25">
+            <span class="w-2 h-2 rounded-full bg-emerald-300 animate-ping"></span>
+            <span>🔆 Layar Terjaga Aktif</span>
+          </span>
+          <button id="fullscreenToggleBtn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white/15 hover:bg-white/25 text-white border border-white/25 transition cursor-pointer">
+            🖥️ Mode Layar Penuh
+          </button>
+          <button id="openArchiveBtn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold bg-amber-400 hover:bg-amber-300 text-amber-950 border border-amber-200 transition cursor-pointer shadow-sm">
+            <span>📦 Kotak Arsip</span>
+            <span id="headerArchiveBadge" class="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-950/15 text-amber-950">0</span>
+          </button>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -233,22 +278,50 @@
 
   </main>
 
-  <!-- MODAL VIEWER LAYAR PENUH (GABUNGAN SEHARI PENUH) -->
-  <div id="fullscreenModal" class="hidden fixed inset-0 z-50 bg-white overflow-y-auto h-screen w-screen">
-    <div class="sticky top-0 bg-white/95 backdrop-blur-md border-b border-gray-100 py-4 px-6 flex justify-between items-center z-10 shadow-sm">
-      <div class="flex items-center gap-3">
-        <span class="text-3xl">🕌</span>
-        <div>
-          <h2 class="text-lg font-bold text-gray-800">Detail Hasil Koreksi AI Harian</h2>
-          <p id="modalDate" class="text-xs text-gray-400"></p>
+  <!-- MODAL VIEWER LAYAR PENUH (GABUNGAN SEHARI PENUH - NYAMAN KOREKSI MUSHAF) -->
+  <div id="fullscreenModal" class="hidden fixed inset-0 z-50 mushaf-surface overflow-y-auto h-screen w-screen">
+    <div class="sticky top-0 bg-white/95 backdrop-blur-md border-b border-emerald-100 z-20 shadow-sm">
+      <div class="max-w-4xl mx-auto px-4 sm:px-6 py-3.5 flex justify-between items-center gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-xl shrink-0">🕌</div>
+          <div class="min-w-0">
+            <h2 class="text-sm sm:text-lg font-extrabold text-slate-800 truncate">Detail Koreksi Murojaah</h2>
+            <p id="modalDate" class="text-[11px] sm:text-xs text-slate-500 truncate"></p>
+          </div>
+        </div>
+        <button id="closeModalBtn" type="button" class="bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold px-3.5 sm:px-5 py-2 rounded-xl transition text-xs sm:text-sm flex items-center gap-1.5 shadow-2xs shrink-0">
+          ✕ <span class="hidden sm:inline">Tutup Layar Penuh</span><span class="sm:hidden">Tutup</span>
+        </button>
+      </div>
+      <!-- TOOLBAR KENYAMANAN KOREKSI -->
+      <div id="modalComfortBar" class="border-t border-slate-100 bg-emerald-50/40">
+        <div class="max-w-4xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-1 bg-white p-1 rounded-xl border border-slate-200/80 shadow-2xs">
+            <button id="sortMushafBtn" type="button" class="text-[11px] font-bold px-2.5 py-1 rounded-lg transition bg-emerald-700 text-white">
+              📖 Urut Mushaf
+            </button>
+            <button id="sortTimeBtn" type="button" class="text-[11px] font-bold px-2.5 py-1 rounded-lg transition text-slate-600 hover:text-slate-900">
+              🕒 Urut Waktu
+            </button>
+          </div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <div class="flex items-center gap-1 bg-white px-1.5 py-1 rounded-xl border border-slate-200/80 shadow-2xs">
+              <button id="arabicFontDecBtn" type="button" title="Perkecil Huruf Arab" class="text-[11px] font-bold px-2 py-0.5 rounded-md hover:bg-slate-100 text-slate-700">A-</button>
+              <span id="arabicFontLabel" class="text-[10px] font-bold text-emerald-800 px-1">Sedang</span>
+              <button id="arabicFontIncBtn" type="button" title="Perbesar Huruf Arab" class="text-[11px] font-bold px-2 py-0.5 rounded-md hover:bg-slate-100 text-slate-700">A+</button>
+            </div>
+            <button id="layoutToggleBtn" type="button" class="text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-white border border-slate-200/80 text-slate-700 hover:bg-slate-50 shadow-2xs transition">
+              ⬒ Bertumpuk
+            </button>
+            <span id="reviewProgressBadge" class="hidden text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+              ✓ 0 / 0 Dicek
+            </span>
+          </div>
         </div>
       </div>
-      <button id="closeModalBtn" type="button" class="bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold px-5 py-2.5 rounded-xl transition text-sm flex items-center gap-2 shadow-sm">
-        ✕ Tutup Layar Penuh
-      </button>
     </div>
-    <div class="max-w-4xl mx-auto px-6 py-8">
-      <div id="modalBody" class="space-y-8 pb-16"></div>
+    <div class="max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
+      <div id="modalBody" class="space-y-6 pb-20"></div>
     </div>
   </div>
 
@@ -289,37 +362,61 @@
     </div>
   </div>
 
-  <!-- POCKET MODE OVERLAY (SELESAI, JEDA, REKAM ULANG - SEMUA DOUBLE KLIK) -->
-  <div id="pocketLockScreen" class="hidden fixed inset-0 z-[9999] bg-black text-white flex flex-col justify-between items-center p-6 sm:p-8 select-none">
-    <div class="w-full flex justify-between items-center pt-2 gap-2">
-      <div class="flex items-center gap-2 opacity-80 flex-wrap">
-        <span class="text-[10px] sm:text-xs tracking-widest font-mono">🔒 POCKET MODE</span>
-        <span id="pocketRecStatus" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-gray-800 text-gray-400">⚪ STANDBY</span>
+  <!-- POCKET MODE OVERLAY (SELESAI, JEDA, REKAM ULANG + KONTROL SUARA) -->
+  <div id="pocketLockScreen" class="hidden fixed inset-0 z-[9999] text-white flex flex-col justify-between items-center p-5 sm:p-8 select-none">
+    <div class="w-full max-w-sm flex justify-between items-center pt-1 gap-2">
+      <div class="flex items-center gap-2 flex-wrap">
+        <span class="text-[10px] sm:text-xs tracking-widest font-mono text-slate-300">🔒 MODE SAKU</span>
+        <span id="pocketRecStatus" class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300">⚪ STANDBY</span>
       </div>
-      <span id="pocketTimer" class="text-xs sm:text-sm font-mono text-emerald-400/80">00:00:00</span>
+      <span id="pocketTimer" class="text-sm sm:text-base font-mono font-bold tabular-nums text-emerald-400">00:00:00</span>
     </div>
 
-    <div class="text-center space-y-3 my-auto px-4 w-full max-w-xs">
-      <div class="inline-block animate-pulse text-5xl">🛡️</div>
-      <p class="text-sm font-medium text-gray-400">Layar Terkunci Sempurna (Anti Kain Saku)</p>
-      <p class="text-[11px] text-gray-600">Semua tombol kontrol memakai mode <strong>ketuk 2x cepat</strong> agar tidak tertekan kain di saku.</p>
+    <div class="text-center space-y-3 my-auto px-2 w-full max-w-sm">
+      <div class="mx-auto w-16 h-16 rounded-2xl bg-emerald-500/10 border border-emerald-400/25 flex items-center justify-center text-3xl shadow-inner">🛡️</div>
+      <div>
+        <p class="text-sm font-bold text-slate-200">Layar Terkunci Aman Saku</p>
+        <p class="text-[11px] text-slate-400 mt-0.5">Tombol memakai <strong>ketuk 2x cepat</strong> • Bisa juga lewat suara</p>
+      </div>
 
-      <div class="pt-4 flex flex-col items-stretch gap-2.5">
-        <button id="pocketPauseBtn" data-pocket-btn="true" type="button" class="hidden bg-gray-900/90 hover:bg-gray-800 border border-gray-700 text-amber-300 text-xs font-semibold px-4 py-2.5 rounded-full shadow transition">
+      <!-- KARTU KONTROL SUARA (STOP / NEXT) -->
+      <div id="pocketVoiceCard" class="rounded-2xl border border-emerald-500/25 bg-slate-900/80 p-3.5 text-left space-y-2 shadow-lg">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] font-bold text-emerald-300 flex items-center gap-1.5">
+            🎙️ Perintah Suara
+          </span>
+          <span id="pocketVoiceStatusBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
+            STANDBY
+          </span>
+        </div>
+        <div class="flex items-center gap-1.5 flex-wrap text-[10px] font-semibold">
+          <span class="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30">"STOP" / "Jeda" → Jeda</span>
+          <span class="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">"NEXT" / "Lanjut" → Lanjut</span>
+        </div>
+        <p id="pocketVoiceTranscript" class="text-[10px] text-slate-400 font-mono truncate">
+          Menunggu suara perintah...
+        </p>
+      </div>
+
+      <div class="pt-2 flex flex-col items-stretch gap-2.5">
+        <button id="pocketVoiceToggleBtn" data-pocket-btn="true" type="button" class="bg-emerald-950/90 hover:bg-emerald-900 border border-emerald-500/40 text-emerald-200 text-xs font-semibold px-4 py-2.5 rounded-full shadow transition">
+          🎙️ Kontrol Suara: AKTIF (Ketuk 2x)
+        </button>
+        <button id="pocketPauseBtn" data-pocket-btn="true" type="button" class="hidden bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-amber-300 text-xs font-semibold px-4 py-2.5 rounded-full shadow transition">
           ⏸️ Jeda Sementara (Ketuk 2x)
         </button>
-        <button id="pocketFinishBtn" data-pocket-btn="true" type="button" class="hidden bg-gray-900/90 hover:bg-gray-800 border border-emerald-700/60 text-emerald-300 text-xs font-semibold px-4 py-2.5 rounded-full shadow transition">
+        <button id="pocketFinishBtn" data-pocket-btn="true" type="button" class="hidden bg-slate-900/90 hover:bg-slate-800 border border-emerald-700/60 text-emerald-300 text-xs font-semibold px-4 py-2.5 rounded-full shadow transition">
           ⏹️ Selesai &amp; Kirim ke AI (Ketuk 2x)
         </button>
-        <button id="pocketRestartBtn" data-pocket-btn="true" type="button" class="bg-gray-900/90 hover:bg-gray-800 border border-rose-800/60 text-rose-300 text-xs font-semibold px-4 py-2.5 rounded-full shadow transition">
+        <button id="pocketRestartBtn" data-pocket-btn="true" type="button" class="bg-slate-900/90 hover:bg-slate-800 border border-rose-800/60 text-rose-300 text-xs font-semibold px-4 py-2.5 rounded-full shadow transition">
           🔴 Mulai Rekam Baru (Ketuk 2x)
         </button>
-        <span id="pocketPauseHint" class="text-[10px] text-gray-500 font-mono pt-1">Aman saku: perlu 2 ketukan cepat dalam 1,5 detik</span>
+        <span id="pocketPauseHint" class="text-[10px] text-slate-500 font-mono pt-0.5">Aman saku: perlu 2 ketukan cepat dalam 1,5 detik</span>
       </div>
     </div>
 
-    <div class="pb-4 w-full max-w-xs space-y-2">
-      <button id="unlockPocketBtn" type="button" class="w-full bg-gray-900 border border-gray-700 text-emerald-400 font-semibold text-sm px-6 py-3 rounded-xl hover:bg-gray-800 transition shadow-lg">
+    <div class="pb-3 w-full max-w-sm space-y-2">
+      <button id="unlockPocketBtn" type="button" class="w-full bg-slate-900 border border-slate-700 text-emerald-400 font-semibold text-sm px-6 py-3 rounded-xl hover:bg-slate-800 transition shadow-lg">
         🔓 Masukkan PIN Buka Kunci (123)
       </button>
     </div>
@@ -434,10 +531,21 @@
   const modalDate = document.getElementById('modalDate');
   const modalBody = document.getElementById('modalBody');
   const closeModalBtn = document.getElementById('closeModalBtn');
+  const modalComfortBar = document.getElementById('modalComfortBar');
+  const sortMushafBtn = document.getElementById('sortMushafBtn');
+  const sortTimeBtn = document.getElementById('sortTimeBtn');
+  const arabicFontDecBtn = document.getElementById('arabicFontDecBtn');
+  const arabicFontIncBtn = document.getElementById('arabicFontIncBtn');
+  const arabicFontLabel = document.getElementById('arabicFontLabel');
+  const layoutToggleBtn = document.getElementById('layoutToggleBtn');
+  const reviewProgressBadge = document.getElementById('reviewProgressBadge');
 
   const pocketLockScreen = document.getElementById('pocketLockScreen');
   const pocketRecStatus = document.getElementById('pocketRecStatus');
   const pocketTimer = document.getElementById('pocketTimer');
+  const pocketVoiceStatusBadge = document.getElementById('pocketVoiceStatusBadge');
+  const pocketVoiceTranscript = document.getElementById('pocketVoiceTranscript');
+  const pocketVoiceToggleBtn = document.getElementById('pocketVoiceToggleBtn');
   const pocketPauseBtn = document.getElementById('pocketPauseBtn');
   const pocketFinishBtn = document.getElementById('pocketFinishBtn');
   const pocketRestartBtn = document.getElementById('pocketRestartBtn');
@@ -511,6 +619,36 @@
 
   let armedPocketAction = null;
   let pocketArmTimer = null;
+
+  // Preferensi tampilan koreksi (persisten di localStorage)
+  const ARABIC_FONT_STEPS = [
+    { key: 'sm', label: 'Kecil', cls: 'arabic-size-sm' },
+    { key: 'md', label: 'Sedang', cls: 'arabic-size-md' },
+    { key: 'lg', label: 'Besar', cls: 'arabic-size-lg' },
+    { key: 'xl', label: 'Sangat Besar', cls: 'arabic-size-xl' },
+  ];
+  let viewerSortMode = localStorage.getItem('murojaah_sort_mode') || 'mushaf'; // 'mushaf' | 'time'
+  let viewerFontIdx = Math.min(ARABIC_FONT_STEPS.length - 1, Math.max(0, parseInt(localStorage.getItem('murojaah_arabic_font_idx') || '1', 10) || 1));
+  let viewerStacked = localStorage.getItem('murojaah_layout_stacked') === '1';
+  let currentModalDayKey = '';
+  let currentModalDisplayDate = '';
+  let currentModalDayItems = [];
+  let checkedCorrectionKeys = new Set();
+  try {
+    const savedChecked = JSON.parse(localStorage.getItem('murojaah_checked_koreksi_v1') || '[]');
+    if (Array.isArray(savedChecked)) checkedCorrectionKeys = new Set(savedChecked);
+  } catch {}
+
+  // State Perintah Suara Mode Saku (Stop / Next)
+  const SpeechRecognitionCtor = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  let pocketVoiceEnabled = localStorage.getItem('murojaah_pocket_voice_enabled') !== '0';
+  let voiceRecognition = null;
+  let isVoiceListening = false;
+  let isVoiceRestartBlocked = false;
+  let voiceRestartTimer = null;
+  let voiceCooldownUntil = 0;
+  let voiceConflictWhileRecording = false;
+  let voiceLastHeardText = 'Menunggu suara perintah...';
 
   let pendingPinCallback = null;
   let pendingConfirmCallback = null;
@@ -1352,6 +1490,23 @@
   }
 
   function renderPocketButtonsText() {
+    // Voice Toggle
+    if (pocketVoiceToggleBtn) {
+      if (!SpeechRecognitionCtor) {
+        pocketVoiceToggleBtn.textContent = '🎙️ Perintah Suara Tidak Didukung Browser';
+        pocketVoiceToggleBtn.className = 'bg-slate-900/70 border border-slate-700 text-slate-500 text-xs font-semibold px-4 py-2.5 rounded-full cursor-not-allowed';
+      } else if (armedPocketAction === 'voice') {
+        pocketVoiceToggleBtn.textContent = pocketVoiceEnabled ? '👆 Ketuk 1x Lagi utk MATIKAN Suara' : '👆 Ketuk 1x Lagi utk AKTIFKAN Suara';
+        pocketVoiceToggleBtn.className = 'bg-emerald-600 border border-emerald-400 text-white text-xs font-bold px-4 py-3 rounded-full shadow-lg transition';
+      } else if (pocketVoiceEnabled) {
+        pocketVoiceToggleBtn.textContent = '🎙️ Kontrol Suara: AKTIF (Ketuk 2x)';
+        pocketVoiceToggleBtn.className = 'bg-emerald-950/90 hover:bg-emerald-900 border border-emerald-500/40 text-emerald-200 text-xs font-semibold px-4 py-2.5 rounded-full shadow transition';
+      } else {
+        pocketVoiceToggleBtn.textContent = '🔇 Kontrol Suara: MATI (Ketuk 2x)';
+        pocketVoiceToggleBtn.className = 'bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-400 text-xs font-semibold px-4 py-2.5 rounded-full shadow transition';
+      }
+    }
+
     // Pause / Resume
     if (armedPocketAction === 'pause') {
       pocketPauseBtn.textContent = isPaused ? '👆 Ketuk 1x Lagi utk LANJUT' : '👆 Ketuk 1x Lagi utk JEDA';
@@ -1362,7 +1517,7 @@
       pocketPauseBtn.textContent = isPaused ? '▶️ Lanjutkan Rekam (Ketuk 2x)' : '⏸️ Jeda Sementara (Ketuk 2x)';
       pocketPauseBtn.className = isPaused
         ? 'bg-emerald-950/90 hover:bg-emerald-900 border border-emerald-600/60 text-emerald-300 text-xs font-semibold px-4 py-2.5 rounded-full shadow transition'
-        : 'bg-gray-900/90 hover:bg-gray-800 border border-gray-700 text-amber-300 text-xs font-semibold px-4 py-2.5 rounded-full shadow transition';
+        : 'bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-amber-300 text-xs font-semibold px-4 py-2.5 rounded-full shadow transition';
     }
 
     // Finish & Send AI
@@ -1371,7 +1526,7 @@
       pocketFinishBtn.className = 'bg-emerald-600 border border-emerald-400 text-white text-xs font-bold px-4 py-3 rounded-full shadow-lg transition';
     } else {
       pocketFinishBtn.textContent = '⏹️ Selesai & Kirim ke AI (Ketuk 2x)';
-      pocketFinishBtn.className = 'bg-gray-900/90 hover:bg-gray-800 border border-emerald-700/60 text-emerald-300 text-xs font-semibold px-4 py-2.5 rounded-full shadow transition';
+      pocketFinishBtn.className = 'bg-slate-900/90 hover:bg-slate-800 border border-emerald-700/60 text-emerald-300 text-xs font-semibold px-4 py-2.5 rounded-full shadow transition';
     }
 
     // Restart / Start New
@@ -1380,7 +1535,192 @@
       pocketRestartBtn.className = 'bg-rose-600 border border-rose-400 text-white text-xs font-bold px-4 py-3 rounded-full shadow-lg transition';
     } else {
       pocketRestartBtn.textContent = isRecording ? '🔄 Rekam Ulang Dari Awal (Ketuk 2x)' : '🔴 Mulai Rekam Baru (Ketuk 2x)';
-      pocketRestartBtn.className = 'bg-gray-900/90 hover:bg-gray-800 border border-rose-800/60 text-rose-300 text-xs font-semibold px-4 py-2.5 rounded-full shadow transition';
+      pocketRestartBtn.className = 'bg-slate-900/90 hover:bg-slate-800 border border-rose-800/60 text-rose-300 text-xs font-semibold px-4 py-2.5 rounded-full shadow transition';
+    }
+  }
+
+  // ========================================================================
+  // KONTROL SUARA MODE SAKU ("STOP" -> JEDA, "NEXT" -> LANJUT)
+  // ========================================================================
+  function mainkanBunyiKonfirmasiSuara(type) {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      const now = ctx.currentTime;
+      const playTone = (freq, startOffset, duration) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + startOffset);
+        gain.gain.setValueAtTime(0.0001, now + startOffset);
+        gain.gain.exponentialRampToValueAtTime(0.09, now + startOffset + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + duration);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + startOffset);
+        osc.stop(now + startOffset + duration + 0.02);
+      };
+      if (type === 'pause') {
+        playTone(520, 0, 0.12);
+        playTone(390, 0.15, 0.16);
+      } else {
+        playTone(440, 0, 0.12);
+        playTone(620, 0.13, 0.18);
+      }
+      setTimeout(() => { try { ctx.close(); } catch {} }, 600);
+    } catch {}
+  }
+
+  function updatePocketVoiceUI(stateLabel, badgeClass, transcriptText) {
+    if (pocketVoiceStatusBadge) {
+      pocketVoiceStatusBadge.textContent = stateLabel;
+      pocketVoiceStatusBadge.className = `text-[10px] font-bold px-2 py-0.5 rounded-full border ${badgeClass}`;
+    }
+    if (typeof transcriptText === 'string') {
+      voiceLastHeardText = transcriptText;
+    }
+    if (pocketVoiceTranscript) {
+      pocketVoiceTranscript.textContent = voiceLastHeardText;
+    }
+  }
+
+  function stopPocketVoiceRecognition(reasonText) {
+    isVoiceRestartBlocked = true;
+    if (voiceRestartTimer) {
+      clearTimeout(voiceRestartTimer);
+      voiceRestartTimer = null;
+    }
+    if (voiceRecognition) {
+      try {
+        voiceRecognition.onend = null;
+        voiceRecognition.onerror = null;
+        voiceRecognition.onresult = null;
+        voiceRecognition.stop();
+      } catch {}
+      voiceRecognition = null;
+    }
+    isVoiceListening = false;
+    if (reasonText) {
+      updatePocketVoiceUI('NONAKTIF', 'bg-slate-800 text-slate-400 border-slate-700', reasonText);
+    }
+  }
+
+  function schedulePocketVoiceRestart(delayMs = 450) {
+    if (voiceRestartTimer) clearTimeout(voiceRestartTimer);
+    voiceRestartTimer = setTimeout(() => {
+      voiceRestartTimer = null;
+      if (isPocketLocked && pocketVoiceEnabled && !isVoiceRestartBlocked) {
+        startPocketVoiceRecognition();
+      }
+    }, delayMs);
+  }
+
+  function tanganiTranskripPerintahSuara(rawText) {
+    const clean = (rawText || '').toLowerCase().trim();
+    if (!clean) return;
+    const now = Date.now();
+    if (now < voiceCooldownUntil) return;
+
+    const matchPause = /\b(stop|setop|berhenti|jeda|pause|istirahat|tunggu)\b/i.test(clean);
+    const matchResume = /\b(next|nek|neks|nes|lanjut|lanjutkan|mulai|play|teruskan|sambung)\b/i.test(clean);
+
+    if (matchPause && isRecording && !isPaused) {
+      voiceCooldownUntil = now + 2200;
+      if (navigator.vibrate) navigator.vibrate([70, 50, 70]);
+      mainkanBunyiKonfirmasiSuara('pause');
+      updatePocketVoiceUI('JEDA DIPICU', 'bg-amber-900/80 text-amber-200 border-amber-500/50', `Terdengar: "${clean}" → Menjeda rekaman...`);
+      pauseCurrentRecording();
+    } else if (matchResume && isRecording && isPaused) {
+      voiceCooldownUntil = now + 2200;
+      if (navigator.vibrate) navigator.vibrate([90]);
+      mainkanBunyiKonfirmasiSuara('resume');
+      updatePocketVoiceUI('LANJUT DIPICU', 'bg-emerald-900/80 text-emerald-200 border-emerald-500/50', `Terdengar: "${clean}" → Melanjutkan rekaman...`);
+      resumeCurrentRecording();
+    } else if (matchResume && !isRecording && draftSegments.length > 0) {
+      voiceCooldownUntil = now + 2200;
+      if (navigator.vibrate) navigator.vibrate([90]);
+      mainkanBunyiKonfirmasiSuara('resume');
+      updatePocketVoiceUI('LANJUT DIPICU', 'bg-emerald-900/80 text-emerald-200 border-emerald-500/50', `Terdengar: "${clean}" → Melanjutkan draft...`);
+      mulaiSesiRekamBaruAtauLanjut(false);
+    } else {
+      updatePocketVoiceUI(
+        isPaused ? 'SIAP "NEXT"' : 'MENDENGARKAN',
+        isPaused ? 'bg-amber-950/80 text-amber-300 border-amber-500/40' : 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
+        `Terdengar: "${clean.slice(-36)}"`
+      );
+    }
+  }
+
+  function startPocketVoiceRecognition() {
+    if (!isPocketLocked || !pocketVoiceEnabled) return;
+    if (!SpeechRecognitionCtor) {
+      updatePocketVoiceUI('TDK DIDUKUNG', 'bg-rose-950/80 text-rose-300 border-rose-500/40', 'Browser ini tidak mendukung pengenalan suara otomatis.');
+      return;
+    }
+    if (isVoiceListening) return;
+
+    isVoiceRestartBlocked = false;
+    try {
+      const recog = new SpeechRecognitionCtor();
+      recog.lang = 'id-ID';
+      recog.continuous = true;
+      recog.interimResults = true;
+      recog.maxAlternatives = 2;
+
+      recog.onstart = () => {
+        isVoiceListening = true;
+        voiceConflictWhileRecording = false;
+        updatePocketVoiceUI(
+          isPaused ? 'SIAP "NEXT"' : 'MENDENGARKAN',
+          isPaused ? 'bg-amber-950/80 text-amber-300 border-amber-500/40' : 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
+          isPaused ? 'Katakan "NEXT" atau "Lanjut" untuk menyambung.' : 'Katakan "STOP" atau "Jeda" untuk berhenti sementara.'
+        );
+      };
+
+      recog.onresult = (event) => {
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const res = event.results[i];
+          const text = (res && res[0] && res[0].transcript) ? res[0].transcript : '';
+          if (text) tanganiTranskripPerintahSuara(text);
+        }
+      };
+
+      recog.onerror = (event) => {
+        const err = event && event.error ? event.error : 'unknown';
+        if (err === 'no-speech' || err === 'aborted') {
+          return;
+        }
+        if (err === 'not-allowed' || err === 'service-not-allowed') {
+          isVoiceRestartBlocked = true;
+          updatePocketVoiceUI('IZIN DITOLAK', 'bg-rose-950/80 text-rose-300 border-rose-500/40', 'Izinkan mikrofon di browser untuk perintah suara.');
+          return;
+        }
+        if (err === 'audio-capture' && isRecording && !isPaused) {
+          voiceConflictWhileRecording = true;
+          updatePocketVoiceUI('MIC DIPAKAI', 'bg-slate-800 text-amber-300 border-amber-500/30', 'HP membatasi 2 mic sekaligus. Ketuk 2x utk Jeda, lalu ucap "NEXT" utk lanjut.');
+          return;
+        }
+      };
+
+      recog.onend = () => {
+        isVoiceListening = false;
+        voiceRecognition = null;
+        if (!isPocketLocked || !pocketVoiceEnabled || isVoiceRestartBlocked) return;
+        if (voiceConflictWhileRecording && isRecording && !isPaused) return;
+        schedulePocketVoiceRestart(isPaused ? 350 : 650);
+      };
+
+      voiceRecognition = recog;
+      recog.start();
+    } catch {
+      isVoiceListening = false;
+      if (isRecording && !isPaused) {
+        voiceConflictWhileRecording = true;
+        updatePocketVoiceUI('MIC DIPAKAI', 'bg-slate-800 text-amber-300 border-amber-500/30', 'Ketuk 2x utk Jeda, lalu ucap "NEXT" utk lanjut.');
+      } else {
+        schedulePocketVoiceRestart(900);
+      }
     }
   }
 
@@ -1400,6 +1740,24 @@
       renderPocketButtonsText();
       callback();
     }
+  }
+
+  if (pocketVoiceToggleBtn) {
+    pocketVoiceToggleBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!SpeechRecognitionCtor) return;
+      handlePocketDoubleTap('voice', () => {
+        pocketVoiceEnabled = !pocketVoiceEnabled;
+        localStorage.setItem('murojaah_pocket_voice_enabled', pocketVoiceEnabled ? '1' : '0');
+        renderPocketButtonsText();
+        if (pocketVoiceEnabled) {
+          voiceConflictWhileRecording = false;
+          startPocketVoiceRecognition();
+        } else {
+          stopPocketVoiceRecognition('Kontrol suara dimatikan. Gunakan ketuk 2x.');
+        }
+      });
+    });
   }
 
   pocketPauseBtn.addEventListener('click', (e) => {
@@ -1429,11 +1787,17 @@
     mintaWakeLockPermanen();
     wasFullscreenBeforeLock = sedangFullscreen();
     isPocketLocked = true;
+    voiceConflictWhileRecording = false;
     pasangPenjagaTombolBack();
     perbaruiStatusPocketLock();
     pocketLockScreen.classList.remove('hidden');
     document.body.style.overflow = 'hidden';
     await masukLayarPenuh();
+    if (pocketVoiceEnabled) {
+      startPocketVoiceRecognition();
+    } else {
+      updatePocketVoiceUI('NONAKTIF', 'bg-slate-800 text-slate-400 border-slate-700', 'Kontrol suara dimatikan. Ketuk 2x tombol di bawah untuk mengaktifkan.');
+    }
   });
 
   unlockPocketBtn.addEventListener('click', (e) => {
@@ -1441,6 +1805,7 @@
     openPinModal('🔓 Buka Kunci Layar Saku', 'Masukkan PIN Buka Kunci (Ketik: 123)', async () => {
       isPocketLocked = false;
       resetPocketArm();
+      stopPocketVoiceRecognition();
       pocketLockScreen.classList.add('hidden');
       document.body.style.overflow = '';
       if (!wasFullscreenBeforeLock) await keluarLayarPenuh();
@@ -1738,6 +2103,10 @@
       } finally {
         pauseFinalizePromise = null;
         perbaruiTampilanRecorderUI();
+        if (isPocketLocked && pocketVoiceEnabled) {
+          voiceConflictWhileRecording = false;
+          schedulePocketVoiceRestart(450);
+        }
       }
     })();
 
@@ -1750,6 +2119,9 @@
     try {
       if (pauseFinalizePromise) await pauseFinalizePromise;
       if (!isRecording || !isPaused) return;
+
+      // Lepas sebentar listener suara agar MediaRecorder selalu mendapat prioritas mikrofon
+      if (isVoiceListening) stopPocketVoiceRecognition();
 
       mintaWakeLockPermanen();
       aktifkanAudioKeepAlivePermanen();
@@ -1773,6 +2145,11 @@
       perbaruiTampilanRecorderUI();
       inisialisasiAudioVisualizer(stream);
       tampilkanStatus('🔴 Rekaman Dilanjutkan!', 'Mikrofon kembali aktif & audio terus tersimpan otomatis.', 'bg-emerald-50 border-emerald-200 text-emerald-700');
+
+      if (isPocketLocked && pocketVoiceEnabled) {
+        voiceConflictWhileRecording = false;
+        schedulePocketVoiceRestart(700);
+      }
     } catch (err) {
       tampilkanStatus(
         '⚠️ Mikrofon Belum Tersedia:',
@@ -1780,6 +2157,9 @@
         'bg-rose-50 border-rose-200 text-rose-700',
         true
       );
+      if (isPocketLocked && pocketVoiceEnabled) {
+        schedulePocketVoiceRestart(700);
+      }
     } finally {
       isResumingMic = false;
     }
@@ -2476,6 +2856,297 @@
     return count;
   }
 
+  // ========================================================================
+  // REFERENSI 114 SURAH (URUTAN MUSHAF RESMI) & NORMALIZER
+  // ========================================================================
+  const SURAH_MUSHAF_DATA = [
+    [1, 'Al-Fatihah', ['fatihah', 'alfatihah', 'al fatihah', 'الفاتحة']],
+    [2, 'Al-Baqarah', ['baqarah', 'albaqarah', 'al baqarah', 'bakarah', 'البقرة']],
+    [3, 'Ali Imran', ['ali imran', 'aliimran', 'al imran', 'alimran', 'imran', 'ال عمران', 'آل عمران']],
+    [4, 'An-Nisa', ['nisa', 'annisa', 'an nisa', 'nisaa', 'النساء']],
+    [5, 'Al-Maidah', ['maidah', 'almaidah', 'al maidah', 'المائدة']],
+    [6, 'Al-An\'am', ['anam', 'alanam', 'al anam', 'الانعام', 'الأنعام']],
+    [7, 'Al-A\'raf', ['araf', 'alaraf', 'al araf', 'الاعراف', 'الأعراف']],
+    [8, 'Al-Anfal', ['anfal', 'alanfal', 'al anfal', 'الانفال', 'الأنفال']],
+    [9, 'At-Taubah', ['taubah', 'attaubah', 'at taubah', 'tawbah', 'baraah', 'التوبة']],
+    [10, 'Yunus', ['yunus', 'يونس']],
+    [11, 'Hud', ['hud', 'huud', 'هود']],
+    [12, 'Yusuf', ['yusuf', 'yusup', 'يوسف']],
+    [13, 'Ar-Ra\'d', ['rad', 'arrad', 'ar rad', 'raad', 'الرعد']],
+    [14, 'Ibrahim', ['ibrahim', 'ابراهيم', 'إبراهيم']],
+    [15, 'Al-Hijr', ['hijr', 'alhijr', 'al hijr', 'الحجر']],
+    [16, 'An-Nahl', ['nahl', 'annahl', 'an nahl', 'النحل']],
+    [17, 'Al-Isra', ['isra', 'alisra', 'al isra', 'israa', 'bani israil', 'الاسراء', 'الإسراء']],
+    [18, 'Al-Kahfi', ['kahfi', 'alkahfi', 'al kahfi', 'kahf', 'alkahf', 'الكهف']],
+    [19, 'Maryam', ['maryam', 'mariam', 'مريم']],
+    [20, 'Taha', ['taha', 'thaha', 'toha', 'طه']],
+    [21, 'Al-Anbiya', ['anbiya', 'alanbiya', 'al anbiya', 'anbiyaa', 'الانبياء', 'الأنبياء']],
+    [22, 'Al-Hajj', ['hajj', 'alhajj', 'al hajj', 'haji', 'الحج']],
+    [23, 'Al-Mu\'minun', ['muminun', 'almuminun', 'al muminun', 'mukminun', 'almukminun', 'المؤمنون']],
+    [24, 'An-Nur', ['nur', 'annur', 'an nur', 'noor', 'النور']],
+    [25, 'Al-Furqan', ['furqan', 'alfurqan', 'al furqan', 'الفرقان']],
+    [26, 'Asy-Syu\'ara', ['syuara', 'asysyuara', 'asy syuara', 'shuara', 'ashshuara', 'الشعراء']],
+    [27, 'An-Naml', ['naml', 'annaml', 'an naml', 'النمل']],
+    [28, 'Al-Qasas', ['qasas', 'alqasas', 'al qasas', 'qashash', 'alqashash', 'القصص']],
+    [29, 'Al-Ankabut', ['ankabut', 'alankabut', 'al ankabut', 'العنكبوت']],
+    [30, 'Ar-Rum', ['rum', 'arrum', 'ar rum', 'ruum', 'الروم']],
+    [31, 'Luqman', ['luqman', 'lukman', 'لقمان']],
+    [32, 'As-Sajdah', ['sajdah', 'assajdah', 'as sajdah', 'السجدة']],
+    [33, 'Al-Ahzab', ['ahzab', 'alahzab', 'al ahzab', 'الاحزاب', 'الأحزاب']],
+    [34, 'Saba', ['saba', 'sabaa', 'سبأ', 'سبا']],
+    [35, 'Fatir', ['fatir', 'fathir', 'فاطر']],
+    [36, 'Yasin', ['yasin', 'yaasin', 'yaseen', 'يس']],
+    [37, 'As-Saffat', ['saffat', 'assaffat', 'as saffat', 'shaffat', 'ashshaffat', 'الصافات']],
+    [38, 'Sad', ['sad', 'shad', 'shod', 'ص']],
+    [39, 'Az-Zumar', ['zumar', 'azzumar', 'az zumar', 'الزمر']],
+    [40, 'Ghafir', ['ghafir', 'gofir', 'al mumin', 'mumin', 'غافر']],
+    [41, 'Fussilat', ['fussilat', 'fushshilat', 'fushilat', 'فصلت']],
+    [42, 'Asy-Syura', ['syura', 'asysyura', 'asy syura', 'shura', 'الشورى']],
+    [43, 'Az-Zukhruf', ['zukhruf', 'azzukhruf', 'az zukhruf', 'الزخرف']],
+    [44, 'Ad-Dukhan', ['dukhan', 'addukhan', 'ad dukhan', 'الدخان']],
+    [45, 'Al-Jasiyah', ['jasiyah', 'aljasiyah', 'jathiyah', 'aljathiyah', 'jatsiyah', 'الجاثية']],
+    [46, 'Al-Ahqaf', ['ahqaf', 'alahqaf', 'al ahqaf', 'الاحقاف', 'الأحقاف']],
+    [47, 'Muhammad', ['muhammad', 'محمد']],
+    [48, 'Al-Fath', ['fath', 'alfath', 'al fath', 'fatah', 'الفتح']],
+    [49, 'Al-Hujurat', ['hujurat', 'alhujurat', 'al hujurat', 'الحجرات']],
+    [50, 'Qaf', ['qaf', 'qof', 'ق']],
+    [51, 'Az-Zariyat', ['zariyat', 'azzariyat', 'dhariyat', 'dzariyat', 'adzdzariyat', 'الذاريات']],
+    [52, 'At-Tur', ['tur', 'attur', 'at tur', 'thur', 'aththur', 'الطور']],
+    [53, 'An-Najm', ['najm', 'annajm', 'an najm', 'najam', 'النجم']],
+    [54, 'Al-Qamar', ['qamar', 'alqamar', 'al qamar', 'komar', 'القمر']],
+    [55, 'Ar-Rahman', ['rahman', 'arrahman', 'ar rahman', 'الرحمن']],
+    [56, 'Al-Waqi\'ah', ['waqiah', 'alwaqiah', 'al waqiah', 'الواقعة']],
+    [57, 'Al-Hadid', ['hadid', 'alhadid', 'al hadid', 'الحديد']],
+    [58, 'Al-Mujadilah', ['mujadilah', 'almujadilah', 'mujadalah', 'almujadalah', 'المجادلة']],
+    [59, 'Al-Hasyr', ['hasyr', 'alhasyr', 'al hasyr', 'hashr', 'alhashr', 'الحشر']],
+    [60, 'Al-Mumtahanah', ['mumtahanah', 'almumtahanah', 'الممتحنة']],
+    [61, 'As-Saff', ['saff', 'assaff', 'shaff', 'ashshaff', 'saf', 'الصف']],
+    [62, 'Al-Jumu\'ah', ['jumuah', 'aljumuah', 'jumah', 'aljumah', 'الجمعة']],
+    [63, 'Al-Munafiqun', ['munafiqun', 'almunafiqun', 'المنافقون']],
+    [64, 'At-Tagabun', ['tagabun', 'attagabun', 'taghabun', 'attaghabun', 'التغابن']],
+    [65, 'At-Talaq', ['talaq', 'attalaq', 'thalaq', 'aththalaq', 'الطلاق']],
+    [66, 'At-Tahrim', ['tahrim', 'attahrim', 'at tahrim', 'التحريم']],
+    [67, 'Al-Mulk', ['mulk', 'almulk', 'al mulk', 'tabarak', 'الملك']],
+    [68, 'Al-Qalam', ['qalam', 'alqalam', 'al qalam', 'kalam', 'القلم']],
+    [69, 'Al-Haqqah', ['haqqah', 'alhaqqah', 'al haqqah', 'الحاقة']],
+    [70, 'Al-Ma\'arij', ['maarij', 'almaarij', 'al maarij', 'المعارج']],
+    [71, 'Nuh', ['nuh', 'nuuh', 'نوح']],
+    [72, 'Al-Jinn', ['jinn', 'aljinn', 'al jinn', 'jin', 'aljin', 'الجن']],
+    [73, 'Al-Muzzammil', ['muzzammil', 'almuzzammil', 'muzammil', 'almuzammil', 'المزمل']],
+    [74, 'Al-Muddassir', ['muddassir', 'almuddassir', 'muddaththir', 'muddatsir', 'almuddatsir', 'المدثر']],
+    [75, 'Al-Qiyamah', ['qiyamah', 'alqiyamah', 'al qiyamah', 'kiamah', 'القيامة']],
+    [76, 'Al-Insan', ['insan', 'alinsan', 'al insan', 'dahr', 'addahr', 'الانسان', 'الإنسان']],
+    [77, 'Al-Mursalat', ['mursalat', 'almursalat', 'al mursalat', 'المرسلات']],
+    [78, 'An-Naba', ['naba', 'annaba', 'an naba', 'nabaa', 'النبأ', 'النبا']],
+    [79, 'An-Nazi\'at', ['naziat', 'annaziat', 'an naziat', 'النازعات']],
+    [80, 'Abasa', ['abasa', 'عبس']],
+    [81, 'At-Takwir', ['takwir', 'attakwir', 'at takwir', 'التكوير']],
+    [82, 'Al-Infitar', ['infitar', 'alinfitar', 'infithar', 'alinfithar', 'الانفطار']],
+    [83, 'Al-Mutaffifin', ['mutaffifin', 'almutaffifin', 'muthaffifin', 'المطففين']],
+    [84, 'Al-Insyiqaq', ['insyiqaq', 'alinsyiqaq', 'inshiqaq', 'الانشقاق']],
+    [85, 'Al-Buruj', ['buruj', 'alburuj', 'al buruj', 'البروج']],
+    [86, 'At-Tariq', ['tariq', 'attariq', 'thariq', 'aththariq', 'الطارق']],
+    [87, 'Al-A\'la', ['ala', 'alala', 'al ala', 'الاعلى', 'الأعلى']],
+    [88, 'Al-Gasyiyah', ['gasyiyah', 'algasyiyah', 'ghasyiyah', 'alghasyiyah', 'ghashiyah', 'الغاشية']],
+    [89, 'Al-Fajr', ['fajr', 'alfajr', 'al fajr', 'fajar', 'الفجر']],
+    [90, 'Al-Balad', ['balad', 'albalad', 'al balad', 'البلد']],
+    [91, 'Asy-Syams', ['syams', 'asysyams', 'asy syams', 'shams', 'الشمس']],
+    [92, 'Al-Lail', ['lail', 'allail', 'al lail', 'layl', 'الليل']],
+    [93, 'Ad-Duha', ['duha', 'adduha', 'dhuha', 'addhuha', 'الضحى']],
+    [94, 'Asy-Syarh', ['syarh', 'asysyarh', 'sharh', 'insyirah', 'alinsyirah', 'الشرح']],
+    [95, 'At-Tin', ['tin', 'attin', 'at tin', 'tiin', 'التين']],
+    [96, 'Al-Alaq', ['alaq', 'alalaq', 'al alaq', 'iqra', 'العلق']],
+    [97, 'Al-Qadr', ['qadr', 'alqadr', 'al qadr', 'qadar', 'القدر']],
+    [98, 'Al-Bayyinah', ['bayyinah', 'albayyinah', 'al bayyinah', 'البينة']],
+    [99, 'Az-Zalzalah', ['zalzalah', 'azzalzalah', 'az zalzalah', 'zilzal', 'الزلزلة']],
+    [100, 'Al-Adiyat', ['adiyat', 'aladiyat', 'al adiyat', 'العاديات']],
+    [101, 'Al-Qari\'ah', ['qariah', 'alqariah', 'al qariah', 'القارعة']],
+    [102, 'At-Takasur', ['takasur', 'attakasur', 'takatsur', 'attakatsur', 'التكاثر']],
+    [103, 'Al-Asr', ['asr', 'alasr', 'al asr', 'ashr', 'alashr', 'العصر']],
+    [104, 'Al-Humazah', ['humazah', 'alhumazah', 'al humazah', 'الهمزة']],
+    [105, 'Al-Fil', ['fil', 'alfil', 'al fil', 'fiil', 'الفيل']],
+    [106, 'Quraisy', ['quraisy', 'quraish', 'قريش']],
+    [107, 'Al-Ma\'un', ['maun', 'almaun', 'al maun', 'الماعون']],
+    [108, 'Al-Kausar', ['kausar', 'alkausar', 'kautsar', 'alkautsar', 'kawthar', 'الكوثر']],
+    [109, 'Al-Kafirun', ['kafirun', 'alkafirun', 'al kafirun', 'الكافرون']],
+    [110, 'An-Nasr', ['nasr', 'annasr', 'an nasr', 'nashr', 'النصر']],
+    [111, 'Al-Lahab', ['lahab', 'allahab', 'masad', 'almasad', 'المسد']],
+    [112, 'Al-Ikhlas', ['ikhlas', 'alikhlas', 'al ikhlas', 'الاخلاص', 'الإخلاص']],
+    [113, 'Al-Falaq', ['falaq', 'alfalaq', 'al falaq', 'الفلق']],
+    [114, 'An-Nas', ['nas', 'annas', 'an nas', 'naas', 'الناس']],
+  ];
+
+  const SURAH_BY_NO = new Map(SURAH_MUSHAF_DATA.map(([no, name]) => [no, name]));
+  const SURAH_ALIAS_LIST = [];
+  for (const [no, name, aliases] of SURAH_MUSHAF_DATA) {
+    const allNames = new Set([name, ...aliases]);
+    for (const raw of allNames) {
+      const norm = normalizeSurahToken(raw);
+      if (norm) SURAH_ALIAS_LIST.push({ no, name, norm });
+    }
+  }
+  // Urutkan alias terpanjang dulu agar mis. "al-baqarah" / "ali imran" menang sebelum token pendek
+  SURAH_ALIAS_LIST.sort((a, b) => b.norm.length - a.norm.length);
+
+  function toAsciiDigits(str) {
+    return (str || '').replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660));
+  }
+
+  function normalizeSurahToken(str) {
+    return toAsciiDigits(str)
+      .toLowerCase()
+      .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g, '') // buang harakat arab
+      .replace(/[\u0622\u0623\u0625]/g, '\u0627') // normalisasi alif
+      .replace(/سورة|surah|surat|q\.?s\.?|qs\b/gi, ' ')
+      .replace(/['’‘`"“”\-_.,:;()\[\]{}]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function findSurahInfoInText(text) {
+    if (!text) return null;
+    const ascii = toAsciiDigits(text)
+      .replace(/\(\s*(?:menit|pukul|jam|dtk|detik)?[^)]*\d{1,2}:\d{2}[^)]*\)/gi, ' ')
+      .replace(/\b(?:menit|pukul|jam)\s*\d{1,3}(?::\d{1,2})?/gi, ' ');
+
+    // 1. Prioritaskan nama surah eksplisit (latin / arab) dengan batas kata utuh
+    const norm = normalizeSurahToken(ascii);
+    if (norm) {
+      const padded = ` ${norm} `;
+      for (const entry of SURAH_ALIAS_LIST) {
+        if (padded.includes(` ${entry.norm} `)) {
+          return { surahNo: entry.no, surahName: entry.name, ayahNo: null };
+        }
+      }
+      // Fallback ringan hanya untuk alias panjang (>= 5 huruf) tanpa spasi agar menangani salah tulis/tempel
+      for (const entry of SURAH_ALIAS_LIST) {
+        if (entry.norm.length >= 5 && norm.includes(entry.norm)) {
+          return { surahNo: entry.no, surahName: entry.name, ayahNo: null };
+        }
+      }
+    }
+
+    // 2. Fallback pola numerik "2:89" (hanya jika tidak ada nama surah eksplisit dan sudah bersih dari timestamp)
+    const numColon = ascii.match(/(?:^|[^\d])(1[0-1]\d|[1-9]\d?)\s*:\s*(\d{1,3})(?!\d)/);
+    if (numColon) {
+      const sNo = parseInt(numColon[1], 10);
+      const aNo = parseInt(numColon[2], 10);
+      if (sNo >= 1 && sNo <= 114 && aNo >= 1 && aNo <= 286) {
+        return { surahNo: sNo, surahName: SURAH_BY_NO.get(sNo) || '', ayahNo: aNo, matchedByNumeric: true };
+      }
+    }
+    return null;
+  }
+
+  function extractAyahNumberFromText(text) {
+    if (!text) return { ayahNo: null, ayahEnd: null };
+    const ascii = toAsciiDigits(text);
+
+    // Pola eksplisit "ayat 89" atau "ayat 1-5"
+    const ayatMatch = ascii.match(/\bayat\s*(?:ke[-\s]*)?(\d{1,3})(?:\s*[-–—s\/d]+\s*(\d{1,3}))?/i);
+    if (ayatMatch) {
+      const start = parseInt(ayatMatch[1], 10);
+      const end = ayatMatch[2] ? parseInt(ayatMatch[2], 10) : start;
+      return { ayahNo: start, ayahEnd: end };
+    }
+
+    // Pola "Al-Baqarah: 89" atau "2:89" (hindari format menit seperti "menit 12:30" atau "(12:30)")
+    const tanpaMenit = ascii
+      .replace(/\(\s*(?:menit|pukul|jam|dtk|detik)?[^)]*\d{1,2}:\d{2}[^)]*\)/gi, ' ')
+      .replace(/\b(?:menit|pukul|jam)\s*\d{1,3}(?::\d{1,2})?/gi, ' ');
+    const colonMatch = tanpaMenit.match(/:\s*(\d{1,3})(?:\s*[-–—]\s*(\d{1,3}))?(?!\d)/);
+    if (colonMatch) {
+      const start = parseInt(colonMatch[1], 10);
+      const end = colonMatch[2] ? parseInt(colonMatch[2], 10) : start;
+      return { ayahNo: start, ayahEnd: end };
+    }
+
+    // Pola "QS. Al-Baqarah 89" (angka di akhir/sesudah nama surah, bukan tahun/menit)
+    const afterSurah = tanpaMenit.match(/(?:q\.?s\.?|surah|surat)\s+[^\d\n(]{2,28}\s+(\d{1,3})(?:\s*[-–—]\s*(\d{1,3}))?(?!\d)/i);
+    if (afterSurah) {
+      const start = parseInt(afterSurah[1], 10);
+      const end = afterSurah[2] ? parseInt(afterSurah[2], 10) : start;
+      return { ayahNo: start, ayahEnd: end };
+    }
+
+    return { ayahNo: null, ayahEnd: null };
+  }
+
+  function extractMinuteSeconds(text) {
+    if (!text) return 999999;
+    const ascii = toAsciiDigits(text);
+    const m = ascii.match(/menit\s*(\d{1,3})(?::(\d{1,2}))?/i);
+    if (!m) return 999999;
+    const mins = parseInt(m[1], 10) || 0;
+    const secs = parseInt(m[2] || '0', 10) || 0;
+    return mins * 60 + secs;
+  }
+
+  function extractMushafRef(headerText, fallbackSurahInfo = null) {
+    const surahInfo = findSurahInfoInText(headerText);
+    const ayahInfo = extractAyahNumberFromText(headerText);
+
+    const finalSurahNo = surahInfo ? surahInfo.surahNo : (fallbackSurahInfo ? fallbackSurahInfo.surahNo : 999);
+    const finalSurahName = surahInfo ? surahInfo.surahName : (fallbackSurahInfo ? fallbackSurahInfo.surahName : '');
+    const finalAyahNo = ayahInfo.ayahNo !== null
+      ? ayahInfo.ayahNo
+      : (surahInfo && typeof surahInfo.ayahNo === 'number' ? surahInfo.ayahNo : 99999);
+    const finalAyahEnd = ayahInfo.ayahEnd !== null ? ayahInfo.ayahEnd : finalAyahNo;
+    const minuteSec = extractMinuteSeconds(headerText);
+
+    return {
+      surahNo: finalSurahNo,
+      surahName: finalSurahName,
+      ayahNo: finalAyahNo,
+      ayahEnd: finalAyahEnd,
+      minuteSec,
+      hasSurah: finalSurahNo >= 1 && finalSurahNo <= 114,
+      hasAyah: finalAyahNo < 99999,
+    };
+  }
+
+  function sortCorrectionsByMushaf(items) {
+    return [...items].sort((a, b) => {
+      if (a.surahNo !== b.surahNo) return a.surahNo - b.surahNo;
+      if (a.ayahNo !== b.ayahNo) return a.ayahNo - b.ayahNo;
+      if (a.ayahEnd !== b.ayahEnd) return a.ayahEnd - b.ayahEnd;
+      if (a.minuteSec !== b.minuteSec) return a.minuteSec - b.minuteSec;
+      return a.originalOrder - b.originalOrder;
+    });
+  }
+
+  function buildCorrectionKey(dayKey, item) {
+    const s = item.surahNo || 999;
+    const a = item.ayahNo || 99999;
+    const snippet = (item.salah || item.header || '').slice(0, 32).replace(/\s+/g, ' ').trim();
+    return `${dayKey}|${s}:${a}|${snippet}`;
+  }
+
+  function saveCheckedCorrections() {
+    try {
+      const arr = Array.from(checkedCorrectionKeys).slice(-600);
+      localStorage.setItem('murojaah_checked_koreksi_v1', JSON.stringify(arr));
+    } catch {}
+  }
+
+  function updateComfortToolbarUI() {
+    if (sortMushafBtn && sortTimeBtn) {
+      if (viewerSortMode === 'mushaf') {
+        sortMushafBtn.className = 'text-[11px] font-bold px-2.5 py-1 rounded-lg transition bg-emerald-700 text-white shadow-2xs';
+        sortTimeBtn.className = 'text-[11px] font-bold px-2.5 py-1 rounded-lg transition text-slate-600 hover:text-slate-900';
+      } else {
+        sortMushafBtn.className = 'text-[11px] font-bold px-2.5 py-1 rounded-lg transition text-slate-600 hover:text-slate-900';
+        sortTimeBtn.className = 'text-[11px] font-bold px-2.5 py-1 rounded-lg transition bg-emerald-700 text-white shadow-2xs';
+      }
+    }
+    if (arabicFontLabel) {
+      arabicFontLabel.textContent = ARABIC_FONT_STEPS[viewerFontIdx].label;
+    }
+    if (layoutToggleBtn) {
+      layoutToggleBtn.textContent = viewerStacked ? '⬓ Bertumpuk' : '◫ Berampingan';
+    }
+  }
+
   function parseKoreksiReport(teksMentah) {
     if (!teksMentah || !teksMentah.trim()) {
       return { isEmpty: true, teksAyatTerakhir: '', lafazAyatTerakhir: '', cakupanBacaanList: [], detailKoreksi: [], isLancar: false, rawFallback: '' };
@@ -2510,14 +3181,15 @@
       }
     }
 
+    const headerStartRegex = /^(?:[●\-*•]|\d+[.)])\s+/;
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
-      if (line.startsWith('●') || line.startsWith('-') || line.startsWith('*') || /ayat\s*\d+\s*\(menit/i.test(line)) {
-        const header = line.replace(/^[●\-*\s]+/, '').trim();
+      if (headerStartRegex.test(line) || /ayat\s*\d+\s*\(menit/i.test(line) || /^(?:q\.?s\.?|surah|surat)\s+/i.test(line)) {
+        const header = line.replace(/^(?:[●\-*•]|\d+[.)])\s+/, '').trim();
         let separatorLine = '';
         for (let j = i + 1; j < lines.length; j++) {
           const nl = lines[j];
-          if (nl.startsWith('●') || nl.startsWith('-') || nl.startsWith('*') || nl.includes('==') || /cakupan/i.test(nl) || nl.includes('🏁')) break;
+          if (headerStartRegex.test(nl) || nl.includes('==') || /cakupan/i.test(nl) || nl.includes('🏁')) break;
           if (nl.includes('---')) { separatorLine = nl; break; }
         }
         if (separatorLine) {
@@ -2586,9 +3258,14 @@
     return groups;
   }
 
-  function bukaKoreksiSehariPenuh(displayDate, dayItems) {
+  function bukaKoreksiSehariPenuh(displayDate, dayItems, dayKey = '') {
     mintaWakeLockPermanen();
     aktifkanAudioKeepAlivePermanen();
+
+    currentModalDisplayDate = displayDate;
+    currentModalDayItems = dayItems;
+    currentModalDayKey = dayKey || displayDate;
+    updateComfortToolbarUI();
 
     const chronological = [...dayItems].sort((a, b) => {
       const ta = a.waktu ? new Date(a.waktu).getTime() : 0;
@@ -2601,6 +3278,7 @@
     const allCakupan = [];
     const allKoreksi = [];
     const rawFallbacks = [];
+    let orderCounter = 0;
 
     for (const s of chronological) {
       const parsed = parseKoreksiReport(s.koreksi);
@@ -2611,132 +3289,331 @@
         lastAyatTitle = parsed.teksAyatTerakhir;
         lastAyatLafaz = parsed.lafazAyatTerakhir;
       }
+
+      // Cari surah default pada sesi ini (jika baris koreksi hanya menulis "Ayat 12")
+      let sessionFallbackSurah = null;
       for (const c of parsed.cakupanBacaanList) {
         if (c && !allCakupan.includes(c)) allCakupan.push(c);
+        if (!sessionFallbackSurah) {
+          const found = findSurahInfoInText(c);
+          if (found) sessionFallbackSurah = found;
+        }
       }
+      if (!sessionFallbackSurah && parsed.teksAyatTerakhir) {
+        sessionFallbackSurah = findSurahInfoInText(parsed.teksAyatTerakhir);
+      }
+
+      let lastSurahInSession = sessionFallbackSurah;
       for (const k of parsed.detailKoreksi) {
-        allKoreksi.push({ ...k, timeBadge: chronological.length > 1 ? jam : '' });
+        const ref = extractMushafRef(k.header, lastSurahInSession);
+        if (ref.hasSurah) {
+          lastSurahInSession = { surahNo: ref.surahNo, surahName: ref.surahName };
+        }
+        allKoreksi.push({
+          ...k,
+          ...ref,
+          timeBadge: chronological.length > 1 ? jam : '',
+          originalOrder: orderCounter++,
+        });
       }
       if (parsed.detailKoreksi.length === 0 && !parsed.isLancar && parsed.rawFallback.trim()) {
         rawFallbacks.push(parsed.rawFallback);
       }
     }
 
+    // Urutkan cakupan jika mengandung nama surah agar rapi sesuai mushaf
+    const sortedCakupan = viewerSortMode === 'mushaf'
+      ? [...allCakupan].sort((a, b) => {
+          const ra = extractMushafRef(a);
+          const rb = extractMushafRef(b);
+          if (ra.surahNo !== rb.surahNo) return ra.surahNo - rb.surahNo;
+          return ra.ayahNo - rb.ayahNo;
+        })
+      : allCakupan;
+
+    const displayedKoreksi = viewerSortMode === 'mushaf'
+      ? sortCorrectionsByMushaf(allKoreksi)
+      : [...allKoreksi].sort((a, b) => a.originalOrder - b.originalOrder);
+
+    const fontCls = ARABIC_FONT_STEPS[viewerFontIdx].cls;
+
     modalDate.textContent = `${displayDate}${chronological.length > 1 ? ` • Gabungan ${chronological.length} Bagian` : ''}`;
     modalBody.textContent = '';
 
+    const updateProgressBadge = () => {
+      if (!reviewProgressBadge) return;
+      if (displayedKoreksi.length === 0) {
+        reviewProgressBadge.classList.add('hidden');
+        return;
+      }
+      const checkedCount = displayedKoreksi.filter((it) => checkedCorrectionKeys.has(buildCorrectionKey(currentModalDayKey, it))).length;
+      reviewProgressBadge.classList.remove('hidden');
+      reviewProgressBadge.textContent = `✓ ${checkedCount} / ${displayedKoreksi.length} Dicek`;
+      if (checkedCount === displayedKoreksi.length) {
+        reviewProgressBadge.className = 'text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-700 text-white border border-emerald-800';
+      } else {
+        reviewProgressBadge.className = 'text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200';
+      }
+    };
+    updateProgressBadge();
+
     if (lastAyatTitle) {
       const box = document.createElement('div');
-      box.className = 'bg-gradient-to-br from-amber-50 to-amber-100/40 border border-amber-200 p-6 rounded-2xl shadow-sm text-center';
+      box.className = 'bg-gradient-to-br from-amber-50 via-white to-amber-50/60 border border-amber-200/90 p-5 sm:p-7 rounded-2xl shadow-sm text-center';
       const lbl = document.createElement('span');
-      lbl.className = 'text-[11px] font-bold text-amber-800 uppercase tracking-widest block mb-2';
+      lbl.className = 'inline-block text-[10px] sm:text-[11px] font-extrabold text-amber-800 uppercase tracking-widest bg-amber-100/80 px-3 py-1 rounded-full mb-2.5';
       lbl.textContent = '🏁 Ayat Terakhir Yang Dibaca Hari Ini';
       const h3 = document.createElement('h3');
-      h3.className = 'text-md font-bold text-amber-950 mb-4';
+      h3.className = 'text-sm sm:text-base font-bold text-amber-950 mb-4';
       h3.textContent = lastAyatTitle;
       box.appendChild(lbl);
       box.appendChild(h3);
       if (lastAyatLafaz) {
         const p = document.createElement('p');
-        p.className = 'arabic-text text-3xl sm:text-4xl text-center text-amber-900 leading-loose select-all';
+        p.className = `arabic-text ${fontCls} text-center text-amber-950 select-all px-2`;
         p.textContent = lastAyatLafaz;
         box.appendChild(p);
       }
       modalBody.appendChild(box);
     }
 
-    if (allCakupan.length > 0) {
+    if (sortedCakupan.length > 0) {
       const box = document.createElement('div');
-      box.className = 'bg-gray-50 border border-gray-100 px-5 py-4 rounded-xl flex flex-col gap-1';
+      box.className = 'bg-white border border-emerald-100 px-5 py-4 rounded-2xl shadow-2xs space-y-2';
       const lbl = document.createElement('span');
-      lbl.className = 'text-xs font-bold text-gray-500 uppercase tracking-wider';
+      lbl.className = 'text-[11px] font-extrabold text-emerald-800 uppercase tracking-wider block';
       lbl.textContent = '📖 Cakupan Murojaah Hari Ini';
-      const txt = document.createElement('span');
-      txt.className = 'text-sm font-bold text-emerald-800 leading-relaxed whitespace-pre-line';
-      txt.textContent = allCakupan.join('\n');
+      const listWrap = document.createElement('div');
+      listWrap.className = 'flex flex-wrap gap-2';
+      sortedCakupan.forEach((c) => {
+        const chip = document.createElement('span');
+        chip.className = 'text-xs sm:text-sm font-semibold text-emerald-900 bg-emerald-50 border border-emerald-100 px-3 py-1 rounded-lg';
+        chip.textContent = c;
+        listWrap.appendChild(chip);
+      });
       box.appendChild(lbl);
-      box.appendChild(txt);
+      box.appendChild(listWrap);
       modalBody.appendChild(box);
     }
 
-    if (allKoreksi.length > 0) {
+    if (displayedKoreksi.length > 0) {
       const wrap = document.createElement('div');
       wrap.className = 'space-y-4';
+
+      const summaryHead = document.createElement('div');
+      summaryHead.className = 'flex flex-wrap items-center justify-between gap-2 px-1';
       const h4 = document.createElement('h4');
-      h4.className = 'text-xs font-bold text-gray-400 uppercase tracking-wider';
-      h4.textContent = `⚠️ Semua Daftar Koreksi & Keraguan Hari Ini (${allKoreksi.length} Koreksi):`;
-      wrap.appendChild(h4);
+      h4.className = 'text-xs font-extrabold text-slate-600 uppercase tracking-wider';
+      h4.textContent = viewerSortMode === 'mushaf'
+        ? `⚠️ Daftar Koreksi Urut Mushaf (${displayedKoreksi.length} Poin)`
+        : `⚠️ Daftar Koreksi Urut Waktu Rekaman (${displayedKoreksi.length} Poin)`;
+      const hint = document.createElement('span');
+      hint.className = 'text-[11px] text-slate-500';
+      hint.textContent = 'Ketuk "Dicek" setelah selesai koreksi di mushaf';
+      summaryHead.appendChild(h4);
+      summaryHead.appendChild(hint);
+      wrap.appendChild(summaryHead);
 
-      const card = document.createElement('div');
-      card.className = 'bg-white border border-gray-100 p-4 sm:p-6 rounded-2xl shadow-sm space-y-4';
+      // Kelompokkan per Surah jika dalam mode Urut Mushaf
+      const groups = [];
+      if (viewerSortMode === 'mushaf') {
+        const gMap = new Map();
+        displayedKoreksi.forEach((item) => {
+          const gKey = item.hasSurah ? `surah-${item.surahNo}` : 'surah-other';
+          if (!gMap.has(gKey)) {
+            const label = item.hasSurah
+              ? `QS. ${item.surahName} (Surat ke-${item.surahNo})`
+              : 'Koreksi Lainnya';
+            gMap.set(gKey, { key: gKey, label, hasSurah: item.hasSurah, surahNo: item.surahNo, items: [] });
+          }
+          gMap.get(gKey).items.push(item);
+        });
+        groups.push(...gMap.values());
+      } else {
+        groups.push({ key: 'all', label: '', hasSurah: false, surahNo: 999, items: displayedKoreksi });
+      }
 
-      allKoreksi.forEach((item, idx) => {
-        const row = document.createElement('div');
-        row.className = idx === 0 ? '' : 'mt-6 border-t border-gray-100 pt-5';
+      let globalSeq = 1;
+      groups.forEach((grp) => {
+        const section = document.createElement('div');
+        section.className = 'space-y-3';
 
-        const topTags = document.createElement('div');
-        topTags.className = 'flex items-center gap-2 flex-wrap mb-3';
-        const pinBadge = document.createElement('span');
-        pinBadge.className = 'inline-block text-[10px] md:text-xs font-bold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-full';
-        pinBadge.textContent = `📌 ${item.header}`;
-        topTags.appendChild(pinBadge);
-        if (item.timeBadge) {
-          const tSpan = document.createElement('span');
-          tSpan.className = 'text-[10px] text-gray-400 font-medium';
-          tSpan.textContent = `🕒 ${item.timeBadge}`;
-          topTags.appendChild(tSpan);
+        if (grp.label) {
+          const gHead = document.createElement('div');
+          gHead.className = 'flex items-center justify-between gap-3 pt-2 pb-1 px-1 border-b border-emerald-200/80';
+          const gTitle = document.createElement('div');
+          gTitle.className = 'flex items-center gap-2 min-w-0';
+          const gIcon = document.createElement('span');
+          gIcon.className = 'w-6 h-6 rounded-lg bg-emerald-700 text-white text-[11px] font-bold flex items-center justify-center shrink-0';
+          gIcon.textContent = grp.hasSurah ? String(grp.surahNo) : '•';
+          const gText = document.createElement('span');
+          gText.className = 'text-sm font-extrabold text-emerald-950 truncate';
+          gText.textContent = grp.label;
+          gTitle.appendChild(gIcon);
+          gTitle.appendChild(gText);
+
+          const gCount = document.createElement('span');
+          gCount.className = 'text-[11px] font-bold text-emerald-800 bg-emerald-100/80 px-2.5 py-0.5 rounded-full shrink-0';
+          gCount.textContent = `${grp.items.length} Koreksi`;
+          gHead.appendChild(gTitle);
+          gHead.appendChild(gCount);
+          section.appendChild(gHead);
         }
-        row.appendChild(topTags);
 
-        const grid = document.createElement('div');
-        grid.className = 'grid grid-cols-2 gap-3 sm:gap-4 mt-1';
+        grp.items.forEach((item) => {
+          const corrKey = buildCorrectionKey(currentModalDayKey, item);
+          const isChecked = checkedCorrectionKeys.has(corrKey);
 
-        const leftBox = document.createElement('div');
-        leftBox.className = 'bg-rose-50/40 border border-rose-100 p-2.5 sm:p-4 rounded-xl flex flex-col justify-between';
-        const leftLbl = document.createElement('span');
-        leftLbl.className = 'text-[7px] sm:text-[9px] md:text-[10px] font-bold text-rose-500 uppercase tracking-wider block mb-2';
-        leftLbl.textContent = '❌ Salah/Ragu (Potongan)';
-        const leftP = document.createElement('p');
-        leftP.className = 'arabic-text text-base sm:text-xl md:text-2xl text-right text-gray-700 leading-relaxed select-all';
-        leftP.textContent = item.salah;
-        leftBox.appendChild(leftLbl);
-        leftBox.appendChild(leftP);
+          const card = document.createElement('div');
+          card.className = `bg-white border border-slate-200/90 p-4 sm:p-5 rounded-2xl shadow-sm transition space-y-3.5 ${isChecked ? 'correction-checked' : ''}`;
 
-        const rightBox = document.createElement('div');
-        rightBox.className = 'bg-emerald-50/40 border border-emerald-100 p-2.5 sm:p-4 rounded-xl flex flex-col justify-between';
-        const rightLbl = document.createElement('span');
-        rightLbl.className = 'text-[7px] sm:text-[9px] md:text-[10px] font-bold text-emerald-600 uppercase tracking-wider block mb-2';
-        rightLbl.textContent = '✅ Seharusnya (Satu Ayat Utuh)';
-        const rightP = document.createElement('p');
-        rightP.className = 'arabic-text text-base sm:text-xl md:text-2xl text-right text-emerald-900 leading-relaxed font-medium select-all';
-        rightP.textContent = item.benar;
-        rightBox.appendChild(rightLbl);
-        rightBox.appendChild(rightP);
+          const topBar = document.createElement('div');
+          topBar.className = 'flex items-center justify-between gap-2 flex-wrap';
 
-        grid.appendChild(leftBox);
-        grid.appendChild(rightBox);
-        row.appendChild(grid);
-        card.appendChild(row);
+          const topTags = document.createElement('div');
+          topTags.className = 'flex items-center gap-2 flex-wrap';
+
+          const seqBadge = document.createElement('span');
+          seqBadge.className = 'text-[11px] font-extrabold text-white bg-emerald-700 px-2 py-0.5 rounded-md tabular-nums';
+          seqBadge.textContent = `#${globalSeq++}`;
+          topTags.appendChild(seqBadge);
+
+          if (item.hasSurah && item.hasAyah) {
+            const refBadge = document.createElement('span');
+            refBadge.className = 'text-[11px] font-bold text-emerald-900 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full';
+            const rangeStr = item.ayahEnd > item.ayahNo ? `${item.ayahNo}–${item.ayahEnd}` : `${item.ayahNo}`;
+            refBadge.textContent = `📖 ${item.surahName} : ${rangeStr}`;
+            topTags.appendChild(refBadge);
+          }
+
+          const pinBadge = document.createElement('span');
+          pinBadge.className = 'inline-block text-[11px] font-semibold text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded-full';
+          pinBadge.textContent = `📌 ${item.header}`;
+          topTags.appendChild(pinBadge);
+
+          if (item.timeBadge) {
+            const tSpan = document.createElement('span');
+            tSpan.className = 'text-[11px] text-slate-400 font-medium tabular-nums';
+            tSpan.textContent = `🕒 ${item.timeBadge}`;
+            topTags.appendChild(tSpan);
+          }
+
+          const checkBtn = document.createElement('button');
+          checkBtn.type = 'button';
+          const syncCheckBtn = (checked) => {
+            checkBtn.textContent = checked ? '✓ Sudah Dicek' : '○ Tandai Dicek';
+            checkBtn.className = checked
+              ? 'text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-700 text-white border border-emerald-700 transition shrink-0'
+              : 'text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-50 hover:bg-emerald-50 text-slate-600 hover:text-emerald-800 border border-slate-200 transition shrink-0';
+            card.classList.toggle('correction-checked', checked);
+          };
+          syncCheckBtn(isChecked);
+          checkBtn.addEventListener('click', () => {
+            const nextChecked = !checkedCorrectionKeys.has(corrKey);
+            if (nextChecked) checkedCorrectionKeys.add(corrKey);
+            else checkedCorrectionKeys.delete(corrKey);
+            saveCheckedCorrections();
+            syncCheckBtn(nextChecked);
+            updateProgressBadge();
+          });
+
+          topBar.appendChild(topTags);
+          topBar.appendChild(checkBtn);
+          card.appendChild(topBar);
+
+          const grid = document.createElement('div');
+          grid.className = viewerStacked ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-1 sm:grid-cols-2 gap-3.5';
+
+          const leftBox = document.createElement('div');
+          leftBox.className = 'bg-rose-50/55 border border-rose-200/70 p-3.5 sm:p-4 rounded-xl space-y-1.5';
+          const leftLbl = document.createElement('span');
+          leftLbl.className = 'text-[10px] font-extrabold text-rose-600 uppercase tracking-wider block';
+          leftLbl.textContent = '❌ Bacaan Salah / Ragu';
+          const leftP = document.createElement('p');
+          leftP.className = `arabic-text ${fontCls} text-right text-slate-800 select-all`;
+          leftP.textContent = item.salah;
+          leftBox.appendChild(leftLbl);
+          leftBox.appendChild(leftP);
+
+          const rightBox = document.createElement('div');
+          rightBox.className = 'bg-emerald-50/65 border border-emerald-200/80 p-3.5 sm:p-4 rounded-xl space-y-1.5';
+          const rightLbl = document.createElement('span');
+          rightLbl.className = 'text-[10px] font-extrabold text-emerald-700 uppercase tracking-wider block';
+          rightLbl.textContent = '✅ Lafaz Benar (Sesuai Mushaf)';
+          const rightP = document.createElement('p');
+          rightP.className = `arabic-text ${fontCls} text-right text-emerald-950 font-medium select-all`;
+          rightP.textContent = item.benar;
+          rightBox.appendChild(rightLbl);
+          rightBox.appendChild(rightP);
+
+          grid.appendChild(leftBox);
+          grid.appendChild(rightBox);
+          card.appendChild(grid);
+          section.appendChild(card);
+        });
+
+        wrap.appendChild(section);
       });
 
-      wrap.appendChild(card);
       modalBody.appendChild(wrap);
     } else if (rawFallbacks.length > 0) {
       rawFallbacks.forEach((txt) => {
         const fb = document.createElement('div');
-        fb.className = 'bg-gray-50 border border-gray-200 text-gray-700 p-6 rounded-2xl text-left font-mono whitespace-pre-wrap select-all text-xs sm:text-sm';
+        fb.className = 'bg-white border border-slate-200 text-slate-700 p-5 sm:p-6 rounded-2xl text-left font-mono whitespace-pre-wrap select-all text-xs sm:text-sm shadow-2xs';
         fb.textContent = txt;
         modalBody.appendChild(fb);
       });
     } else {
       const okBox = document.createElement('div');
-      okBox.className = 'bg-emerald-50 border border-emerald-100 text-emerald-800 p-6 rounded-2xl text-center font-semibold';
+      okBox.className = 'bg-emerald-50 border border-emerald-200 text-emerald-900 p-7 rounded-2xl text-center font-semibold shadow-2xs';
       okBox.textContent = '✨ Lancar Sempurna Sepanjang Hari Ini (Tidak ditemukan kesalahan atau keraguan).';
       modalBody.appendChild(okBox);
     }
 
     fullscreenModal.classList.remove('hidden');
     document.body.style.overflow = 'hidden';
+  }
+
+  function rerenderActiveModal() {
+    if (!fullscreenModal.classList.contains('hidden') && currentModalDayItems.length > 0) {
+      bukaKoreksiSehariPenuh(currentModalDisplayDate, currentModalDayItems, currentModalDayKey);
+    }
+  }
+
+  if (sortMushafBtn) {
+    sortMushafBtn.addEventListener('click', () => {
+      viewerSortMode = 'mushaf';
+      localStorage.setItem('murojaah_sort_mode', viewerSortMode);
+      rerenderActiveModal();
+    });
+  }
+  if (sortTimeBtn) {
+    sortTimeBtn.addEventListener('click', () => {
+      viewerSortMode = 'time';
+      localStorage.setItem('murojaah_sort_mode', viewerSortMode);
+      rerenderActiveModal();
+    });
+  }
+  if (arabicFontDecBtn) {
+    arabicFontDecBtn.addEventListener('click', () => {
+      viewerFontIdx = Math.max(0, viewerFontIdx - 1);
+      localStorage.setItem('murojaah_arabic_font_idx', String(viewerFontIdx));
+      rerenderActiveModal();
+    });
+  }
+  if (arabicFontIncBtn) {
+    arabicFontIncBtn.addEventListener('click', () => {
+      viewerFontIdx = Math.min(ARABIC_FONT_STEPS.length - 1, viewerFontIdx + 1);
+      localStorage.setItem('murojaah_arabic_font_idx', String(viewerFontIdx));
+      rerenderActiveModal();
+    });
+  }
+  if (layoutToggleBtn) {
+    layoutToggleBtn.addEventListener('click', () => {
+      viewerStacked = !viewerStacked;
+      localStorage.setItem('murojaah_layout_stacked', viewerStacked ? '1' : '0');
+      rerenderActiveModal();
+    });
   }
 
   closeModalBtn.addEventListener('click', () => {
@@ -2785,7 +3662,12 @@
       const cakupanHariIni = cakupanList.length > 0 ? cakupanList.join(' • ') : 'Detail Bacaan';
 
       const card = document.createElement('div');
-      card.className = 'p-4 sm:p-5 rounded-2xl border border-gray-100 bg-white shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4 transition hover:border-emerald-200 hover:shadow';
+      const leftAccent = dayGroup.totalCorrections === 0
+        ? 'border-l-4 border-l-emerald-500'
+        : dayGroup.totalCorrections < 5
+          ? 'border-l-4 border-l-amber-400'
+          : 'border-l-4 border-l-rose-400';
+      card.className = `p-4 sm:p-5 rounded-2xl border border-slate-200/80 ${leftAccent} bg-white shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-4 transition hover:border-emerald-300 hover:shadow-md`;
 
       const left = document.createElement('div');
       left.className = 'space-y-1.5 overflow-hidden';
@@ -2794,40 +3676,40 @@
 
       if (dayGroup.relativeBadge) {
         const rel = document.createElement('span');
-        rel.className = 'font-bold text-[10px] uppercase tracking-wider bg-emerald-600 text-white px-2.5 py-0.5 rounded-full';
+        rel.className = 'font-bold text-[10px] uppercase tracking-wider bg-emerald-700 text-white px-2.5 py-0.5 rounded-full';
         rel.textContent = dayGroup.relativeBadge;
         top.appendChild(rel);
       }
 
       const dateBadge = document.createElement('span');
-      dateBadge.className = 'font-bold text-xs text-emerald-900 bg-emerald-50 px-2.5 py-0.5 rounded-full';
+      dateBadge.className = 'font-bold text-xs text-emerald-950 bg-emerald-50 border border-emerald-100 px-2.5 py-0.5 rounded-full';
       dateBadge.textContent = `📅 ${dayGroup.displayDate}`;
       top.appendChild(dateBadge);
 
       const corrBadge = document.createElement('span');
       if (dayGroup.totalCorrections === 0) {
-        corrBadge.className = 'inline-flex items-center gap-1 font-bold text-[10px] text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full shadow-2xs';
+        corrBadge.className = 'inline-flex items-center gap-1 font-bold text-[10px] text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full';
         corrBadge.textContent = '✨ Lancar (0 Koreksi)';
       } else if (dayGroup.totalCorrections < 5) {
-        corrBadge.className = 'inline-flex items-center gap-1 font-bold text-[10px] text-amber-800 bg-amber-50 border border-amber-300 px-2.5 py-0.5 rounded-full shadow-2xs';
+        corrBadge.className = 'inline-flex items-center gap-1 font-bold text-[10px] text-amber-800 bg-amber-50 border border-amber-300 px-2.5 py-0.5 rounded-full';
         corrBadge.textContent = `⚠️ ${dayGroup.totalCorrections} Koreksi`;
       } else {
-        corrBadge.className = 'inline-flex items-center gap-1 font-bold text-[10px] text-rose-700 bg-rose-50 border border-rose-300 px-2.5 py-0.5 rounded-full shadow-2xs';
+        corrBadge.className = 'inline-flex items-center gap-1 font-bold text-[10px] text-rose-700 bg-rose-50 border border-rose-300 px-2.5 py-0.5 rounded-full';
         corrBadge.textContent = `🚨 ${dayGroup.totalCorrections} Koreksi`;
       }
       top.appendChild(corrBadge);
 
       const countSpan = document.createElement('span');
-      countSpan.className = 'text-[11px] text-gray-400';
+      countSpan.className = 'text-[11px] text-slate-400';
       countSpan.textContent = `(${dayGroup.items.length} Bagian Rekaman)`;
       top.appendChild(countSpan);
 
       const h3 = document.createElement('h3');
-      h3.className = 'text-sm font-bold text-gray-800 truncate';
+      h3.className = 'text-sm font-bold text-slate-800 truncate';
       h3.textContent = `🏁 Terakhir: ${ayatTerakhirHariIni}`;
 
       const pCakupan = document.createElement('p');
-      pCakupan.className = 'text-xs text-gray-500 truncate';
+      pCakupan.className = 'text-xs text-slate-500 truncate';
       pCakupan.textContent = `📖 Cakupan: ${cakupanHariIni}`;
 
       left.appendChild(top);
@@ -2839,9 +3721,9 @@
 
       const openBtn = document.createElement('button');
       openBtn.type = 'button';
-      openBtn.className = 'bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 px-4 rounded-xl transition text-xs flex items-center gap-1.5 shadow-sm';
-      openBtn.textContent = '🔍 Buka Koreksi Sehari Penuh';
-      openBtn.addEventListener('click', () => bukaKoreksiSehariPenuh(dayGroup.displayDate, dayGroup.items));
+      openBtn.className = 'bg-emerald-700 hover:bg-emerald-800 text-white font-bold py-2.5 px-4 rounded-xl transition text-xs flex items-center gap-1.5 shadow-sm';
+      openBtn.textContent = '📖 Buka Koreksi (Urut Mushaf)';
+      openBtn.addEventListener('click', () => bukaKoreksiSehariPenuh(dayGroup.displayDate, dayGroup.items, dayGroup.dateKey));
 
       const delDayBtn = document.createElement('button');
       delDayBtn.type = 'button';
