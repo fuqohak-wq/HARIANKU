@@ -638,6 +638,12 @@
     const savedChecked = JSON.parse(localStorage.getItem('murojaah_checked_koreksi_v1') || '[]');
     if (Array.isArray(savedChecked)) checkedCorrectionKeys = new Set(savedChecked);
   } catch {}
+  let ignoredSessionKeys = new Set();
+  try {
+    const savedIgnored = JSON.parse(localStorage.getItem('murojaah_ignored_sessions_v1') || '[]');
+    if (Array.isArray(savedIgnored)) ignoredSessionKeys = new Set(savedIgnored);
+  } catch {}
+  let showFlaggedAnomalies = false;
 
   // State Perintah Suara Mode Saku (Stop / Next)
   const SpeechRecognitionCtor = window.SpeechRecognition || window.webkitSpeechRecognition || null;
@@ -3129,6 +3135,97 @@
     } catch {}
   }
 
+  function saveIgnoredSessions() {
+    try {
+      const arr = Array.from(ignoredSessionKeys).slice(-300);
+      localStorage.setItem('murojaah_ignored_sessions_v1', JSON.stringify(arr));
+    } catch {}
+  }
+
+  function buildSessionKey(dayKey, s) {
+    return `${dayKey}|${s.waktu || ''}|${s.sheetIndex}`;
+  }
+
+  function getSessionPrimarySurah(parsed) {
+    if (parsed.teksAyatTerakhir) {
+      const f = findSurahInfoInText(parsed.teksAyatTerakhir);
+      if (f) return f;
+    }
+    for (const c of parsed.cakupanBacaanList) {
+      const f = findSurahInfoInText(c);
+      if (f) return f;
+    }
+    if (parsed.detailKoreksi.length > 0) {
+      const f = findSurahInfoInText(parsed.detailKoreksi[0].header);
+      if (f) return f;
+    }
+    return null;
+  }
+
+  // Deteksi otomatis sesi yang melompat jauh (diduga halusinasi AI), mis. At-Taubah di tengah Al-Baqarah/Ali Imran/An-Nisa
+  function analyzeSessionAnomalies(sessionEntries) {
+    const validNums = sessionEntries
+      .map((e) => (e.primaryRef && e.primaryRef.hasSurah ? e.primaryRef.surahNo : null))
+      .filter((n) => n !== null);
+
+    if (validNums.length >= 3) {
+      const sorted = [...validNums].sort((a, b) => a - b);
+      // Cari tetangga terdekat tiap sesi; jika jaraknya >= 3 surat dari seluruh sesi lain, tandai anomali
+      sessionEntries.forEach((e) => {
+        if (!e.primaryRef || !e.primaryRef.hasSurah) {
+          e.isLikelyAnomaly = false;
+          e.anomalyReason = '';
+          return;
+        }
+        const sNo = e.primaryRef.surahNo;
+        let minDist = 999;
+        for (let i = 0; i < sorted.length; i++) {
+          const other = sorted[i];
+          if (other === sNo) {
+            const countSame = sorted.filter((x) => x === sNo).length;
+            if (countSame > 1) { minDist = 0; break; }
+            continue;
+          }
+          const d = Math.abs(other - sNo);
+          if (d < minDist) minDist = d;
+        }
+        if (minDist >= 3) {
+          e.isLikelyAnomaly = true;
+          e.anomalyReason = `QS. ${e.primaryRef.surahName} (Surat ${sNo}) melompat jauh dari kelompok bacaan hari ini`;
+        } else {
+          e.isLikelyAnomaly = false;
+          e.anomalyReason = '';
+        }
+      });
+    } else {
+      sessionEntries.forEach((e) => {
+        e.isLikelyAnomaly = false;
+        e.anomalyReason = '';
+      });
+    }
+  }
+
+  function pickFurthestMushafVerse(entries) {
+    let best = null;
+    for (const e of entries) {
+      if (!e.parsed || !e.parsed.teksAyatTerakhir) continue;
+      const ref = extractMushafRef(e.parsed.teksAyatTerakhir, e.primaryRef);
+      if (!ref.hasSurah) continue;
+      if (
+        !best ||
+        ref.surahNo > best.ref.surahNo ||
+        (ref.surahNo === best.ref.surahNo && ref.ayahNo > best.ref.ayahNo)
+      ) {
+        best = {
+          title: e.parsed.teksAyatTerakhir,
+          lafaz: e.parsed.lafazAyatTerakhir || '',
+          ref,
+        };
+      }
+    }
+    return best;
+  }
+
   function updateComfortToolbarUI() {
     if (sortMushafBtn && sortTimeBtn) {
       if (viewerSortMode === 'mushaf') {
@@ -3273,6 +3370,25 @@
       return ta !== tb ? ta - tb : a.sheetIndex - b.sheetIndex;
     });
 
+    const sessionEntries = [];
+    for (const s of chronological) {
+      const parsed = parseKoreksiReport(s.koreksi);
+      if (parsed.isEmpty) continue;
+      const jam = s.waktu ? new Date(s.waktu).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '';
+      const sKey = buildSessionKey(currentModalDayKey, s);
+      const primaryRef = parsed.teksAyatTerakhir
+        ? extractMushafRef(parsed.teksAyatTerakhir, getSessionPrimarySurah(parsed))
+        : (getSessionPrimarySurah(parsed) ? { ...getSessionPrimarySurah(parsed), hasSurah: true, ayahNo: 99999, ayahEnd: 99999, minuteSec: 999999, hasAyah: false } : null);
+      sessionEntries.push({ s, parsed, jam, sKey, primaryRef, isIgnored: ignoredSessionKeys.has(sKey), isLikelyAnomaly: false, anomalyReason: '' });
+    }
+
+    // Deteksi lompatan surah tak wajar (indikasi halusinasi AI)
+    analyzeSessionAnomalies(sessionEntries.filter((e) => !e.isIgnored));
+
+    const flaggedEntries = sessionEntries.filter((e) => e.isIgnored || e.isLikelyAnomaly);
+    const activeEntries = sessionEntries.filter((e) => !e.isIgnored && (showFlaggedAnomalies || !e.isLikelyAnomaly));
+    const cleanForSummary = sessionEntries.filter((e) => !e.isIgnored && !e.isLikelyAnomaly);
+
     let lastAyatTitle = '';
     let lastAyatLafaz = '';
     const allCakupan = [];
@@ -3280,20 +3396,31 @@
     const rawFallbacks = [];
     let orderCounter = 0;
 
-    for (const s of chronological) {
-      const parsed = parseKoreksiReport(s.koreksi);
-      if (parsed.isEmpty) continue;
-      const jam = s.waktu ? new Date(s.waktu).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '';
-
-      if (parsed.teksAyatTerakhir) {
-        lastAyatTitle = parsed.teksAyatTerakhir;
-        lastAyatLafaz = parsed.lafazAyatTerakhir;
+    // Pilih Ayat Terakhir:
+    // - Mode Urut Mushaf: ambil posisi surat & ayat PALING JAUH sesuai mushaf (mis. An-Nisa' 176 mengalahkan Ali Imran 20)
+    // - Mode Urut Waktu: ambil sesi terakhir secara waktu kirim
+    if (viewerSortMode === 'mushaf') {
+      const furthest = pickFurthestMushafVerse(cleanForSummary.length > 0 ? cleanForSummary : activeEntries);
+      if (furthest) {
+        lastAyatTitle = furthest.title;
+        lastAyatLafaz = furthest.lafaz;
       }
+    }
+    if (!lastAyatTitle) {
+      const sourceForLast = cleanForSummary.length > 0 ? cleanForSummary : sessionEntries;
+      for (const e of sourceForLast) {
+        if (e.parsed.teksAyatTerakhir) {
+          lastAyatTitle = e.parsed.teksAyatTerakhir;
+          lastAyatLafaz = e.parsed.lafazAyatTerakhir;
+        }
+      }
+    }
 
-      // Cari surah default pada sesi ini (jika baris koreksi hanya menulis "Ayat 12")
+    for (const e of activeEntries) {
+      const { parsed, jam, sKey, isLikelyAnomaly } = e;
       let sessionFallbackSurah = null;
       for (const c of parsed.cakupanBacaanList) {
-        if (c && !allCakupan.includes(c)) allCakupan.push(c);
+        if (c && !allCakupan.includes(c) && !isLikelyAnomaly) allCakupan.push(c);
         if (!sessionFallbackSurah) {
           const found = findSurahInfoInText(c);
           if (found) sessionFallbackSurah = found;
@@ -3312,6 +3439,8 @@
         allKoreksi.push({
           ...k,
           ...ref,
+          sessionKey: sKey,
+          isLikelyAnomaly,
           timeBadge: chronological.length > 1 ? jam : '',
           originalOrder: orderCounter++,
         });
@@ -3356,6 +3485,58 @@
       }
     };
     updateProgressBadge();
+
+    // Banner deteksi anomali / halusinasi AI (tanpa mengganggu alur rekam 1 klik)
+    if (flaggedEntries.length > 0) {
+      const warnBox = document.createElement('div');
+      warnBox.className = 'bg-amber-50/90 border border-amber-300/80 rounded-2xl p-4 space-y-2.5 shadow-2xs';
+      const head = document.createElement('div');
+      head.className = 'flex flex-wrap items-center justify-between gap-2';
+      const title = document.createElement('span');
+      title.className = 'text-xs font-extrabold text-amber-900';
+      title.textContent = `🛡️ ${flaggedEntries.length} Sesi Terdeteksi Anomali / Diabaikan (Kemungkinan Halusinasi AI)`;
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = 'text-[11px] font-bold px-2.5 py-1 rounded-lg bg-amber-200/80 hover:bg-amber-300 text-amber-950 transition';
+      toggleBtn.textContent = showFlaggedAnomalies ? 'Sembunyikan Anomali' : 'Lihat Tetap';
+      toggleBtn.addEventListener('click', () => {
+        showFlaggedAnomalies = !showFlaggedAnomalies;
+        rerenderActiveModal();
+      });
+      head.appendChild(title);
+      head.appendChild(toggleBtn);
+      warnBox.appendChild(head);
+
+      const list = document.createElement('div');
+      list.className = 'space-y-1.5';
+      flaggedEntries.forEach((fe) => {
+        const row = document.createElement('div');
+        row.className = 'flex flex-wrap items-center justify-between gap-2 bg-white/80 border border-amber-200 px-3 py-2 rounded-xl text-[11px]';
+        const txt = document.createElement('span');
+        txt.className = 'text-amber-950 font-medium';
+        const label = fe.parsed.teksAyatTerakhir || 'Sesi Rekaman';
+        txt.textContent = fe.isIgnored
+          ? `🚫 Diabaikan: ${label}${fe.jam ? ` (${fe.jam})` : ''}`
+          : `⚠️ ${fe.anomalyReason} — ${label}${fe.jam ? ` (${fe.jam})` : ''}`;
+        const actBtn = document.createElement('button');
+        actBtn.type = 'button';
+        actBtn.className = fe.isIgnored
+          ? 'text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+          : 'text-[10px] font-bold px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 hover:bg-rose-200';
+        actBtn.textContent = fe.isIgnored ? 'Pulihkan' : 'Abaikan';
+        actBtn.addEventListener('click', () => {
+          if (fe.isIgnored) ignoredSessionKeys.delete(fe.sKey);
+          else ignoredSessionKeys.add(fe.sKey);
+          saveIgnoredSessions();
+          rerenderActiveModal();
+        });
+        row.appendChild(txt);
+        row.appendChild(actBtn);
+        list.appendChild(row);
+      });
+      warnBox.appendChild(list);
+      modalBody.appendChild(warnBox);
+    }
 
     if (lastAyatTitle) {
       const box = document.createElement('div');
@@ -3650,11 +3831,32 @@
         return ta !== tb ? ta - tb : a.sheetIndex - b.sheetIndex;
       });
 
-      let ayatTerakhirHariIni = 'Murojaah Selesai';
-      const cakupanList = [];
+      const cardEntries = [];
       for (const item of chronological) {
-        const summary = extractCardSummary(item.koreksi);
-        if (summary.ayatTerakhirSesi !== 'Murojaah Selesai') ayatTerakhirHariIni = summary.ayatTerakhirSesi;
+        const parsedCard = parseKoreksiReport(item.koreksi);
+        if (parsedCard.isEmpty) continue;
+        const sKey = buildSessionKey(dayGroup.dateKey, item);
+        const primaryRef = parsedCard.teksAyatTerakhir
+          ? extractMushafRef(parsedCard.teksAyatTerakhir, getSessionPrimarySurah(parsedCard))
+          : null;
+        cardEntries.push({ item, parsed: parsedCard, sKey, primaryRef, isIgnored: ignoredSessionKeys.has(sKey), isLikelyAnomaly: false });
+      }
+      analyzeSessionAnomalies(cardEntries.filter((e) => !e.isIgnored));
+      const validCardEntries = cardEntries.filter((e) => !e.isIgnored && !e.isLikelyAnomaly);
+
+      let ayatTerakhirHariIni = 'Murojaah Selesai';
+      const furthestCard = pickFurthestMushafVerse(validCardEntries.length > 0 ? validCardEntries : cardEntries);
+      if (furthestCard && furthestCard.title) {
+        ayatTerakhirHariIni = furthestCard.title;
+      }
+
+      const cakupanList = [];
+      const cakupanSource = validCardEntries.length > 0 ? validCardEntries : cardEntries;
+      for (const ce of cakupanSource) {
+        const summary = extractCardSummary(ce.item.koreksi);
+        if (ayatTerakhirHariIni === 'Murojaah Selesai' && summary.ayatTerakhirSesi !== 'Murojaah Selesai') {
+          ayatTerakhirHariIni = summary.ayatTerakhirSesi;
+        }
         if (summary.cakupanSesi !== 'Detail Bacaan' && !cakupanList.includes(summary.cakupanSesi)) {
           cakupanList.push(summary.cakupanSesi);
         }
