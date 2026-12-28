@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fuqohak-tracker-v3';
+const CACHE_NAME = 'fuqohak-tracker-v4';
 const ASSETS_TO_CACHE = [
   './index.html',
   'https://cdn.tailwindcss.com',
@@ -31,9 +31,33 @@ self.addEventListener('activate', event => {
 });
 
 self.addEventListener('fetch', event => {
+  const url = event.request.url;
   // Eksplisit: Bypass dan alirkan langsung seluruh request API Google Apps Script tanpa intervensi cache
-  if (event.request.url.includes('script.google.com') || event.request.url.includes('script.googleusercontent.com') || event.request.url.includes('/api/')) {
+  if (url.includes('script.google.com') || url.includes('script.googleusercontent.com') || url.includes('/api/')) {
     event.respondWith(fetch(event.request));
+    return;
+  }
+
+  // Network-first untuk halaman HTML/navigasi agar pembaruan murojaah.html selalu langsung masuk ke HP!
+  const isHtmlRequest =
+    event.request.mode === 'navigate' ||
+    (event.request.headers.get('accept') || '').includes('text/html') ||
+    /\.html(\?|$)/i.test(url);
+
+  if (isHtmlRequest && event.request.method === 'GET') {
+    event.respondWith(
+      fetch(event.request, { cache: 'no-cache' })
+        .then(networkResponse => {
+          if (networkResponse && networkResponse.status === 200) {
+            const cacheToKeep = networkResponse.clone();
+            caches.open(CACHE_NAME).then(cache => {
+              cache.put(event.request, cacheToKeep);
+            });
+          }
+          return networkResponse;
+        })
+        .catch(() => caches.match(event.request).then(cached => cached || caches.match('./index.html')))
+    );
     return;
   }
 
