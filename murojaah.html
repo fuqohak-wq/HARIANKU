@@ -406,11 +406,19 @@
           </span>
         </div>
         <div class="flex items-center gap-1.5 flex-wrap text-[10px] font-semibold">
-          <span class="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30">"STOP" / "Jeda" → Jeda</span>
+          <span class="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30">"STOP" / Tepuk 2x → Jeda</span>
           <span class="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">"NEXT" / "Lanjut" → Lanjut</span>
-          <span class="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/30">Tepuk 2x Keras → Jeda Cadangan</span>
         </div>
-        <p id="pocketVoiceTranscript" class="text-[10px] text-slate-400 font-mono truncate">
+        <div class="space-y-1 pt-0.5">
+          <div class="flex items-center justify-between text-[10px] font-mono text-slate-400">
+            <span id="pocketMicMeterText">Mic standby</span>
+            <span id="pocketMicDbText">+0 dB</span>
+          </div>
+          <div class="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+            <div id="pocketMicMeterFill" class="h-full bg-emerald-400 transition-all duration-75" style="width: 0%;"></div>
+          </div>
+        </div>
+        <p id="pocketVoiceTranscript" class="text-[10px] text-slate-300 font-mono truncate">
           Menunggu suara perintah...
         </p>
       </div>
@@ -566,6 +574,9 @@
   const pocketTimer = document.getElementById('pocketTimer');
   const pocketVoiceStatusBadge = document.getElementById('pocketVoiceStatusBadge');
   const pocketVoiceTranscript = document.getElementById('pocketVoiceTranscript');
+  const pocketMicMeterText = document.getElementById('pocketMicMeterText');
+  const pocketMicDbText = document.getElementById('pocketMicDbText');
+  const pocketMicMeterFill = document.getElementById('pocketMicMeterFill');
   const pocketVoiceToggleBtn = document.getElementById('pocketVoiceToggleBtn');
   const pocketPauseBtn = document.getElementById('pocketPauseBtn');
   const pocketFinishBtn = document.getElementById('pocketFinishBtn');
@@ -677,9 +688,11 @@
   let voiceLastEventAt = 0;
   let voiceCooldownUntil = 0;
   let voiceConflictWhileRecording = false;
+  let voiceGotRealSignal = false;
+  let voiceRecAudioSeenMs = 0;
   let voiceLastHeardText = 'Menunggu suara perintah...';
-  // Double-cue acoustic detector (fallback saat OS HP mengunci mic untuk MediaRecorder)
-  let cueBaselinePct = 10;
+  // RMS dB double-cue detector (selalu aktif saat merekam agar tahan blokir 2 mic di Android)
+  let cueBaselineDb = -52;
   let cueLastPeakTime = 0;
   let cueHighLatched = false;
   let cueArmedAfterMs = 0;
@@ -1793,16 +1806,49 @@
       recog.onstart = () => {
         isVoiceListening = true;
         voiceLastEventAt = Date.now();
-        voiceConflictWhileRecording = false;
+        voiceGotRealSignal = false;
+        voiceRecAudioSeenMs = 0;
+        if (!isRecording || isPaused) {
+          updatePocketVoiceUI(
+            'SIAP "NEXT"',
+            'bg-amber-950/80 text-amber-300 border-amber-500/40',
+            'Mic suara aktif • Katakan "NEXT" / "Lanjut" utk menyambung.'
+          );
+        } else {
+          updatePocketVoiceUI(
+            'MENDENGARKAN',
+            'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
+            'Ucap "STOP" / tepuk / ketuk HP 2x tegas untuk jeda.'
+          );
+        }
+      };
+
+      recog.onaudiostart = () => {
+        voiceLastEventAt = Date.now();
+        if (isPaused || !isRecording) {
+          updatePocketVoiceUI('SIAP "NEXT"', 'bg-amber-950/80 text-amber-300 border-amber-500/40', 'Mic siap • Katakan "NEXT" atau "Lanjut" sekarang...');
+        }
+      };
+
+      recog.onsoundstart = () => {
+        voiceLastEventAt = Date.now();
+        voiceGotRealSignal = true;
+      };
+
+      recog.onspeechstart = () => {
+        voiceLastEventAt = Date.now();
+        voiceGotRealSignal = true;
         updatePocketVoiceUI(
-          isPaused ? 'SIAP "NEXT"' : 'MENDENGARKAN',
-          isPaused ? 'bg-amber-950/80 text-amber-300 border-amber-500/40' : 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
-          isPaused ? 'Katakan "NEXT" / "Lanjut" untuk menyambung.' : 'Katakan "STOP" / "Jeda" (atau tepuk 2x) untuk berhenti.'
+          isPaused ? 'MENDENGAR...' : 'MENDENGAR...',
+          'bg-emerald-900/80 text-emerald-200 border-emerald-400/60',
+          isPaused ? 'Suara terdeteksi... mengenali "NEXT"...' : 'Suara terdeteksi... mengenali "STOP"...'
         );
       };
 
       recog.onresult = (event) => {
         voiceLastEventAt = Date.now();
+        voiceGotRealSignal = true;
+        voiceConflictWhileRecording = false;
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const res = event.results[i];
           if (!res) continue;
@@ -1827,12 +1873,12 @@
         }
         if (err === 'audio-capture' && isRecording && !isPaused) {
           voiceConflictWhileRecording = true;
-          cueArmedAfterMs = Date.now() + 1500;
-          updatePocketVoiceUI('MODE CADANGAN', 'bg-amber-950/80 text-amber-300 border-amber-500/40', 'OS mengunci 2 mic: tepuk/ucap "STOP!" 2x keras utk jeda, lalu ucap "NEXT" utk lanjut.');
+          cueArmedAfterMs = Date.now() + 900;
+          updatePocketVoiceUI('TEPUK / STOP! 2x', 'bg-amber-950/80 text-amber-300 border-amber-500/50', 'HP kunci 2 mic: tepuk / ketuk HP / ucap "STOP!" 2x utk Jeda.');
           return;
         }
         if (err === 'network') {
-          updatePocketVoiceUI('OFFLINE', 'bg-slate-800 text-amber-300 border-amber-500/30', 'Voice butuh koneksi internet. Mode tepuk 2x tetap aktif saat merekam.');
+          updatePocketVoiceUI('OFFLINE', 'bg-slate-800 text-amber-300 border-amber-500/30', 'Voice butuh internet • Tepuk/ketuk HP 2x tetap aktif utk Jeda.');
         }
       };
 
@@ -1841,7 +1887,7 @@
         voiceRecognition = null;
         if (!shouldVoiceListenNow() || isVoiceRestartBlocked) return;
         if (voiceConflictWhileRecording && isRecording && !isPaused) return;
-        schedulePocketVoiceRestart(isPaused ? 220 : 320);
+        schedulePocketVoiceRestart(isPaused ? 220 : 350);
       };
 
       voiceRecognition = recog;
@@ -2012,15 +2058,21 @@
       const source = audioCtx.createMediaStreamSource(stream);
       visualizerSource = source;
       source.connect(analyser);
-      analyser.fftSize = 256;
+      analyser.fftSize = 512;
       const bufferLength = analyser.frequencyBinCount;
       const dataArray = new Uint8Array(bufferLength);
+      const timeData = new Float32Array(analyser.fftSize);
+      let lastFrameTime = Date.now();
+      cueBaselineDb = -52;
 
       function draw() {
         if (gen !== visualizerGeneration) return;
         if (!isRecording && !isTestingMic) {
           volumeBar.style.width = '0%';
           volumeLabel.textContent = 'Mic Mati';
+          if (pocketMicMeterFill) pocketMicMeterFill.style.width = '0%';
+          if (pocketMicMeterText) pocketMicMeterText.textContent = 'Mic standby';
+          if (pocketMicDbText) pocketMicDbText.textContent = '+0 dB';
           visualizerRafId = null;
           return;
         }
@@ -2028,41 +2080,103 @@
           volumeBar.style.width = '0%';
           volumeBar.className = 'bg-amber-400 h-full transition-all duration-75';
           volumeLabel.textContent = '⏸️ Dijeda • Mic Bebas Utk Aplikasi Lain';
+          if (pocketMicMeterFill) pocketMicMeterFill.style.width = '0%';
+          if (pocketMicMeterText) pocketMicMeterText.textContent = 'Dijeda • mic siap dengar "NEXT"';
+          if (pocketMicDbText) pocketMicDbText.textContent = 'SIAP';
           visualizerRafId = null;
           return;
         }
         visualizerRafId = requestAnimationFrame(draw);
         analyser.getByteFrequencyData(dataArray);
+        analyser.getFloatTimeDomainData(timeData);
+
+        let sumSq = 0;
+        for (let i = 0; i < timeData.length; i++) sumSq += timeData[i] * timeData[i];
+        const rms = Math.sqrt(sumSq / timeData.length);
+        const db = 20 * Math.log10(Math.max(rms, 1e-5));
+
+        // Update baseline pelan saat tidak sedang puncak keras
+        if (!cueHighLatched) {
+          if (db < cueBaselineDb) cueBaselineDb = cueBaselineDb * 0.85 + db * 0.15;
+          else if (db < cueBaselineDb + 10) cueBaselineDb = cueBaselineDb * 0.99 + db * 0.01;
+        }
+        cueBaselineDb = Math.min(-24, Math.max(-72, cueBaselineDb));
+        const relDb = Math.max(0, db - cueBaselineDb);
+
         let total = 0;
         for (let i = 0; i < bufferLength; i++) total += dataArray[i];
         const pct = Math.min(Math.round(((total / bufferLength) / 128) * 100), 100);
-        volumeBar.style.width = `${pct}%`;
-        if (pct > 5) {
-          volumeLabel.textContent = `🎤 Mic Menangkap Suara (${pct}%)`;
+        const meterPct = Math.min(100, Math.round(Math.max(pct, (relDb / 24) * 100)));
+        volumeBar.style.width = `${meterPct}%`;
+        if (meterPct > 6) {
+          volumeLabel.textContent = `🎤 Mic Menangkap Suara (${meterPct}%)`;
           volumeBar.className = 'bg-emerald-500 h-full transition-all duration-75';
         } else {
           volumeLabel.textContent = '💤 Sunyi.. Dekatkan Suara';
           volumeBar.className = 'bg-gray-300 h-full transition-all duration-75';
         }
 
-        // Detektor tepuk / ucap "STOP!" 2x keras saat OS HP mengunci mic utk MediaRecorder
-        if (pocketVoiceEnabled && isRecording && !isPaused) {
-          const now = Date.now();
-          cueBaselinePct = cueBaselinePct * 0.96 + pct * 0.04;
-          const threshold = Math.max(70, cueBaselinePct + 26);
-          if (now > cueArmedAfterMs && now > voiceCooldownUntil && (voiceConflictWhileRecording || !isVoiceListening)) {
-            if (!cueHighLatched && pct >= threshold) {
-              cueHighLatched = true;
-              const gap = now - cueLastPeakTime;
-              if (cueLastPeakTime > 0 && gap >= 230 && gap <= 1150) {
-                cueLastPeakTime = 0;
-                eksekusiPerintahSuara('pause', 'Isyarat 2x Suara Keras/Tepuk');
-              } else {
-                cueLastPeakTime = now;
+        if (pocketMicMeterFill) {
+          pocketMicMeterFill.style.width = `${meterPct}%`;
+          pocketMicMeterFill.className = relDb >= 10
+            ? 'h-full bg-amber-400 transition-all duration-75'
+            : 'h-full bg-emerald-400 transition-all duration-75';
+        }
+        if (pocketMicDbText) pocketMicDbText.textContent = `+${Math.round(relDb)} dB`;
+        if (pocketMicMeterText) {
+          pocketMicMeterText.textContent = cueLastPeakTime > 0 && Date.now() - cueLastPeakTime <= 1450
+            ? '⚡ 1/2 terdeteksi! Ulangi 1x lagi utk Jeda'
+            : (relDb >= 4 ? '🎤 Mic merekam suara aktif' : '💤 Mic aktif (hening)');
+        }
+
+        const now = Date.now();
+        const dt = Math.min(100, Math.max(0, now - lastFrameTime));
+        lastFrameTime = now;
+
+        // Deteksi otomatis jika Android Chrome diam-diam membisukan SpeechRecognition saat MediaRecorder aktif
+        if (pocketVoiceEnabled && isRecording && !isPaused && isVoiceListening && !voiceGotRealSignal && !voiceConflictWhileRecording) {
+          if (relDb >= 6) voiceRecAudioSeenMs += dt;
+          if (voiceRecAudioSeenMs >= 4500) {
+            voiceConflictWhileRecording = true;
+            try {
+              if (voiceRecognition) {
+                voiceRecognition.onend = null;
+                voiceRecognition.abort ? voiceRecognition.abort() : voiceRecognition.stop();
+                voiceRecognition = null;
               }
-            } else if (cueHighLatched && pct < Math.max(38, threshold - 24)) {
-              cueHighLatched = false;
+            } catch {}
+            isVoiceListening = false;
+            updatePocketVoiceUI(
+              'TEPUK / STOP! 2x',
+              'bg-amber-950/80 text-amber-300 border-amber-500/50',
+              'HP blokir 2 mic saat rekam. Tepuk / ketuk HP / ucap "STOP!" 2x utk Jeda • Saat jeda, ucap "NEXT".'
+            );
+          }
+        }
+
+        // Detektor RMS dB 2x ketukan/tepukan/"STOP! STOP!" — SELALU aktif saat merekam!
+        if (pocketVoiceEnabled && isRecording && !isPaused && now > cueArmedAfterMs && now > voiceCooldownUntil) {
+          if (cueLastPeakTime > 0 && now - cueLastPeakTime > 1450) {
+            cueLastPeakTime = 0;
+          }
+          const isSharpSpike = relDb >= 10 && db >= -34;
+          if (!cueHighLatched && isSharpSpike) {
+            cueHighLatched = true;
+            const gap = now - cueLastPeakTime;
+            if (cueLastPeakTime > 0 && gap >= 190 && gap <= 1450) {
+              cueLastPeakTime = 0;
+              eksekusiPerintahSuara('pause', 'Tepuk/Suara 2x terdeteksi');
+            } else {
+              cueLastPeakTime = now;
+              if (navigator.vibrate) navigator.vibrate(30);
+              updatePocketVoiceUI(
+                '1/2 • ULANGI!',
+                'bg-amber-800/90 text-amber-100 border-amber-400/70',
+                'Terdeteksi 1/2! Tepuk / ketuk / ucap "STOP!" 1x lagi utk Jeda...'
+              );
             }
+          } else if (cueHighLatched && relDb < 5) {
+            cueHighLatched = false;
           }
         }
       }
