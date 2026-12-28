@@ -1710,8 +1710,9 @@
   }
 
   const PAUSE_STRICT_WORDS = ['berhenti'];
-  const PAUSE_ALT_WORDS = ['berenti', 'brenti'];
+  const PAUSE_ALT_WORDS = ['berenti', 'brenti', 'branti', 'henti'];
   const PAUSE_PHRASES = [
+    'ber henti',
     'berhenti rekaman',
     'berhenti sekarang',
     'hentikan rekaman',
@@ -1918,16 +1919,15 @@
     try {
       const recog = new SpeechRecognitionCtor();
       recog.lang = pocketVoiceLang;
-      // continuous=true saat jeda/idle agar "LANJUT" instan tanpa putus; false saat rekam agar "BERHENTI" cepat terproses
-      recog.continuous = (isPaused || !isRecording);
+      // continuous=true baik saat merekam maupun dijeda agar kata tidak terpotong jeda restart
+      recog.continuous = true;
       recog.interimResults = true;
       recog.maxAlternatives = 3;
 
       recog.onstart = () => {
         isVoiceListening = true;
         voiceLastEventAt = Date.now();
-        voiceGotRealSignal = false;
-        voiceRecAudioSeenMs = 0;
+        // JANGAN reset voiceGotRealSignal/voiceRecAudioSeenMs di onstart karena restart akan menutupi blokir mic Android!
         if (pocketVoiceLangBtn) {
           pocketVoiceLangBtn.textContent = pocketVoiceLang === 'en-US' ? '🌐 EN' : '🌐 ID';
         }
@@ -1941,7 +1941,9 @@
           updatePocketVoiceUI(
             'MENDENGARKAN',
             'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
-            'Ucap "BERHENTI" utk jeda (sentuhan TWS diabaikan).'
+            voiceGotRealSignal
+              ? 'Aktif mendengar • Ucap "BERHENTI" utk jeda.'
+              : 'Menguji mic saat merekam... ucap "BERHENTI" utk tes.'
           );
         }
       };
@@ -1952,17 +1954,16 @@
 
       recog.onsoundstart = () => {
         voiceLastEventAt = Date.now();
-        voiceGotRealSignal = true;
       };
 
       recog.onspeechstart = () => {
         voiceLastEventAt = Date.now();
-        voiceGotRealSignal = true;
       };
 
       recog.onresult = (event) => {
         voiceLastEventAt = Date.now();
         voiceGotRealSignal = true;
+        voiceRecAudioSeenMs = 0;
         voiceConflictWhileRecording = false;
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const res = event.results[i];
@@ -2275,10 +2276,11 @@
         const dt = Math.min(100, Math.max(0, now - lastFrameTime));
         lastFrameTime = now;
 
-        // Deteksi otomatis jika Android Chrome diam-diam membisukan SpeechRecognition saat MediaRecorder aktif (8 dtk toleransi)
+        // Deteksi jujur jika Android Chrome diam-diam membisukan SpeechRecognition saat MediaRecorder aktif
+        // (hanya direset oleh onresult asli — bukan onstart/onsoundstart palsu!)
         if (pocketVoiceEnabled && isRecording && !isPaused && isVoiceListening && !voiceGotRealSignal && !voiceConflictWhileRecording) {
-          if (relDb >= 6) voiceRecAudioSeenMs += dt;
-          if (voiceRecAudioSeenMs >= 8000) {
+          if (relDb >= 3) voiceRecAudioSeenMs += dt;
+          if (voiceRecAudioSeenMs >= 6000) {
             voiceConflictWhileRecording = true;
             try {
               if (voiceRecognition) {
@@ -2291,7 +2293,7 @@
             updatePocketVoiceUI(
               'DIBLOKIR HP',
               'bg-amber-950/80 text-amber-300 border-amber-500/40',
-              'Android memblokir mic ke-2 saat merekam. Rekaman tetap jalan — ketuk 2x layar utk jeda.'
+              'HP mengirim 0 kata ke pengenalan suara saat merekam (karena 2 mic bentrok di Android). Rekaman tetap jalan — ketuk 2x layar utk jeda, lalu ucap "LANJUT" utk lanjut.'
             );
           }
         }
@@ -2459,6 +2461,8 @@
       cueHighLatched = false;
       if (pocketVoiceEnabled) {
         voiceConflictWhileRecording = false;
+        voiceGotRealSignal = false;
+        voiceRecAudioSeenMs = 0;
         isVoiceRestartBlocked = false;
         schedulePocketVoiceRestart(750);
       }
@@ -2569,6 +2573,8 @@
       cueHighLatched = false;
       if (pocketVoiceEnabled) {
         voiceConflictWhileRecording = false;
+        voiceGotRealSignal = false;
+        voiceRecAudioSeenMs = 0;
         isVoiceRestartBlocked = false;
         schedulePocketVoiceRestart(750);
       }
