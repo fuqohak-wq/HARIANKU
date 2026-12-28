@@ -42,7 +42,7 @@ const SYSTEM_INSTRUCTION = [
   'Kembalikan command="pause" HANYA jika pengguna jelas mengucapkan: "jos jis" (atau josjis/joss jiss/jos gis), "berhenti" (atau berenti/brenti), "jeda rekaman", "stop rekaman", atau "pause rekaman".',
   'Kembalikan command="none" untuk SEMUA bacaan Al-Qur\'an berbahasa Arab, dzikir, doa, napas, batuk, suara jalan/angin, atau kata yang tidak jelas.',
   'Jika ragu, wajib command="none".',
-  'Isi "heard" dengan transkrip singkat maksimal 5 kata (atau kosong jika hening).',
+  'Isi "heard" dengan transkrip singkat maksimal 5 kata dari suara apa pun yang terdengar (meski lirih/terputus), kosongkan hanya jika benar-benar hening.',
 ].join(' ');
 
 const RESPONSE_SCHEMA = {

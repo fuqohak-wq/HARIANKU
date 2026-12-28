@@ -192,24 +192,24 @@
       </div>
 
       <!-- KONTROL SUARA CEPAT ("STOP" / "NEXT") LANGSUNG DI LAYAR UTAMA -->
-      <div class="flex flex-wrap items-center justify-between gap-2 bg-emerald-50/70 border border-emerald-200/80 rounded-xl px-3.5 py-2.5 text-xs">
-        <div class="min-w-0 flex-1">
-          <div class="flex flex-wrap items-center gap-1.5">
-            <span class="font-bold text-emerald-900">🎙️ Kontrol Suara:</span>
-            <span id="mainVoiceStatusBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 border border-slate-300">STANDBY</span>
+      <div class="bg-emerald-50/70 border border-emerald-200/80 rounded-xl px-3.5 py-2.5 text-xs space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span class="font-bold text-emerald-900 whitespace-nowrap">🎙️ Kontrol Suara:</span>
+            <span id="mainVoiceStatusBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 border border-slate-300 whitespace-nowrap">STANDBY</span>
           </div>
-          <p id="mainVoiceTranscript" class="text-[11px] text-emerald-800/80 leading-snug mt-0.5">
-            Ucap <strong>"JOS JIS"</strong> atau <strong>"BERHENTI"</strong> utk jeda (AI Server) • <strong>"LANJUT"</strong> utk lanjut. Sentuhan TWS diabaikan.
-          </p>
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <button id="mainTestAiBtn" type="button" class="bg-sky-100 hover:bg-sky-200 text-sky-900 border border-sky-300 text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition whitespace-nowrap" title="Tes perintah jeda lewat server AI sebelum merekam">
+              🧪 Tes Jeda AI
+            </button>
+            <button id="mainVoiceToggleBtn" type="button" class="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg shadow-sm transition whitespace-nowrap">
+              🎙️ Suara: ON
+            </button>
+          </div>
         </div>
-        <div class="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
-          <button id="mainTestAiBtn" type="button" class="bg-sky-100 hover:bg-sky-200 text-sky-900 border border-sky-300 text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition" title="Tes perintah jeda lewat server AI sebelum merekam">
-            🧪 Tes Jeda AI
-          </button>
-          <button id="mainVoiceToggleBtn" type="button" class="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg shadow-sm transition">
-            🎙️ Suara: ON
-          </button>
-        </div>
+        <p id="mainVoiceTranscript" class="text-[11px] text-emerald-800/90 leading-relaxed break-words">
+          Ucap <strong>"JOS JIS"</strong> atau <strong>"BERHENTI"</strong> utk jeda (AI Server) • <strong>"LANJUT"</strong> utk lanjut. Sentuhan TWS diabaikan.
+        </p>
       </div>
 
       <!-- INDIKATOR PROGRESS BAR PENGIRIMAN -->
@@ -1699,8 +1699,8 @@
     if (mainVoiceToggleBtn) {
       mainVoiceToggleBtn.textContent = pocketVoiceEnabled ? '🎙️ Suara: ON' : '🔇 Suara: OFF';
       mainVoiceToggleBtn.className = pocketVoiceEnabled
-        ? 'shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg shadow-sm transition'
-        : 'shrink-0 bg-slate-200 hover:bg-slate-300 text-slate-600 text-[11px] font-bold px-3 py-1.5 rounded-lg shadow-sm transition';
+        ? 'shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg shadow-sm transition whitespace-nowrap'
+        : 'shrink-0 bg-slate-200 hover:bg-slate-300 text-slate-600 text-[11px] font-bold px-3 py-1.5 rounded-lg shadow-sm transition whitespace-nowrap';
     }
   }
 
@@ -2186,9 +2186,29 @@
     return out;
   }
 
+  function analyzePcmLevel(samples) {
+    let peak = 0;
+    let sumSq = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const a = Math.abs(samples[i]);
+      if (a > peak) peak = a;
+      sumSq += samples[i] * samples[i];
+    }
+    const rms = samples.length ? Math.sqrt(sumSq / samples.length) : 0;
+    const peakPct = Math.min(100, Math.round(peak * 100));
+    return { peak, rms, peakPct };
+  }
+
   function encodeWav16kBase64(samples, inputRate) {
     const pcmFloat = downsampleTo16k(samples, inputRate);
     const numSamples = pcmFloat.length;
+    const { peak } = analyzePcmLevel(pcmFloat);
+    // Angkat pelan suara lirih (bermasker/TWS) agar jelas di AI tanpa memotong/clipping suara keras
+    let gain = 1;
+    if (peak >= 0.004 && peak < 0.55) {
+      gain = Math.min(peak >= 0.01 ? 10 : 6, 0.85 / peak);
+    }
+
     const byteLen = 44 + numSamples * 2;
     const buffer = new ArrayBuffer(byteLen);
     const view = new DataView(buffer);
@@ -2210,7 +2230,7 @@
     view.setUint32(40, numSamples * 2, true);
     let offset = 44;
     for (let i = 0; i < numSamples; i++) {
-      const s = Math.max(-1, Math.min(1, pcmFloat[i]));
+      const s = Math.max(-1, Math.min(1, pcmFloat[i] * gain));
       view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
       offset += 2;
     }
@@ -2234,7 +2254,15 @@
 
   async function requestAiPauseCheck(samples, sampleRate, isTestMode) {
     if (!samples || samples.length < Math.round((sampleRate || 16000) * 0.25)) {
-      return { success: false, error: 'Suara mic belum masuk (cek izin mic/TWS).' };
+      return { success: false, error: 'Suara mic belum masuk (cek izin mic/TWS).', peakPct: 0 };
+    }
+    const { peak, peakPct } = analyzePcmLevel(samples);
+    if (peak < 0.004) {
+      return {
+        success: false,
+        error: `Mic tidak menangkap suara (level ${peakPct}%). Pastikan TWS siap / mic tidak dipakai aplikasi lain, lalu coba lagi.`,
+        peakPct,
+      };
     }
     const audioBase64 = encodeWav16kBase64(samples, sampleRate);
     const controller = new AbortController();
@@ -2254,6 +2282,7 @@
           success: false,
           error: (data && data.error) ? data.error : `Server AI gagal (HTTP ${resp.status}, ${elapsedSec} dtk).`,
           elapsedSec,
+          peakPct,
         };
       }
       return {
@@ -2261,13 +2290,14 @@
         command: data.command === 'pause' ? 'pause' : 'none',
         heard: typeof data.heard === 'string' ? data.heard.trim() : '',
         elapsedSec,
+        peakPct,
       };
     } catch (err) {
       const elapsedSec = ((Date.now() - t0) / 1000).toFixed(1);
       if (err && err.name === 'AbortError') {
-        return { success: false, error: `Timeout setelah ${elapsedSec} dtk — cek sinyal atau log Vercel.` };
+        return { success: false, error: `Timeout setelah ${elapsedSec} dtk — cek sinyal atau log Vercel.`, peakPct };
       }
-      return { success: false, error: 'Tidak bisa terhubung ke server AI (periksa internet).' };
+      return { success: false, error: 'Tidak bisa terhubung ke server AI (periksa internet).', peakPct };
     } finally {
       clearTimeout(timer);
     }
@@ -2397,9 +2427,34 @@
     }
   }
 
+  function resetMainMicMeterAfterAiTest() {
+    if (isRecording || isTestingMic) return;
+    if (volumeBar) {
+      volumeBar.style.width = '0%';
+      volumeBar.className = isPaused
+        ? 'bg-amber-400 h-full transition-all duration-75'
+        : 'bg-emerald-500 h-full transition-all duration-75';
+    }
+    if (volumeLabel) {
+      volumeLabel.textContent = isPaused ? '⏸️ Dijeda • Mic Bebas Utk Aplikasi Lain' : 'Mic Mati';
+    }
+  }
+
+  function formatAiTestResultMsg(res) {
+    const meta = `level ${res.peakPct ?? 0}%, ${res.elapsedSec} dtk`;
+    if (res.command === 'pause') {
+      return `✅ AI mendengar: "${res.heard || 'JEDA'}" (${meta}) → Siap!`;
+    }
+    if (res.heard) {
+      return `AI mendengar: "${res.heard}" (${meta}, bukan perintah jeda).`;
+    }
+    return `AI mendengar hening (${meta}). Coba bicara lebih dekat/keras saat "UCAP SEKARANG".`;
+  }
+
   async function mulaiTesJedaAi() {
     if (isTestingAiCmd) {
       finishAiTestCleanup();
+      resetMainMicMeterAfterAiTest();
       updatePocketVoiceUI('DIBATALKAN', 'bg-slate-800 text-slate-300 border-slate-700', 'Tes AI dibatalkan.');
       return;
     }
@@ -2411,17 +2466,18 @@
     isTestingAiCmd = true;
     warmUpAiServer();
     renderTestAiUI();
-    updatePocketVoiceUI(
-      'TES AI (2 DTK)',
-      'bg-sky-900/90 text-sky-100 border-sky-400/60',
-      'Ucap sekarang: "JOS JIS" atau "BERHENTI"...'
-    );
 
-    // Jika sedang merekam, cukup ambil 2.1 detik dari ring buffer mic aktif tanpa mengganggu MediaRecorder!
-    if (isRecording && !isPaused && aiRingBuf) {
+    // Jika sedang merekam atau Tes Suara Mic aktif, langsung ambil klip dari ring buffer mic aktif
+    if (((isRecording && !isPaused) || isTestingMic) && aiRingBuf) {
+      updatePocketVoiceUI(
+        'TES AI (2.5 DTK)',
+        'bg-sky-900/90 text-sky-100 border-sky-400/60',
+        '🎤 UCAP SEKARANG: "JOS JIS" atau "BERHENTI"...'
+      );
+      if (navigator.vibrate) navigator.vibrate(35);
       const liveTimer = setTimeout(async () => {
         if (!isTestingAiCmd) return;
-        const clip = readAiRingTail(2.2);
+        const clip = readAiRingTail(2.6);
         updatePocketVoiceUI('CEK AI...', 'bg-sky-900/90 text-sky-100 border-sky-400/60', 'Mengirim klip pendek ke server AI...');
         const res = clip ? await requestAiPauseCheck(clip.samples, clip.sampleRate, true) : { success: false, error: 'Buffer mic kosong.' };
         finishAiTestCleanup();
@@ -2429,39 +2485,76 @@
           updatePocketVoiceUI('SERVER AI', 'bg-rose-950/80 text-rose-300 border-rose-500/40', res.error);
         } else if (res.command === 'pause') {
           if (navigator.vibrate) navigator.vibrate([40, 40, 70]);
-          updatePocketVoiceUI('AI OK!', 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40', `✅ AI mendengar: "${res.heard || 'JEDA'}" (${res.elapsedSec} dtk) → Siap!`);
+          updatePocketVoiceUI('AI OK!', 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40', formatAiTestResultMsg(res));
         } else {
-          updatePocketVoiceUI('COBA LAGI', 'bg-amber-950/80 text-amber-300 border-amber-500/40', res.heard ? `AI mendengar: "${res.heard}" (${res.elapsedSec} dtk, bukan jeda).` : `AI mendengar hening (${res.elapsedSec} dtk). Coba lebih dekat.`);
+          updatePocketVoiceUI('COBA LAGI', 'bg-amber-950/80 text-amber-300 border-amber-500/40', formatAiTestResultMsg(res));
         }
-      }, 2000);
+      }, 2500);
       aiTestCleanup = () => clearTimeout(liveTimer);
       return;
     }
 
-    if (isVoiceListening) stopPocketVoiceRecognition();
+    // Batalkan SpeechRecognition & timer restart-nya agar tidak berebut mic TWS di Android
+    stopPocketVoiceRecognition();
+    updatePocketVoiceUI('SIAPKAN MIC...', 'bg-sky-900/90 text-sky-100 border-sky-400/60', 'Membuka mikrofon... tunggu aba-aba UCAP SEKARANG.');
+
     let tempStream = null;
     let tempCtx = null;
     let tempProc = null;
     let tempGain = null;
     let stopTimer = null;
+    let warmupTimer = null;
+    let recordingStarted = false;
+    let testAborted = false;
     const chunks = [];
     let totalLen = 0;
 
-    aiTestCleanup = () => {
+    const releaseTempMic = () => {
       if (stopTimer) { clearTimeout(stopTimer); stopTimer = null; }
+      if (warmupTimer) { clearTimeout(warmupTimer); warmupTimer = null; }
       try { if (tempProc) { tempProc.onaudioprocess = null; tempProc.disconnect(); } } catch {}
       try { if (tempGain) tempGain.disconnect(); } catch {}
       try { if (tempStream) tempStream.getTracks().forEach((t) => t.stop()); } catch {}
       try { if (tempCtx) tempCtx.close(); } catch {}
+      tempProc = null;
+      tempGain = null;
+      tempStream = null;
+      tempCtx = null;
+    };
+
+    aiTestCleanup = () => {
+      testAborted = true;
+      releaseTempMic();
+      resetMainMicMeterAfterAiTest();
     };
 
     try {
-      tempStream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      });
+      // Beri jeda singkat agar Android melepas mic dari SpeechRecognition / TWS
+      await new Promise((r) => setTimeout(r, 250));
+      if (testAborted || !isTestingAiCmd) return;
+
+      try {
+        tempStream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        });
+      } catch {
+        tempStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
+      if (testAborted || !isTestingAiCmd) {
+        releaseTempMic();
+        return;
+      }
+
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       tempCtx = new AudioCtx();
-      if (tempCtx.state === 'suspended') tempCtx.resume().catch(() => {});
+      if (tempCtx.state === 'suspended') {
+        try { await tempCtx.resume(); } catch {}
+      }
+      if (testAborted || !isTestingAiCmd) {
+        releaseTempMic();
+        return;
+      }
+
       const src = tempCtx.createMediaStreamSource(tempStream);
       const bufSize = tempCtx.sampleRate <= 22050 ? 1024 : 2048;
       tempProc = tempCtx.createScriptProcessor(bufSize, 1, 1);
@@ -2469,61 +2562,83 @@
       tempGain.gain.value = 0;
       const sr = tempCtx.sampleRate;
 
+      const beginCountdown = () => {
+        if (recordingStarted || testAborted || !isTestingAiCmd) return;
+        recordingStarted = true;
+        chunks.length = 0;
+        totalLen = 0;
+        updatePocketVoiceUI(
+          'TES AI (2.5 DTK)',
+          'bg-sky-900/90 text-sky-100 border-sky-400/60',
+          '🎤 UCAP SEKARANG: "JOS JIS" atau "BERHENTI"...'
+        );
+        if (navigator.vibrate) navigator.vibrate(35);
+
+        stopTimer = setTimeout(async () => {
+          if (testAborted || !isTestingAiCmd) return;
+          releaseTempMic();
+          resetMainMicMeterAfterAiTest();
+
+          const merged = new Float32Array(totalLen);
+          let pos = 0;
+          for (let i = 0; i < chunks.length; i++) {
+            merged.set(chunks[i], pos);
+            pos += chunks[i].length;
+          }
+          updatePocketVoiceUI('CEK AI...', 'bg-sky-900/90 text-sky-100 border-sky-400/60', 'Mengirim klip pendek ke server AI...');
+          const res = await requestAiPauseCheck(merged, sr, true);
+          finishAiTestCleanup();
+          if (!res.success) {
+            updatePocketVoiceUI('SERVER AI', 'bg-rose-950/80 text-rose-300 border-rose-500/40', res.error);
+          } else if (res.command === 'pause') {
+            if (navigator.vibrate) navigator.vibrate([40, 40, 70]);
+            updatePocketVoiceUI('AI OK!', 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40', formatAiTestResultMsg(res));
+          } else {
+            updatePocketVoiceUI('COBA LAGI', 'bg-amber-950/80 text-amber-300 border-amber-500/40', formatAiTestResultMsg(res));
+          }
+        }, 2500);
+      };
+
       tempProc.onaudioprocess = (ev) => {
-        if (!isTestingAiCmd) return;
+        if (testAborted || !isTestingAiCmd) return;
         const inp = ev.inputBuffer.getChannelData(0);
         const copy = new Float32Array(inp.length);
         copy.set(inp);
-        chunks.push(copy);
-        totalLen += copy.length;
+
+        let peak = 0;
         let sumSq = 0;
-        for (let i = 0; i < copy.length; i++) sumSq += copy[i] * copy[i];
+        for (let i = 0; i < copy.length; i++) {
+          const a = Math.abs(copy[i]);
+          if (a > peak) peak = a;
+          sumSq += copy[i] * copy[i];
+        }
         const rms = Math.sqrt(sumSq / copy.length);
-        const pct = Math.min(100, Math.round(rms * 420));
+        const pct = Math.min(100, Math.round(Math.max(rms * 420, peak * 100)));
+
         if (pocketMicMeterFill) pocketMicMeterFill.style.width = `${pct}%`;
         if (pocketMicDbText) pocketMicDbText.textContent = `${pct}%`;
+        if (volumeBar) {
+          volumeBar.style.width = `${pct}%`;
+          volumeBar.className = pct >= 8 ? 'bg-sky-500 h-full transition-all duration-75' : 'bg-gray-300 h-full transition-all duration-75';
+        }
+        if (volumeLabel) {
+          volumeLabel.textContent = recordingStarted
+            ? `🧪 Tes AI Mendengar (${pct}%)`
+            : '⏳ Menyiapkan Mic...';
+        }
+
+        if (recordingStarted) {
+          chunks.push(copy);
+          totalLen += copy.length;
+        }
       };
 
       src.connect(tempProc);
       tempProc.connect(tempGain);
       tempGain.connect(tempCtx.destination);
 
-      stopTimer = setTimeout(async () => {
-        if (!isTestingAiCmd) return;
-        // Lepas mic segera setelah 2.0 dtk sebelum kirim ke server AI
-        try { if (tempProc) { tempProc.onaudioprocess = null; tempProc.disconnect(); } } catch {}
-        try { if (tempGain) tempGain.disconnect(); } catch {}
-        try { if (tempStream) tempStream.getTracks().forEach((t) => t.stop()); } catch {}
-        try { if (tempCtx) tempCtx.close(); } catch {}
-
-        const merged = new Float32Array(totalLen);
-        let pos = 0;
-        for (let i = 0; i < chunks.length; i++) {
-          merged.set(chunks[i], pos);
-          pos += chunks[i].length;
-        }
-        updatePocketVoiceUI('CEK AI...', 'bg-sky-900/90 text-sky-100 border-sky-400/60', 'Mengirim klip pendek ke server AI...');
-        const res = await requestAiPauseCheck(merged, sr, true);
-        finishAiTestCleanup();
-        if (!res.success) {
-          updatePocketVoiceUI('SERVER AI', 'bg-rose-950/80 text-rose-300 border-rose-500/40', res.error);
-        } else if (res.command === 'pause') {
-          if (navigator.vibrate) navigator.vibrate([40, 40, 70]);
-          updatePocketVoiceUI(
-            'AI OK!',
-            'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
-            `✅ AI mendengar: "${res.heard || 'JEDA'}" (${res.elapsedSec} dtk) → Siap!`
-          );
-        } else {
-          updatePocketVoiceUI(
-            'COBA LAGI',
-            'bg-amber-950/80 text-amber-300 border-amber-500/40',
-            res.heard
-              ? `AI mendengar: "${res.heard}" (${res.elapsedSec} dtk, bukan jeda).`
-              : `AI mendengar hening (${res.elapsedSec} dtk). Coba ucap lebih dekat.`
-          );
-        }
-      }, 2000);
+      // Tunggu mic/TWS benar-benar stabil 350ms sebelum aba-aba "UCAP SEKARANG"
+      warmupTimer = setTimeout(beginCountdown, 350);
     } catch {
       finishAiTestCleanup();
       updatePocketVoiceUI('IZIN DITOLAK', 'bg-rose-950/80 text-rose-300 border-rose-500/40', 'Izinkan mikrofon untuk mengetes perintah AI.');
