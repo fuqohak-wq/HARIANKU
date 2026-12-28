@@ -19,6 +19,10 @@ app.options('/api/cek-perintah', async (req, res) => {
   await cekPerintahHandler(req, res);
 });
 
+app.get('/api/cek-perintah', async (req, res) => {
+  await cekPerintahHandler(req, res);
+});
+
 app.post('/api/cek-perintah', express.json({ limit: '1mb' }), async (req, res) => {
   await cekPerintahHandler(req, res);
 });

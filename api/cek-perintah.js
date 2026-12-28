@@ -1,5 +1,9 @@
 import { GoogleGenAI } from '@google/genai';
 
+export const config = {
+  maxDuration: 25,
+};
+
 const ALLOWED_MIME_TYPES = new Set([
   'audio/wav',
   'audio/x-wav',
@@ -10,6 +14,9 @@ const ALLOWED_MIME_TYPES = new Set([
 ]);
 
 const MAX_BASE64_LENGTH = 600000; // ~450 KB binary (klip pendek 2–4 detik)
+const PRIMARY_MODEL = 'gemini-3.5-flash-lite';
+const FALLBACK_MODEL = 'gemini-helium';
+const UPSTREAM_TIMEOUT_MS = 18000;
 
 let cachedAiClient = null;
 let cachedApiKey = null;
@@ -20,7 +27,10 @@ function getGeminiClient() {
   if (!cachedAiClient || cachedApiKey !== apiKey) {
     cachedAiClient = new GoogleGenAI({
       apiKey,
-      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      httpOptions: {
+        headers: { 'User-Agent': 'aistudio-build' },
+        timeout: UPSTREAM_TIMEOUT_MS,
+      },
     });
     cachedApiKey = apiKey;
   }
@@ -28,18 +38,12 @@ function getGeminiClient() {
 }
 
 const SYSTEM_INSTRUCTION = [
-  'Kamu adalah pendeteksi perintah suara JEDA untuk aplikasi perekam murojaah Al-Qur\'an berbahasa Indonesia.',
-  'Pengguna sering memakai masker dan headset Bluetooth TWS di tempat bising (mobil/sepeda).',
-  'Tugasmu: dengarkan klip audio pendek lalu tentukan apakah pengguna SENGAJA mengucapkan perintah jeda.',
-  'Kembalikan command="pause" HANYA jika pengguna jelas mengucapkan salah satu perintah ini:',
-  '- "jos jis" (atau pelafalan dekat: "josjis", "joss jiss", "jos gis", "jos jiz")',
-  '- "berhenti" (atau "berenti", "brenti")',
-  '- "jeda rekaman" atau "stop rekaman" atau "pause rekaman"',
-  'ATURAN KETAT ANTI-SALAH-JEDA:',
-  '- Kembalikan command="none" untuk SEMUA bacaan Al-Qur\'an berbahasa Arab, doa, dzikir, napas, batuk, suara angin/kendaraan, gumaman, atau kata yang tidak jelas.',
-  '- Jangan pernah menebak "pause" jika ragu. Jika ragu, wajib kembalikan command="none".',
-  '- Pada field "heard", tulis transkrip sangat singkat (maksimal 6 kata) dari apa yang benar-benar terdengar, atau string kosong jika hening/noise.',
-].join('\n');
+  'Pendeteksi perintah jeda perekam murojaah Indonesia (sering bermasker & TWS Bluetooth di tempat bising).',
+  'Kembalikan command="pause" HANYA jika pengguna jelas mengucapkan: "jos jis" (atau josjis/joss jiss/jos gis), "berhenti" (atau berenti/brenti), "jeda rekaman", "stop rekaman", atau "pause rekaman".',
+  'Kembalikan command="none" untuk SEMUA bacaan Al-Qur\'an berbahasa Arab, dzikir, doa, napas, batuk, suara jalan/angin, atau kata yang tidak jelas.',
+  'Jika ragu, wajib command="none".',
+  'Isi "heard" dengan transkrip singkat maksimal 5 kata (atau kosong jika hening).',
+].join(' ');
 
 const RESPONSE_SCHEMA = {
   type: 'object',
@@ -47,15 +51,56 @@ const RESPONSE_SCHEMA = {
     command: {
       type: 'string',
       enum: ['pause', 'none'],
-      description: 'pause hanya jika perintah jeda eksplisit terdengar jelas; selain itu none.',
     },
     heard: {
       type: 'string',
-      description: 'Transkrip singkat dari suara yang terdengar.',
     },
   },
   required: ['command', 'heard'],
 };
+
+async function runCommandCheck(ai, model, mimeType, audioBase64) {
+  const callPromise = ai.interactions.create({
+    model,
+    input: [
+      {
+        type: 'audio',
+        mime_type: mimeType,
+        data: audioBase64,
+      },
+      {
+        type: 'text',
+        text: 'Deteksi perintah jeda. Kembalikan JSON.',
+      },
+    ],
+    system_instruction: SYSTEM_INSTRUCTION,
+    generation_config: {
+      thinking_level: 'minimal',
+    },
+    response_format: {
+      type: 'text',
+      mime_type: 'application/json',
+      schema: RESPONSE_SCHEMA,
+    },
+    store: false,
+  });
+
+  let timer = null;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const err = new Error('Upstream Gemini timeout');
+      err.code = 'UPSTREAM_TIMEOUT';
+      reject(err);
+    }, UPSTREAM_TIMEOUT_MS);
+  });
+
+  try {
+    return await Promise.race([callPromise, timeoutPromise]);
+  } finally {
+    if (timer) clearTimeout(timer);
+    callPromise.catch(() => {});
+  }
+}
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -63,10 +108,21 @@ export default async function handler(req, res) {
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
   }
+
+  // Health/warm-up check agar container serverless siap sebelum perintah suara dikirim
+  if (req.method === 'GET') {
+    return res.status(200).json({
+      ok: true,
+      configured: Boolean(process.env.GEMINI_API_KEY),
+      model: PRIMARY_MODEL,
+    });
+  }
+
   if (req.method !== 'POST') {
     return res.status(405).json({ success: false, error: 'Gunakan metode POST.' });
   }
 
+  const startedAt = Date.now();
   const ai = getGeminiClient();
   if (!ai) {
     return res.status(503).json({
@@ -91,31 +147,22 @@ export default async function handler(req, res) {
   const rawMime = typeof body.mimeType === 'string' ? body.mimeType.split(';')[0].trim().toLowerCase() : 'audio/wav';
   const mimeType = ALLOWED_MIME_TYPES.has(rawMime) ? rawMime : 'audio/wav';
 
+  let usedModel = PRIMARY_MODEL;
   try {
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      input: [
-        {
-          type: 'audio',
-          mime_type: mimeType,
-          data: audioBase64,
-        },
-        {
-          type: 'text',
-          text: 'Dengarkan klip audio pendek ini. Kembalikan JSON sesuai skema.',
-        },
-      ],
-      system_instruction: SYSTEM_INSTRUCTION,
-      generation_config: {
-        thinking_level: 'minimal',
-      },
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: RESPONSE_SCHEMA,
-      },
-      store: false,
-    });
+    let interaction;
+    try {
+      interaction = await runCommandCheck(ai, PRIMARY_MODEL, mimeType, audioBase64);
+    } catch (firstErr) {
+      const firstStatus = typeof firstErr?.status === 'number' ? firstErr.status : 0;
+      const firstMsg = String(firstErr?.message || '');
+      // Jika model lite belum tersedia/404, coba sekali dengan gemini-helium
+      if (firstStatus === 404 || /NOT_FOUND|not found|unsupported/i.test(firstMsg)) {
+        usedModel = FALLBACK_MODEL;
+        interaction = await runCommandCheck(ai, FALLBACK_MODEL, mimeType, audioBase64);
+      } else {
+        throw firstErr;
+      }
+    }
 
     const rawText = (interaction.output_text || '').trim();
     let parsed = { command: 'none', heard: '' };
@@ -137,27 +184,40 @@ export default async function handler(req, res) {
       success: true,
       command: parsed.command,
       heard: parsed.heard,
+      model: usedModel,
+      elapsedMs: Date.now() - startedAt,
     });
   } catch (err) {
+    const elapsedMs = Date.now() - startedAt;
     const status = typeof err?.status === 'number' ? err.status : 502;
     const msg = String(err?.message || 'Gagal menghubungi server AI.');
-    console.error('Error /api/cek-perintah:', status, msg);
+    console.error('Error /api/cek-perintah:', usedModel, status, elapsedMs + 'ms', msg);
 
-    if (status === 400 || status === 403 || /API_KEY_INVALID|PERMISSION_DENIED/i.test(msg)) {
+    if (err?.code === 'UPSTREAM_TIMEOUT' || /timeout|aborted/i.test(msg)) {
+      return res.status(504).json({
+        success: false,
+        error: `Koneksi ke Gemini timeout (${(elapsedMs / 1000).toFixed(1)} dtk). Coba tes lagi.`,
+        elapsedMs,
+      });
+    }
+    if (status === 403 || /API_KEY_INVALID|PERMISSION_DENIED|UNAUTHENTICATED/i.test(msg) || (status === 400 && /api[_\s]?key/i.test(msg))) {
       return res.status(503).json({
         success: false,
-        error: 'Kunci AI server perlu diperiksa di pengaturan Secrets.',
+        error: 'Kunci GEMINI_API_KEY di Vercel tidak valid atau tidak punya izin.',
+        elapsedMs,
       });
     }
     if (status === 429 || /RESOURCE_EXHAUSTED/i.test(msg)) {
       return res.status(429).json({
         success: false,
-        error: 'Kuota server AI sedang penuh, tunggu sebentar.',
+        error: 'Kuota API Gemini sedang penuh, tunggu beberapa detik.',
+        elapsedMs,
       });
     }
     return res.status(502).json({
       success: false,
-      error: 'Server AI sedang sibuk, coba ulang beberapa detik lagi.',
+      error: `Server AI error (HTTP ${status}). Coba ulang sebentar lagi.`,
+      elapsedMs,
     });
   }
 }

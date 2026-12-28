@@ -2223,13 +2223,23 @@
     return btoa(binary);
   }
 
+  let aiWarmupDone = false;
+  function warmUpAiServer() {
+    if (aiWarmupDone || navigator.onLine === false) return;
+    aiWarmupDone = true;
+    fetch(AI_CMD_ENDPOINT, { method: 'GET', cache: 'no-store' }).catch(() => {
+      aiWarmupDone = false;
+    });
+  }
+
   async function requestAiPauseCheck(samples, sampleRate, isTestMode) {
     if (!samples || samples.length < Math.round((sampleRate || 16000) * 0.25)) {
-      return { success: false, error: 'Klip suara terlalu pendek.' };
+      return { success: false, error: 'Suara mic belum masuk (cek izin mic/TWS).' };
     }
     const audioBase64 = encodeWav16kBase64(samples, sampleRate);
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
+    const t0 = Date.now();
+    const timer = setTimeout(() => controller.abort(), 22000);
     try {
       const resp = await fetch(AI_CMD_ENDPOINT, {
         method: 'POST',
@@ -2238,20 +2248,24 @@
         signal: controller.signal,
       });
       const data = await resp.json().catch(() => null);
+      const elapsedSec = ((Date.now() - t0) / 1000).toFixed(1);
       if (!resp.ok || !data || !data.success) {
         return {
           success: false,
-          error: (data && data.error) ? data.error : `Server AI gagal (HTTP ${resp.status}).`,
+          error: (data && data.error) ? data.error : `Server AI gagal (HTTP ${resp.status}, ${elapsedSec} dtk).`,
+          elapsedSec,
         };
       }
       return {
         success: true,
         command: data.command === 'pause' ? 'pause' : 'none',
         heard: typeof data.heard === 'string' ? data.heard.trim() : '',
+        elapsedSec,
       };
     } catch (err) {
+      const elapsedSec = ((Date.now() - t0) / 1000).toFixed(1);
       if (err && err.name === 'AbortError') {
-        return { success: false, error: 'Server AI lambat/timeout (periksa sinyal).' };
+        return { success: false, error: `Timeout setelah ${elapsedSec} dtk — cek sinyal atau log Vercel.` };
       }
       return { success: false, error: 'Tidak bisa terhubung ke server AI (periksa internet).' };
     } finally {
@@ -2395,18 +2409,19 @@
     }
 
     isTestingAiCmd = true;
+    warmUpAiServer();
     renderTestAiUI();
     updatePocketVoiceUI(
-      'TES AI (2,4 DTK)',
+      'TES AI (2 DTK)',
       'bg-sky-900/90 text-sky-100 border-sky-400/60',
       'Ucap sekarang: "JOS JIS" atau "BERHENTI"...'
     );
 
-    // Jika sedang merekam, cukup ambil 2.4 detik dari ring buffer mic aktif tanpa mengganggu MediaRecorder!
+    // Jika sedang merekam, cukup ambil 2.1 detik dari ring buffer mic aktif tanpa mengganggu MediaRecorder!
     if (isRecording && !isPaused && aiRingBuf) {
       const liveTimer = setTimeout(async () => {
         if (!isTestingAiCmd) return;
-        const clip = readAiRingTail(2.5);
+        const clip = readAiRingTail(2.2);
         updatePocketVoiceUI('CEK AI...', 'bg-sky-900/90 text-sky-100 border-sky-400/60', 'Mengirim klip pendek ke server AI...');
         const res = clip ? await requestAiPauseCheck(clip.samples, clip.sampleRate, true) : { success: false, error: 'Buffer mic kosong.' };
         finishAiTestCleanup();
@@ -2414,11 +2429,11 @@
           updatePocketVoiceUI('SERVER AI', 'bg-rose-950/80 text-rose-300 border-rose-500/40', res.error);
         } else if (res.command === 'pause') {
           if (navigator.vibrate) navigator.vibrate([40, 40, 70]);
-          updatePocketVoiceUI('AI OK!', 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40', `✅ AI mendengar: "${res.heard || 'JEDA'}" → Siap menjeda otomatis!`);
+          updatePocketVoiceUI('AI OK!', 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40', `✅ AI mendengar: "${res.heard || 'JEDA'}" (${res.elapsedSec} dtk) → Siap!`);
         } else {
-          updatePocketVoiceUI('COBA LAGI', 'bg-amber-950/80 text-amber-300 border-amber-500/40', res.heard ? `AI mendengar: "${res.heard}" (bukan perintah jeda).` : 'AI mendengar hening. Coba ucap lebih dekat ke mic TWS.');
+          updatePocketVoiceUI('COBA LAGI', 'bg-amber-950/80 text-amber-300 border-amber-500/40', res.heard ? `AI mendengar: "${res.heard}" (${res.elapsedSec} dtk, bukan jeda).` : `AI mendengar hening (${res.elapsedSec} dtk). Coba lebih dekat.`);
         }
-      }, 2400);
+      }, 2000);
       aiTestCleanup = () => clearTimeout(liveTimer);
       return;
     }
@@ -2475,7 +2490,7 @@
 
       stopTimer = setTimeout(async () => {
         if (!isTestingAiCmd) return;
-        // Lepas mic segera setelah 2.4 dtk sebelum kirim ke server AI
+        // Lepas mic segera setelah 2.0 dtk sebelum kirim ke server AI
         try { if (tempProc) { tempProc.onaudioprocess = null; tempProc.disconnect(); } } catch {}
         try { if (tempGain) tempGain.disconnect(); } catch {}
         try { if (tempStream) tempStream.getTracks().forEach((t) => t.stop()); } catch {}
@@ -2497,18 +2512,18 @@
           updatePocketVoiceUI(
             'AI OK!',
             'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
-            `✅ AI mendengar: "${res.heard || 'JEDA'}" → Siap menjeda otomatis!`
+            `✅ AI mendengar: "${res.heard || 'JEDA'}" (${res.elapsedSec} dtk) → Siap!`
           );
         } else {
           updatePocketVoiceUI(
             'COBA LAGI',
             'bg-amber-950/80 text-amber-300 border-amber-500/40',
             res.heard
-              ? `AI mendengar: "${res.heard}" (bukan perintah jeda).`
-              : 'AI mendengar hening. Coba ucap "JOS JIS" / "BERHENTI" lebih dekat.'
+              ? `AI mendengar: "${res.heard}" (${res.elapsedSec} dtk, bukan jeda).`
+              : `AI mendengar hening (${res.elapsedSec} dtk). Coba ucap lebih dekat.`
           );
         }
-      }, 2400);
+      }, 2000);
     } catch {
       finishAiTestCleanup();
       updatePocketVoiceUI('IZIN DITOLAK', 'bg-rose-950/80 text-rose-300 border-rose-500/40', 'Izinkan mikrofon untuk mengetes perintah AI.');
@@ -5013,6 +5028,7 @@
     mintaWakeLockPermanen();
     perbaruiTombolFullscreen();
     pasangKontrolMediaSession();
+    warmUpAiServer();
     updatePocketVoiceUI(
       pocketVoiceEnabled ? 'STANDBY' : 'NONAKTIF',
       'bg-slate-800 text-slate-300 border-slate-700',
