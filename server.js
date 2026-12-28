@@ -17,6 +17,9 @@ app.all('/api/nasehat', async (req, res) => {
 app.use((req, res, next) => {
   const blocked = [
     '/server.js',
+    '/build.mjs',
+    '/vercel.json',
+    '/bun.lock',
     '/package.json',
     '/package-lock.json',
     '/metadata.json',
@@ -26,6 +29,7 @@ app.use((req, res, next) => {
   if (
     blocked.includes(req.path) ||
     req.path.startsWith('/api/') ||
+    req.path.startsWith('/dist/') ||
     req.path.startsWith('/node_modules/') ||
     req.path.startsWith('/.')
   ) {
@@ -43,6 +47,10 @@ app.use((req, res, next) => {
   next();
 });
 
-app.listen(PORT, HOST, () => {
-  console.log(`Fuqohak Executive Tracker running at http://${HOST}:${PORT}`);
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+  app.listen(PORT, HOST, () => {
+    console.log(`Fuqohak Executive Tracker running at http://${HOST}:${PORT}`);
+  });
+}
+
+export default app;
