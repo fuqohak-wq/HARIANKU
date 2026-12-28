@@ -199,7 +199,7 @@
             <span id="mainVoiceStatusBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 border border-slate-300">STANDBY</span>
           </div>
           <p id="mainVoiceTranscript" class="text-[11px] text-emerald-800/80 truncate mt-0.5">
-            Aktif saat merekam / mode saku: ucap <strong>"STOP"</strong> utk jeda, <strong>"NEXT"</strong> utk lanjut.
+            Aktif saat merekam / mode saku: hanya <strong>"STOP STOP"</strong> (jeda) &amp; <strong>"NEXT NEXT"</strong> (lanjut).
           </p>
         </div>
         <button id="mainVoiceToggleBtn" type="button" class="shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg shadow-sm transition">
@@ -406,8 +406,8 @@
           </span>
         </div>
         <div class="flex items-center gap-1.5 flex-wrap text-[10px] font-semibold">
-          <span class="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30">"STOP" / Tepuk 2x → Jeda</span>
-          <span class="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">"NEXT" / "Lanjut" → Lanjut</span>
+          <span class="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30">"STOP STOP" → Jeda</span>
+          <span class="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">"NEXT NEXT" → Lanjut</span>
         </div>
         <div class="space-y-1 pt-0.5">
           <div class="flex items-center justify-between text-[10px] font-mono text-slate-400">
@@ -690,10 +690,11 @@
   let voiceConflictWhileRecording = false;
   let voiceGotRealSignal = false;
   let voiceRecAudioSeenMs = 0;
-  let voiceLastHeardText = 'Menunggu suara perintah...';
-  // RMS dB double-cue detector (selalu aktif saat merekam agar tahan blokir 2 mic di Android)
+  let voiceLastHeardText = 'Menunggu "STOP STOP" / "NEXT NEXT"...';
+  // Memori ketat untuk perintah 2 kata ("stop stop" / "next next") lintas-ucapan
+  let pendingDoubleWord = null; // 'stop' | 'next' | null
+  let pendingDoubleWordAt = 0;
   let cueBaselineDb = -52;
-  let cueLastPeakTime = 0;
   let cueHighLatched = false;
   let cueArmedAfterMs = 0;
 
@@ -1690,12 +1691,63 @@
     }, delayMs);
   }
 
-  function cocokPerintahStop(teks) {
-    return /\b(stop|stopp|setop|stob|stok|top|astop|berhenti|henti|jeda|pause|paus|istirahat|tunggu|diam|cukup)\b/i.test(teks);
+  function resetPendingDoubleWord() {
+    pendingDoubleWord = null;
+    pendingDoubleWordAt = 0;
   }
 
-  function cocokPerintahNext(teks) {
-    return /\b(next|nexts|nek|neks|nes|nax|nak|net|nets|eks|teks|text|lanjut|lanjutkan|mulai|play|teruskan|sambung|jalan|terus)\b/i.test(teks);
+  function tokenisasiKataPerintah(teks) {
+    return String(teks || '')
+      .toLowerCase()
+      .replace(/[^a-z\s]/g, ' ')
+      .split(/\s+/)
+      .filter(Boolean);
+  }
+
+  function klasifikasiTokenKetat(kata) {
+    // HANYA terima tepat "stop"/"setop" atau "next"/"neks" — tidak ada kata longgar lain!
+    if (kata === 'stop' || kata === 'setop') return 'stop';
+    if (kata === 'next' || kata === 'neks') return 'next';
+    return null;
+  }
+
+  function deteksiPasanganGanda(tokens, isFinal) {
+    const now = Date.now();
+    if (pendingDoubleWord && now - pendingDoubleWordAt > 3500) {
+      resetPendingDoubleWord();
+    }
+    if (!tokens.length) return null;
+
+    // 1. Cek tepat 2 kata kembar berurutan dalam satu ucapan (mis. "stop stop" / "next next")
+    for (let i = 0; i < tokens.length - 1; i++) {
+      const a = klasifikasiTokenKetat(tokens[i]);
+      const b = klasifikasiTokenKetat(tokens[i + 1]);
+      if (a && a === b) {
+        resetPendingDoubleWord();
+        return a;
+      }
+    }
+
+    // 2. Untuk lintas-ucapan ("stop" jeda 1 dtk "stop"), HANYA proses hasil isFinal tunggal
+    if (isFinal && tokens.length === 1) {
+      const jenis = klasifikasiTokenKetat(tokens[0]);
+      if (!jenis) {
+        // Ada kata/noise lain (mis. batuk terbaca kata lain) -> reset!
+        resetPendingDoubleWord();
+        return null;
+      }
+      if (pendingDoubleWord === jenis && now - pendingDoubleWordAt <= 3500) {
+        resetPendingDoubleWord();
+        return jenis;
+      }
+      pendingDoubleWord = jenis;
+      pendingDoubleWordAt = now;
+      return 'partial:' + jenis;
+    }
+
+    // Jika hasil final berisi kata lain, reset agar noise tidak menyambung ke ucapan berikutnya
+    if (isFinal) resetPendingDoubleWord();
+    return null;
   }
 
   function eksekusiPerintahSuara(jenis, labelTerdengar) {
@@ -1703,7 +1755,8 @@
     if (now < voiceCooldownUntil) return false;
 
     if (jenis === 'pause' && isRecording && !isPaused) {
-      voiceCooldownUntil = now + 2400;
+      voiceCooldownUntil = now + 2600;
+      resetPendingDoubleWord();
       if (navigator.vibrate) navigator.vibrate([70, 50, 70]);
       mainkanBunyiKonfirmasiSuara('pause');
       updatePocketVoiceUI('JEDA DIPICU', 'bg-amber-900/80 text-amber-200 border-amber-500/50', `${labelTerdengar} → Menjeda rekaman...`);
@@ -1711,7 +1764,8 @@
       return true;
     }
     if (jenis === 'resume' && isRecording && isPaused) {
-      voiceCooldownUntil = now + 2400;
+      voiceCooldownUntil = now + 2600;
+      resetPendingDoubleWord();
       if (navigator.vibrate) navigator.vibrate([90]);
       mainkanBunyiKonfirmasiSuara('resume');
       updatePocketVoiceUI('LANJUT DIPICU', 'bg-emerald-900/80 text-emerald-200 border-emerald-500/50', `${labelTerdengar} → Melanjutkan rekaman...`);
@@ -1719,7 +1773,8 @@
       return true;
     }
     if (jenis === 'resume' && !isRecording && draftSegments.length > 0) {
-      voiceCooldownUntil = now + 2400;
+      voiceCooldownUntil = now + 2600;
+      resetPendingDoubleWord();
       if (navigator.vibrate) navigator.vibrate([90]);
       mainkanBunyiKonfirmasiSuara('resume');
       updatePocketVoiceUI('LANJUT DIPICU', 'bg-emerald-900/80 text-emerald-200 border-emerald-500/50', `${labelTerdengar} → Melanjutkan draft...`);
@@ -1729,30 +1784,45 @@
     return false;
   }
 
-  function tanganiAlternatifTranskrip(alternativesList) {
-    if (!alternativesList || !alternativesList.length) return;
+  function tanganiTranskripKetat(rawText, isFinal, confidence) {
     const now = Date.now();
     voiceLastEventAt = now;
     if (now < voiceCooldownUntil) return;
 
-    const cleanList = alternativesList.map((t) => String(t || '').toLowerCase().trim()).filter(Boolean);
-    if (!cleanList.length) return;
-    const tailPrimary = cleanList[0].split(/\s+/).slice(-4).join(' ');
+    // Abaikan hasil dengan tingkat keyakinan rendah (mis. batuk / noise ruangan)
+    if (typeof confidence === 'number' && confidence > 0 && confidence < 0.50) {
+      updatePocketVoiceUI(
+        isPaused ? 'SIAP "NEXT NEXT"' : 'MENDENGARKAN',
+        isPaused ? 'bg-amber-950/80 text-amber-300 border-amber-500/40' : 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
+        'Diabaikan (noise/kurang jelas)'
+      );
+      return;
+    }
 
-    for (const alt of cleanList) {
-      const tail = alt.split(/\s+/).slice(-4).join(' ');
-      if (isRecording && !isPaused && cocokPerintahStop(tail)) {
-        if (eksekusiPerintahSuara('pause', `Terdengar: "${tail}"`)) return;
-      }
-      if ((isPaused || (!isRecording && draftSegments.length > 0)) && cocokPerintahNext(tail)) {
-        if (eksekusiPerintahSuara('resume', `Terdengar: "${tail}"`)) return;
-      }
+    const tokens = tokenisasiKataPerintah(rawText);
+    if (!tokens.length) return;
+    const match = deteksiPasanganGanda(tokens, isFinal);
+    const preview = tokens.slice(-4).join(' ');
+
+    if (match === 'stop' && isRecording && !isPaused) {
+      if (eksekusiPerintahSuara('pause', 'Terdeteksi: "STOP STOP"')) return;
+    }
+    if (match === 'next' && (isPaused || (!isRecording && draftSegments.length > 0))) {
+      if (eksekusiPerintahSuara('resume', 'Terdeteksi: "NEXT NEXT"')) return;
+    }
+    if (match === 'partial:stop' && isRecording && !isPaused) {
+      updatePocketVoiceUI('1/2 "STOP"', 'bg-amber-800/80 text-amber-100 border-amber-400/60', 'Terdengar "STOP" (1/2) • Ucap "STOP" 1x lagi utk jeda');
+      return;
+    }
+    if (match === 'partial:next' && (isPaused || (!isRecording && draftSegments.length > 0))) {
+      updatePocketVoiceUI('1/2 "NEXT"', 'bg-emerald-800/80 text-emerald-100 border-emerald-400/60', 'Terdengar "NEXT" (1/2) • Ucap "NEXT" 1x lagi utk lanjut');
+      return;
     }
 
     updatePocketVoiceUI(
-      isPaused ? 'SIAP "NEXT"' : 'MENDENGARKAN',
+      isPaused ? 'SIAP "NEXT NEXT"' : 'MENDENGARKAN',
       isPaused ? 'bg-amber-950/80 text-amber-300 border-amber-500/40' : 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
-      `Terdengar: "${tailPrimary.slice(-36)}"`
+      `Diabaikan: "${preview.slice(-28)}"`
     );
   }
 
@@ -1778,17 +1848,12 @@
       updatePocketVoiceUI(
         pocketVoiceEnabled ? 'STANDBY' : 'NONAKTIF',
         'bg-slate-800 text-slate-300 border-slate-700',
-        pocketVoiceEnabled ? 'Siap aktif saat merekam / mode saku ("STOP" / "NEXT").' : 'Kontrol suara dimatikan.'
+        pocketVoiceEnabled ? 'Siap: hanya "STOP STOP" (jeda) & "NEXT NEXT" (lanjut).' : 'Kontrol suara dimatikan.'
       );
       return;
     }
     if (!SpeechRecognitionCtor) {
-      if (isRecording && !isPaused) {
-        voiceConflictWhileRecording = true;
-        updatePocketVoiceUI('MODE CADANGAN', 'bg-amber-950/80 text-amber-300 border-amber-500/40', 'Tepuk/ucap "STOP!" 2x cepat untuk jeda.');
-      } else {
-        updatePocketVoiceUI('TDK DIDUKUNG', 'bg-rose-950/80 text-rose-300 border-rose-500/40', 'Browser tidak mendukung SpeechRecognition. Gunakan tombol/ketuk 2x.');
-      }
+      updatePocketVoiceUI('TDK DIDUKUNG', 'bg-rose-950/80 text-rose-300 border-rose-500/40', 'Browser tidak mendukung SpeechRecognition. Gunakan tombol/ketuk 2x.');
       return;
     }
     if (isVoiceListening) return;
@@ -1798,10 +1863,10 @@
     try {
       const recog = new SpeechRecognitionCtor();
       recog.lang = 'id-ID';
-      // continuous=false + auto-restart jauh lebih stabil di Android Chrome agar tidak membeku diam
       recog.continuous = false;
       recog.interimResults = true;
-      recog.maxAlternatives = 5;
+      // maxAlternatives=1 agar tidak menebak kata ngawur dari batuk/noise!
+      recog.maxAlternatives = 1;
 
       recog.onstart = () => {
         isVoiceListening = true;
@@ -1810,24 +1875,21 @@
         voiceRecAudioSeenMs = 0;
         if (!isRecording || isPaused) {
           updatePocketVoiceUI(
-            'SIAP "NEXT"',
+            'SIAP "NEXT NEXT"',
             'bg-amber-950/80 text-amber-300 border-amber-500/40',
-            'Mic suara aktif • Katakan "NEXT" / "Lanjut" utk menyambung.'
+            'Hanya ucap "NEXT NEXT" utk lanjut (batuk/noise diabaikan).'
           );
         } else {
           updatePocketVoiceUI(
             'MENDENGARKAN',
             'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
-            'Ucap "STOP" / tepuk / ketuk HP 2x tegas untuk jeda.'
+            'Hanya ucap "STOP STOP" utk jeda (noise/kata lain diabaikan).'
           );
         }
       };
 
       recog.onaudiostart = () => {
         voiceLastEventAt = Date.now();
-        if (isPaused || !isRecording) {
-          updatePocketVoiceUI('SIAP "NEXT"', 'bg-amber-950/80 text-amber-300 border-amber-500/40', 'Mic siap • Katakan "NEXT" atau "Lanjut" sekarang...');
-        }
       };
 
       recog.onsoundstart = () => {
@@ -1838,11 +1900,6 @@
       recog.onspeechstart = () => {
         voiceLastEventAt = Date.now();
         voiceGotRealSignal = true;
-        updatePocketVoiceUI(
-          isPaused ? 'MENDENGAR...' : 'MENDENGAR...',
-          'bg-emerald-900/80 text-emerald-200 border-emerald-400/60',
-          isPaused ? 'Suara terdeteksi... mengenali "NEXT"...' : 'Suara terdeteksi... mengenali "STOP"...'
-        );
       };
 
       recog.onresult = (event) => {
@@ -1851,12 +1908,10 @@
         voiceConflictWhileRecording = false;
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const res = event.results[i];
-          if (!res) continue;
-          const alts = [];
-          for (let k = 0; k < res.length; k++) {
-            if (res[k] && res[k].transcript) alts.push(res[k].transcript);
-          }
-          if (alts.length) tanganiAlternatifTranskrip(alts);
+          if (!res || !res[0] || !res[0].transcript) continue;
+          const txt = res[0].transcript;
+          const conf = typeof res[0].confidence === 'number' ? res[0].confidence : 0;
+          tanganiTranskripKetat(txt, !!res.isFinal, conf);
         }
       };
 
@@ -1873,12 +1928,11 @@
         }
         if (err === 'audio-capture' && isRecording && !isPaused) {
           voiceConflictWhileRecording = true;
-          cueArmedAfterMs = Date.now() + 900;
-          updatePocketVoiceUI('TEPUK / STOP! 2x', 'bg-amber-950/80 text-amber-300 border-amber-500/50', 'HP kunci 2 mic: tepuk / ketuk HP / ucap "STOP!" 2x utk Jeda.');
+          updatePocketVoiceUI('MIC REKAM AKTIF', 'bg-slate-800 text-amber-300 border-amber-500/30', 'HP kunci 2 mic saat rekam. Ketuk 2x utk jeda, lalu ucap "NEXT NEXT".');
           return;
         }
         if (err === 'network') {
-          updatePocketVoiceUI('OFFLINE', 'bg-slate-800 text-amber-300 border-amber-500/30', 'Voice butuh internet • Tepuk/ketuk HP 2x tetap aktif utk Jeda.');
+          updatePocketVoiceUI('OFFLINE', 'bg-slate-800 text-amber-300 border-amber-500/30', 'Voice butuh internet. Gunakan tombol ketuk 2x.');
         }
       };
 
@@ -1896,8 +1950,7 @@
       isVoiceListening = false;
       if (isRecording && !isPaused) {
         voiceConflictWhileRecording = true;
-        cueArmedAfterMs = Date.now() + 1500;
-        updatePocketVoiceUI('MODE CADANGAN', 'bg-amber-950/80 text-amber-300 border-amber-500/40', 'Tepuk/ucap "STOP!" 2x keras utk jeda, lalu ucap "NEXT" utk lanjut.');
+        updatePocketVoiceUI('MIC REKAM AKTIF', 'bg-slate-800 text-amber-300 border-amber-500/40', 'HP kunci 2 mic saat rekam. Ketuk 2x utk jeda, lalu ucap "NEXT NEXT".');
       } else {
         schedulePocketVoiceRestart(700);
       }
@@ -2124,9 +2177,7 @@
         }
         if (pocketMicDbText) pocketMicDbText.textContent = `+${Math.round(relDb)} dB`;
         if (pocketMicMeterText) {
-          pocketMicMeterText.textContent = cueLastPeakTime > 0 && Date.now() - cueLastPeakTime <= 1450
-            ? '⚡ 1/2 terdeteksi! Ulangi 1x lagi utk Jeda'
-            : (relDb >= 4 ? '🎤 Mic merekam suara aktif' : '💤 Mic aktif (hening)');
+          pocketMicMeterText.textContent = relDb >= 4 ? '🎤 Mic merekam suara aktif' : '💤 Mic aktif (hening)';
         }
 
         const now = Date.now();
@@ -2147,38 +2198,13 @@
             } catch {}
             isVoiceListening = false;
             updatePocketVoiceUI(
-              'TEPUK / STOP! 2x',
-              'bg-amber-950/80 text-amber-300 border-amber-500/50',
-              'HP blokir 2 mic saat rekam. Tepuk / ketuk HP / ucap "STOP!" 2x utk Jeda • Saat jeda, ucap "NEXT".'
+              'MIC REKAM AKTIF',
+              'bg-slate-800 text-amber-300 border-amber-500/40',
+              'HP blokir 2 mic saat rekam. Ketuk 2x utk Jeda, lalu ucap "NEXT NEXT" utk lanjut.'
             );
           }
         }
-
-        // Detektor RMS dB 2x ketukan/tepukan/"STOP! STOP!" — SELALU aktif saat merekam!
-        if (pocketVoiceEnabled && isRecording && !isPaused && now > cueArmedAfterMs && now > voiceCooldownUntil) {
-          if (cueLastPeakTime > 0 && now - cueLastPeakTime > 1450) {
-            cueLastPeakTime = 0;
-          }
-          const isSharpSpike = relDb >= 10 && db >= -34;
-          if (!cueHighLatched && isSharpSpike) {
-            cueHighLatched = true;
-            const gap = now - cueLastPeakTime;
-            if (cueLastPeakTime > 0 && gap >= 190 && gap <= 1450) {
-              cueLastPeakTime = 0;
-              eksekusiPerintahSuara('pause', 'Tepuk/Suara 2x terdeteksi');
-            } else {
-              cueLastPeakTime = now;
-              if (navigator.vibrate) navigator.vibrate(30);
-              updatePocketVoiceUI(
-                '1/2 • ULANGI!',
-                'bg-amber-800/90 text-amber-100 border-amber-400/70',
-                'Terdeteksi 1/2! Tepuk / ketuk / ucap "STOP!" 1x lagi utk Jeda...'
-              );
-            }
-          } else if (cueHighLatched && relDb < 5) {
-            cueHighLatched = false;
-          }
-        }
+        // Pemicu noise/tepuk/suara keras dinonaktifkan agar batuk & noise tidak pernah memicu jeda/lanjut.
       }
       draw();
     } catch {}
@@ -2338,7 +2364,7 @@
       perbaruiTampilanRecorderUI();
       inisialisasiAudioVisualizer(stream);
       cueArmedAfterMs = Date.now() + 1800;
-      cueLastPeakTime = 0;
+      resetPendingDoubleWord();
       cueHighLatched = false;
       if (pocketVoiceEnabled) {
         voiceConflictWhileRecording = false;
@@ -2448,7 +2474,7 @@
       tampilkanStatus('🔴 Rekaman Dilanjutkan!', 'Mikrofon kembali aktif & audio terus tersimpan otomatis.', 'bg-emerald-50 border-emerald-200 text-emerald-700');
 
       cueArmedAfterMs = Date.now() + 1800;
-      cueLastPeakTime = 0;
+      resetPendingDoubleWord();
       cueHighLatched = false;
       if (pocketVoiceEnabled) {
         voiceConflictWhileRecording = false;
