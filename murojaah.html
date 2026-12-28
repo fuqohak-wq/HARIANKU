@@ -712,6 +712,7 @@
   let isTestingJosJis = false;
   let jjTestCleanup = null;
   let jjTestDeadline = 0;
+  let jjTestDiag = null;
   let jjState = 'idle'; // 'idle' | 'jos_v' | 'jos_s' | 'gap' | 'jis_v' | 'jis_s'
   let jjQuietMs = 0;
   let jjS1 = null;
@@ -2119,9 +2120,9 @@
   }
 
   function analyzeJosJisFrame(freqData, sampleRate) {
-    const lowDb = jjBandDb(freqData, sampleRate, 260, 920);    // Vokal O/F1+F2 rendah
-    const midHiDb = jjBandDb(freqData, sampleRate, 1500, 2450); // Kecerahan F2 vokal I
-    const sibDb = jjBandDb(freqData, sampleRate, 2500, 3950);   // Desis huruf S tajam
+    const lowDb = jjBandDb(freqData, sampleRate, 260, 920);     // Vokal O / F1+F2 rendah
+    const midHiDb = jjBandDb(freqData, sampleRate, 1400, 2350); // Kecerahan F2 vokal I
+    const sibDb = jjBandDb(freqData, sampleRate, 2650, 6200);   // Desis S murni tanpa bocor vokal I (auto-clamp TWS 16/8 kHz)
     return {
       lowDb,
       midHiDb,
@@ -2129,6 +2130,18 @@
       brightDb: midHiDb - lowDb,
       sibDbRel: sibDb - lowDb,
     };
+  }
+
+  function jjStageRank(st) {
+    const order = { idle: 0, jos_v: 1, jos_s: 2, gap: 3, jis_v: 4, jis_s: 5 };
+    return order[st] || 0;
+  }
+
+  function jjMarkStage(st) {
+    if (!jjTestDiag) return;
+    if (jjStageRank(st) > jjStageRank(jjTestDiag.maxStage)) {
+      jjTestDiag.maxStage = st;
+    }
   }
 
   function resetJosJisState() {
@@ -2177,6 +2190,8 @@
       jjTestCleanup = null;
       fn();
     }
+    const diag = jjTestDiag;
+    jjTestDiag = null;
     isTestingJosJis = false;
     resetJosJisState();
     renderTestJosJisUI();
@@ -2188,10 +2203,21 @@
         `✅ "JOS JIS" terdeteksi! (ΔO→I +${detectedMeta.dBright.toFixed(1)} dB, S +${Math.round(detectedMeta.j2)} dB) — siap dipakai!`
       );
     } else if (detectedMeta === false) {
+      const stageMap = {
+        idle: 'diam/awal',
+        jos_v: 'vokal JOS',
+        jos_s: 'desis JOS',
+        gap: 'jeda',
+        jis_v: 'vokal JIS',
+        jis_s: 'desis JIS',
+      };
+      const detail = diag
+        ? ` (${stageMap[diag.maxStage] || diag.maxStage} | Mic +${Math.round(diag.peakRelDb)}dB | S-rel ${Math.round(diag.peakSibRel)}dB | S+${Math.round(diag.peakSibJump)}dB${diag.lastDBright !== null ? ` | Δ${diag.lastDBright >= 0 ? '+' : ''}${diag.lastDBright.toFixed(1)}dB` : ''} | ${Math.round((diag.sr || 0) / 1000)}kHz)`
+        : '';
       updatePocketVoiceUI(
         'COBA LAGI',
         'bg-amber-950/80 text-amber-300 border-amber-500/40',
-        'Belum jelas "JOS JIS". Ucap santai dengan desis "S" jelas: "JOOSS ... JIIISS".'
+        `Belum terbaca "JOS JIS".${detail}`
       );
     }
     if (isPaused && pocketVoiceEnabled) {
@@ -2242,12 +2268,18 @@
     }
 
     const f = analyzeJosJisFrame(freqData, sampleRate);
+    if (isTestingJosJis && jjTestDiag) {
+      jjTestDiag.sr = sampleRate || 48000;
+      if (relDb > jjTestDiag.peakRelDb) jjTestDiag.peakRelDb = relDb;
+      if (f.sibDbRel > jjTestDiag.peakSibRel && relDb >= 4.0) jjTestDiag.peakSibRel = f.sibDbRel;
+    }
 
     if (jjState === 'idle') {
-      if (relDb < 7.0) {
+      if (relDb < 5.5) {
         jjQuietMs += dt;
-      } else if (f.lowDb > -78 && f.sibDbRel <= -2.0 && (isTestingJosJis || jjQuietMs >= 70)) {
+      } else if (f.lowDb > -82 && f.sibDbRel <= 0.5 && (isTestingJosJis || jjQuietMs >= 70)) {
         jjState = 'jos_v';
+        jjMarkStage('jos_v');
         jjS1 = {
           start: now,
           lastVoice: now,
@@ -2268,22 +2300,26 @@
 
     if (jjState === 'jos_v') {
       const dur = now - jjS1.start;
-      if (dur > 380) {
+      if (dur > 680) {
         jjState = 'idle';
         jjS1 = null;
         jjQuietMs = 0;
         return;
       }
       const sibJump = f.sibDbRel - jjS1.sibMin;
-      if (f.sibDb > -80 && sibJump >= 7.0 && f.sibDbRel >= -11.5 && dur >= 45) {
+      if (isTestingJosJis && jjTestDiag && sibJump > jjTestDiag.peakSibJump) jjTestDiag.peakSibJump = sibJump;
+      if (f.sibDb > -86 && sibJump >= 5.5 && f.sibDbRel >= -17.5 && dur >= 40) {
         jjS1.sStart = now;
         jjS1.sEnd = now;
         jjS1.sibJumpMax = sibJump;
+        jjS1.sPeakDb = f.sibDb;
+        jjS1.sPeakRel = f.sibDbRel;
         jjState = 'jos_s';
-      } else if (f.lowDb > -78 && f.sibDbRel <= -1.5 && relDb >= 4.5) {
+        jjMarkStage('jos_s');
+      } else if (f.lowDb > -82 && f.sibDbRel <= 0.5 && relDb >= 3.5) {
         jjS1.lastVoice = now;
         updateJjVowelAvg(jjS1, f);
-      } else if (now - jjS1.lastVoice > 120) {
+      } else if (now - jjS1.lastVoice > 140) {
         jjState = 'idle';
         jjS1 = null;
         jjQuietMs = 0;
@@ -2293,24 +2329,33 @@
 
     if (jjState === 'jos_s') {
       const sibJump = f.sibDbRel - jjS1.sibMin;
-      if (now - jjS1.sStart > 450) {
+      if (isTestingJosJis && jjTestDiag && sibJump > jjTestDiag.peakSibJump) jjTestDiag.peakSibJump = sibJump;
+      if (now - jjS1.sStart > 550) {
         jjState = 'idle';
         jjS1 = null;
         jjQuietMs = 0;
         return;
       }
-      if (f.sibDb > -82 && sibJump >= 4.5 && f.sibDbRel >= -13.0) {
+      const stillS =
+        f.sibDb > -88 &&
+        f.sibDb >= jjS1.sPeakDb - 7.5 &&
+        f.sibDbRel >= jjS1.sPeakRel - 8.5 &&
+        f.sibDbRel >= -19.0;
+      if (stillS) {
         jjS1.sEnd = now;
         if (sibJump > jjS1.sibJumpMax) jjS1.sibJumpMax = sibJump;
+        if (f.sibDb > jjS1.sPeakDb) jjS1.sPeakDb = f.sibDb;
+        if (f.sibDbRel > jjS1.sPeakRel) jjS1.sPeakRel = f.sibDbRel;
       } else {
         const sDur = (jjS1.sEnd - jjS1.sStart) + dt;
-        if (sDur < 35 || jjS1.sibJumpMax < 7.5) {
+        if (sDur < 30 || jjS1.sibJumpMax < 6.0) {
           jjState = 'idle';
           jjS1 = null;
           jjQuietMs = 0;
           return;
         }
         jjGapAt = now;
+        jjMarkStage('gap');
         if (isTestingJosJis) {
           if (navigator.vibrate) navigator.vibrate(25);
           updatePocketVoiceUI(
@@ -2320,8 +2365,9 @@
           );
         }
         // Dukung pengucapan cepat "josjis" tanpa jeda maupun "jos ... jis"
-        if (f.lowDb > -78 && f.sibDbRel <= -2.0 && relDb >= 5.5) {
+        if (f.lowDb > -82 && f.sibDbRel <= 0.5 && relDb >= 4.5) {
           jjState = 'jis_v';
+          jjMarkStage('jis_v');
           jjS2 = {
             start: now,
             lastVoice: now,
@@ -2341,7 +2387,7 @@
     }
 
     if (jjState === 'gap') {
-      if (now - jjGapAt > 950) {
+      if (now - jjGapAt > 1100) {
         jjState = 'idle';
         jjS1 = null;
         jjQuietMs = 0;
@@ -2349,13 +2395,14 @@
           updatePocketVoiceUI(
             'TES JOS JIS',
             'bg-sky-900/90 text-sky-100 border-sky-400/60',
-            'Jeda terlalu lama. Ucap ulang: "JOS ... JIS" (±0,5 dtk).'
+            'Jeda terlalu lama. Ucap ulang: "JOS ... JIS".'
           );
         }
         return;
       }
-      if (f.lowDb > -78 && f.sibDbRel <= -2.0 && relDb >= 5.5) {
+      if (f.lowDb > -82 && f.sibDbRel <= 0.5 && relDb >= 4.5) {
         jjState = 'jis_v';
+        jjMarkStage('jis_v');
         jjS2 = {
           start: now,
           lastVoice: now,
@@ -2373,7 +2420,7 @@
 
     if (jjState === 'jis_v') {
       const dur = now - jjS2.start;
-      if (dur > 380) {
+      if (dur > 680) {
         jjState = 'idle';
         jjS1 = null;
         jjS2 = null;
@@ -2381,15 +2428,19 @@
         return;
       }
       const sibJump = f.sibDbRel - jjS2.sibMin;
-      if (f.sibDb > -80 && sibJump >= 7.0 && f.sibDbRel >= -11.5 && dur >= 40) {
+      if (isTestingJosJis && jjTestDiag && sibJump > jjTestDiag.peakSibJump) jjTestDiag.peakSibJump = sibJump;
+      if (f.sibDb > -86 && sibJump >= 5.5 && f.sibDbRel >= -17.5 && dur >= 35) {
         jjS2.sStart = now;
         jjS2.sEnd = now;
         jjS2.sibJumpMax = sibJump;
+        jjS2.sPeakDb = f.sibDb;
+        jjS2.sPeakRel = f.sibDbRel;
         jjState = 'jis_s';
-      } else if (f.lowDb > -78 && f.sibDbRel <= -1.5 && relDb >= 4.5) {
+        jjMarkStage('jis_s');
+      } else if (f.lowDb > -82 && f.sibDbRel <= 0.5 && relDb >= 3.5) {
         jjS2.lastVoice = now;
         updateJjVowelAvg(jjS2, f);
-      } else if (now - jjS2.lastVoice > 120) {
+      } else if (now - jjS2.lastVoice > 140) {
         jjState = 'idle';
         jjS1 = null;
         jjS2 = null;
@@ -2400,16 +2451,24 @@
 
     if (jjState === 'jis_s') {
       const sibJump = f.sibDbRel - jjS2.sibMin;
-      if (now - jjS2.sStart > 450) {
+      if (isTestingJosJis && jjTestDiag && sibJump > jjTestDiag.peakSibJump) jjTestDiag.peakSibJump = sibJump;
+      if (now - jjS2.sStart > 550) {
         jjState = 'idle';
         jjS1 = null;
         jjS2 = null;
         jjQuietMs = 0;
         return;
       }
-      if (f.sibDb > -82 && sibJump >= 4.5 && f.sibDbRel >= -13.0) {
+      const stillS =
+        f.sibDb > -88 &&
+        f.sibDb >= jjS2.sPeakDb - 7.5 &&
+        f.sibDbRel >= jjS2.sPeakRel - 8.5 &&
+        f.sibDbRel >= -19.0;
+      if (stillS) {
         jjS2.sEnd = now;
         if (sibJump > jjS2.sibJumpMax) jjS2.sibJumpMax = sibJump;
+        if (f.sibDb > jjS2.sPeakDb) jjS2.sPeakDb = f.sibDb;
+        if (f.sibDbRel > jjS2.sPeakRel) jjS2.sPeakRel = f.sibDbRel;
         return;
       }
       const sDur = (jjS2.sEnd - jjS2.sStart) + dt;
@@ -2417,10 +2476,11 @@
       const b2 = jjS2.midHi - jjS2.low;
       const dBright = b2 - b1;
       const meta = { dBright, j1: jjS1.sibJumpMax, j2: jjS2.sibJumpMax, sDur };
+      if (isTestingJosJis && jjTestDiag) jjTestDiag.lastDBright = dBright;
       resetJosJisState();
 
       // Wajib dua desis S jelas + kontras vokal O -> I (kebal "an-nas.. an-nas", "al-waswas", dll.)
-      const valid = sDur >= 35 && meta.j1 >= 7.5 && meta.j2 >= 7.5 && dBright >= 2.5;
+      const valid = sDur >= 30 && meta.j1 >= 6.0 && meta.j2 >= 6.0 && dBright >= 2.0;
       if (isTestingJosJis) {
         if (valid) {
           finishJosJisTest(meta);
@@ -2428,7 +2488,7 @@
           updatePocketVoiceUI(
             'COBA LAGI',
             'bg-amber-950/80 text-amber-300 border-amber-500/40',
-            `Hampir! Beda O→I ${dBright >= 0 ? '+' : ''}${dBright.toFixed(1)} dB. Coba lebih jelas "JOOSS ... JIIISS".`
+            `Hampir! ΔO→I ${dBright >= 0 ? '+' : ''}${dBright.toFixed(1)} dB | S1 +${Math.round(meta.j1)} dB | S2 +${Math.round(meta.j2)} dB. Coba ucap "JOS ... JIS" lagi.`
           );
         }
         return;
@@ -2468,13 +2528,21 @@
       return;
     }
     resetJosJisState();
+    jjTestDiag = {
+      maxStage: 'idle',
+      peakRelDb: 0,
+      peakSibRel: -100,
+      peakSibJump: 0,
+      lastDBright: null,
+      sr: 0,
+    };
     jjTestDeadline = Date.now() + 9000;
     isTestingJosJis = true;
     renderTestJosJisUI();
     updatePocketVoiceUI(
       'TES JOS JIS',
       'bg-sky-900/90 text-sky-100 border-sky-400/60',
-      'Ucap santai sekarang: "JOS ... JIS" (desis S jelas)...'
+      'Ucap sekarang: "JOS ... JIS" (boleh santai atau agak panjang)...'
     );
 
     if (isRecording && !isPaused && visualizerRafId) return;
@@ -2489,6 +2557,9 @@
       });
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       tempCtx = new AudioCtx();
+      if (tempCtx.state === 'suspended') {
+        tempCtx.resume().catch(() => {});
+      }
       const src = tempCtx.createMediaStreamSource(tempStream);
       const analyser = tempCtx.createAnalyser();
       analyser.fftSize = 1024;
@@ -2497,7 +2568,8 @@
       const freq = new Uint8Array(analyser.frequencyBinCount);
       const td = new Float32Array(analyser.fftSize);
       let lastT = Date.now();
-      let baseDb = -52;
+      let baseDb = -62;
+      let hasBaseDb = false;
 
       jjTestCleanup = () => {
         if (tempRaf) cancelAnimationFrame(tempRaf);
@@ -2515,9 +2587,15 @@
         for (let i = 0; i < td.length; i++) sumSq += td[i] * td[i];
         const rms = Math.sqrt(sumSq / td.length);
         const db = 20 * Math.log10(Math.max(rms, 1e-5));
-        if (db < baseDb) baseDb = baseDb * 0.85 + db * 0.15;
-        else if (db < baseDb + 10) baseDb = baseDb * 0.99 + db * 0.01;
-        baseDb = Math.min(-24, Math.max(-72, baseDb));
+        if (!hasBaseDb) {
+          baseDb = Math.min(-28, Math.max(-75, db));
+          hasBaseDb = true;
+        } else if (db < baseDb) {
+          baseDb = baseDb * 0.85 + db * 0.15;
+        } else if (db < baseDb + 10) {
+          baseDb = baseDb * 0.99 + db * 0.01;
+        }
+        baseDb = Math.min(-24, Math.max(-75, baseDb));
         const relDb = Math.max(0, db - baseDb);
         const now = Date.now();
         const dt = Math.min(100, Math.max(0, now - lastT));
