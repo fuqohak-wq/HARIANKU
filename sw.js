@@ -32,7 +32,7 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('fetch', event => {
   // Eksplisit: Bypass dan alirkan langsung seluruh request API Google Apps Script tanpa intervensi cache
-  if (event.request.url.includes('script.google.com') || event.request.url.includes('script.googleusercontent.com')) {
+  if (event.request.url.includes('script.google.com') || event.request.url.includes('script.googleusercontent.com') || event.request.url.includes('/api/')) {
     event.respondWith(fetch(event.request));
     return;
   }
