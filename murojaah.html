@@ -199,15 +199,12 @@
             <span id="mainVoiceStatusBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 border border-slate-300">STANDBY</span>
           </div>
           <p id="mainVoiceTranscript" class="text-[11px] text-emerald-800/80 leading-snug mt-0.5">
-            Ucap <strong>"BERHENTI"</strong> utk jeda • <strong>"LANJUT"</strong> utk lanjut. Sentuhan TWS diabaikan.
+            <strong>Siul pendek</strong> (1×) utk jeda • Ucap <strong>"LANJUT"</strong> utk lanjut. Sentuhan TWS diabaikan.
           </p>
         </div>
         <div class="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
-          <button id="mainTrainPauseBtn" type="button" class="bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition" title="Latih 3x ucapan 'BERHENTI' utk cadangan offline saat Android memblokir mic ke-2">
-            🎯 Latih BERHENTI
-          </button>
-          <button id="mainClearPauseBtn" type="button" class="hidden bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-700 border border-slate-300 text-[11px] font-bold px-2 py-1.5 rounded-lg transition" title="Hapus data latihan BERHENTI">
-            ✕
+          <button id="mainTestWhistleBtn" type="button" class="bg-sky-100 hover:bg-sky-200 text-sky-900 border border-sky-300 text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition" title="Tes siulan pendek sebelum merekam">
+            🎵 Tes Siul
           </button>
           <button id="mainVoiceToggleBtn" type="button" class="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg shadow-sm transition">
             🎙️ Suara: ON
@@ -420,20 +417,15 @@
         </div>
         <div class="flex items-center justify-between gap-1.5 flex-wrap text-[10px] font-semibold">
           <div class="flex items-center gap-1.5 flex-wrap">
-            <span class="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30">"BERHENTI" → Jeda</span>
+            <span class="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30">🎵 Siul Pendek → Jeda</span>
             <span class="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">"LANJUT" → Lanjut</span>
           </div>
-          <div class="flex items-center gap-1">
-            <button id="pocketTrainPauseBtn" data-pocket-btn="true" type="button" class="px-2 py-0.5 rounded-md bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/40 font-bold transition">
-              🎯 Latih BERHENTI
-            </button>
-            <button id="pocketClearPauseBtn" data-pocket-btn="true" type="button" class="hidden px-1.5 py-0.5 rounded-md bg-slate-800 hover:bg-rose-900/70 text-slate-300 hover:text-rose-200 border border-slate-600 font-bold transition" title="Hapus data latihan">
-              ✕
-            </button>
-          </div>
+          <button id="pocketTestWhistleBtn" data-pocket-btn="true" type="button" class="px-2 py-0.5 rounded-md bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/40 font-bold transition">
+            🎵 Tes Siul
+          </button>
         </div>
         <div class="text-[10px] text-emerald-300/90 bg-emerald-500/10 border border-emerald-500/20 rounded-lg px-2.5 py-1 font-medium">
-          🛡️ Sentuhan/gesekan TWS diabaikan • Cadangan lokal 180–3600 Hz (TWS)
+          🛡️ Anti-bacaan Qur'an &amp; anti-sentuhan TWS • Jalan offline di mic TWS
         </div>
         <div class="space-y-1 pt-0.5">
           <div class="flex items-center justify-between text-[10px] font-mono text-slate-400">
@@ -445,7 +437,7 @@
           </div>
         </div>
         <p id="pocketVoiceTranscript" class="text-[10px] text-slate-300 font-mono leading-snug">
-          Menunggu "BERHENTI" / "LANJUT"...
+          Siap: siul pendek utk jeda, ucap "LANJUT" utk lanjut.
         </p>
       </div>
 
@@ -593,8 +585,7 @@
 
   const mainVoiceStatusBadge = document.getElementById('mainVoiceStatusBadge');
   const mainVoiceTranscript = document.getElementById('mainVoiceTranscript');
-  const mainTrainPauseBtn = document.getElementById('mainTrainPauseBtn');
-  const mainClearPauseBtn = document.getElementById('mainClearPauseBtn');
+  const mainTestWhistleBtn = document.getElementById('mainTestWhistleBtn');
   const mainVoiceToggleBtn = document.getElementById('mainVoiceToggleBtn');
 
   const pocketLockScreen = document.getElementById('pocketLockScreen');
@@ -602,8 +593,7 @@
   const pocketTimer = document.getElementById('pocketTimer');
   const pocketVoiceStatusBadge = document.getElementById('pocketVoiceStatusBadge');
   const pocketVoiceLangBtn = document.getElementById('pocketVoiceLangBtn');
-  const pocketTrainPauseBtn = document.getElementById('pocketTrainPauseBtn');
-  const pocketClearPauseBtn = document.getElementById('pocketClearPauseBtn');
+  const pocketTestWhistleBtn = document.getElementById('pocketTestWhistleBtn');
   const pocketVoiceTranscript = document.getElementById('pocketVoiceTranscript');
   const pocketMicMeterText = document.getElementById('pocketMicMeterText');
   const pocketMicDbText = document.getElementById('pocketMicDbText');
@@ -713,31 +703,25 @@
   let pocketVoiceEnabled = localStorage.getItem('murojaah_pocket_voice_enabled') !== '0';
   // Default id-ID untuk perintah pendek Indonesia ("BERHENTI" / "LANJUT")
   let pocketVoiceLang = localStorage.getItem('murojaah_pocket_voice_lang_v2') || 'id-ID';
-  // Bersihkan voiceprint v1 (16-band rata tanpa CMN yang kurang akurat di TWS)
-  try { localStorage.removeItem('murojaah_stop_voiceprint_v1'); } catch {}
-  // Voiceprint v2 Bluetooth-safe: 4-slice x 12-band (180–3600 Hz) + CMN + Margin Anti-Bacaan Al-Qur'an
-  const BERHENTI_VP_KEY = 'murojaah_berhenti_vp_v2';
-  let berhentiVp = null;
+  // Bersihkan data voiceprint lama (tidak lagi diperlukan — kini pakai deteksi siul nada murni!)
   try {
-    const raw = JSON.parse(localStorage.getItem(BERHENTI_VP_KEY) || 'null');
-    if (raw && Array.isArray(raw.vec48) && raw.vec48.length === 48 && Array.isArray(raw.env4) && raw.env4.length === 4) {
-      berhentiVp = raw;
-    }
+    localStorage.removeItem('murojaah_stop_voiceprint_v1');
+    localStorage.removeItem('murojaah_berhenti_vp_v2');
   } catch {}
-  let isTrainingBerhenti = false;
-  let bVpTrainSamples = [];
-  let bVpTrainDeadline = 0;
-  let bVpTrainCleanup = null;
-  let bVpInUtt = false;
-  let bVpUttStart = 0;
-  let bVpLastActive = 0;
-  let bVpPeakDb = 0;
-  let bVpFrames = [];
-  let bVpNegVec = null;
-  let bVpNegCount = 0;
-  let bVpMatch1At = 0;
-  let bVpCooldownUntil = 0;
-  let bVpLastScoreText = '';
+  // State deteksi siul pendek (pure tone 850–3200 Hz, aman utk mic TWS & kebal bacaan Al-Qur'an!)
+  let isTestingWhistle = false;
+  let whistleTestCleanup = null;
+  let whistleTestDeadline = 0;
+  let whistleRunStart = 0;
+  let whistleLastActive = 0;
+  let whistleLastHz = 0;
+  let whistlePeakPurity = 0;
+  let whistleCooldownUntil = 0;
+  let whistlePendingTimer = null;
+  let whistlePendingVoiceMs = 0;
+  let whistlePendingMeta = null;
+  let whistleIgnoredHz = 0;
+  let whistleIgnoredUntil = 0;
   let voiceRecognition = null;
   let isVoiceListening = false;
   let isVoiceRestartBlocked = false;
@@ -748,7 +732,7 @@
   let voiceConflictWhileRecording = false;
   let voiceGotRealSignal = false;
   let voiceRecAudioSeenMs = 0;
-  let voiceLastHeardText = 'Menunggu "BERHENTI" / "LANJUT"...';
+  let voiceLastHeardText = 'Siap: siul pendek utk jeda, ucap "LANJUT" utk lanjut.';
   // Memori ketat untuk perintah 2 kata ("stop stop" / "next next") lintas-ucapan
   let pendingDoubleWord = null; // 'stop' | 'next' | null
   let pendingDoubleWordAt = 0;
@@ -1691,8 +1675,9 @@
     if (mainVoiceStatusBadge) {
       mainVoiceStatusBadge.textContent = stateLabel;
       let lightCls = 'bg-slate-200 text-slate-600 border-slate-300';
-      if (/MENDENGARKAN|SIAP|LANJUT|LOKAL/.test(stateLabel)) lightCls = 'bg-emerald-100 text-emerald-800 border-emerald-300';
-      else if (/JEDA|DIBLOKIR|CADANGAN|DIPAKAI|OFFLINE/.test(stateLabel)) lightCls = 'bg-amber-100 text-amber-800 border-amber-300';
+      if (/MENDENGARKAN|SIAP|LANJUT|SIUL OK/.test(stateLabel)) lightCls = 'bg-emerald-100 text-emerald-800 border-emerald-300';
+      else if (/TES SIUL/.test(stateLabel)) lightCls = 'bg-sky-100 text-sky-800 border-sky-300';
+      else if (/SIUL TERDETEKSI|COBA LAGI|JEDA|DIBLOKIR|CADANGAN|DIPAKAI|OFFLINE/.test(stateLabel)) lightCls = 'bg-amber-100 text-amber-800 border-amber-300';
       else if (/DITOLAK|TDK/.test(stateLabel)) lightCls = 'bg-rose-100 text-rose-800 border-rose-300';
       mainVoiceStatusBadge.className = `text-[10px] font-bold px-2 py-0.5 rounded-full border ${lightCls}`;
     }
@@ -2039,23 +2024,15 @@
         }
         if (err === 'audio-capture' && isRecording && !isPaused) {
           voiceConflictWhileRecording = true;
-          if (berhentiVp) {
-            updatePocketVoiceUI(
-              'LOKAL TWS AKTIF',
-              'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
-              'Android blokir mic ke-2 • Engine lokal TWS aktif! Ucap "BERHENTI" 2x utk jeda.'
-            );
-          } else {
-            updatePocketVoiceUI(
-              'DIBLOKIR HP',
-              'bg-amber-950/80 text-amber-300 border-amber-500/40',
-              'Android memblokir mic ke-2 saat merekam. Ketuk "🎯 Latih BERHENTI" 1x agar suara tetap jalan!'
-            );
-          }
+          updatePocketVoiceUI(
+            'SIAP SIUL',
+            'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
+            'Deteksi siul aktif langsung di mic TWS • Siul pendek 1× utk jeda!'
+          );
           return;
         }
         if (err === 'network') {
-          updatePocketVoiceUI('OFFLINE', 'bg-slate-800 text-amber-300 border-amber-500/30', 'Perintah suara butuh internet. Rekaman tetap aman berjalan.');
+          updatePocketVoiceUI('OFFLINE', 'bg-slate-800 text-amber-300 border-amber-500/30', 'Siul jeda tetap aktif offline! ("LANJUT" butuh internet).');
         }
       };
 
@@ -2074,9 +2051,9 @@
       if (isRecording && !isPaused) {
         voiceConflictWhileRecording = true;
         updatePocketVoiceUI(
-          'DIBLOKIR HP',
-          'bg-amber-950/80 text-amber-300 border-amber-500/40',
-          'Android memblokir mic ke-2 saat merekam. Rekaman tetap jalan — ketuk 2x layar utk jeda.'
+          'SIAP SIUL',
+          'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
+          'Deteksi siul aktif langsung di mic TWS • Siul pendek 1× utk jeda!'
         );
       } else {
         schedulePocketVoiceRestart(400);
@@ -2085,328 +2062,268 @@
   }
 
   // ========================================================================
-  // CADANGAN LOKAL "BERHENTI" v2 (BLUETOOTH-SAFE 180–3600 Hz, 4-SLICE CMN)
-  // Bekerja langsung di streamGlobal walau Android memblokir mic ke-2!
-  // Menggunakan Cepstral Mean Normalization (CMN) agar kebal EQ TWS & masker,
-  // ditambah margin kontras terhadap bacaan Al-Qur'an & konfirmasi 2x.
+  // DETEKSI SIUL PENDEK (PURE TONE 850–3200 Hz, DAYA LINEAR dB)
+  // Akurat di mic Bluetooth TWS & kebal bacaan Al-Qur'an, batuk, dan angin!
   // ========================================================================
-  function bVpExtract12(freqData, sampleRate) {
+  function analyzeWhistleFrame(freqData, sampleRate) {
     const n = freqData.length;
     const nyquist = (sampleRate || 48000) / 2;
     const binHz = nyquist / n;
-    const minHz = 180;
-    const maxHz = Math.min(3600, nyquist - 100);
-    const ratio = Math.pow(maxHz / minHz, 1 / 12);
-    const v = new Float32Array(12);
-    for (let b = 0; b < 12; b++) {
-      const f0 = minHz * Math.pow(ratio, b);
-      const f1 = f0 * ratio;
-      const i0 = Math.max(1, Math.floor(f0 / binHz));
-      const i1 = Math.min(n - 1, Math.max(i0, Math.ceil(f1 / binHz)));
-      let sum = 0, cnt = 0;
-      for (let k = i0; k <= i1; k++) { sum += freqData[k]; cnt++; }
-      const lin = cnt > 0 ? (sum / cnt) / 255 : 0;
-      v[b] = Math.log1p(lin * 18);
-    }
-    return v;
-  }
+    const hiMinBin = Math.max(1, Math.floor(850 / binHz));
+    const hiMaxBin = Math.min(n - 2, Math.ceil(3200 / binHz));
+    const loMinBin = Math.max(1, Math.floor(150 / binHz));
+    const loMaxBin = Math.min(hiMinBin - 1, Math.floor(750 / binHz));
+    const bandMaxBin = Math.min(n - 1, Math.ceil(3600 / binHz));
 
-  function bVpNormVec(arr) {
-    const out = new Array(arr.length).fill(0);
-    let sq = 0;
-    for (let i = 0; i < arr.length; i++) sq += arr[i] * arr[i];
-    const norm = Math.sqrt(sq);
-    if (norm < 1e-6) return out;
-    for (let i = 0; i < arr.length; i++) out[i] = arr[i] / norm;
-    return out;
-  }
+    // Konversi byte FFT (default minDecibels=-100, maxDecibels=-30) ke dB & daya linear
+    const toDb = (b) => -100 + (b / 255) * 70;
+    const toPow = (db) => Math.pow(10, db / 10);
 
-  function bVpCos(a, b) {
-    if (!a || !b || a.length !== b.length) return 0;
-    let dot = 0, na = 0, nb = 0;
-    for (let i = 0; i < a.length; i++) {
-      dot += a[i] * b[i];
-      na += a[i] * a[i];
-      nb += b[i] * b[i];
-    }
-    const d = Math.sqrt(na) * Math.sqrt(nb);
-    return d > 1e-6 ? dot / d : 0;
-  }
-
-  function bVpBuildTemplate(frames) {
-    if (!frames || frames.length < 6) return null;
-    const SLICES = 4;
-    const BANDS = 12;
-    const sliceVecs = Array.from({ length: SLICES }, () => new Array(BANDS).fill(0));
-    const sliceRms = new Array(SLICES).fill(0);
-
-    for (let s = 0; s < SLICES; s++) {
-      const start = Math.floor((s * frames.length) / SLICES);
-      const end = Math.max(start + 1, Math.floor(((s + 1) * frames.length) / SLICES));
-      let cnt = 0;
-      for (let i = start; i < end && i < frames.length; i++) {
-        for (let b = 0; b < BANDS; b++) sliceVecs[s][b] += frames[i].vec12[b];
-        sliceRms[s] += frames[i].rms;
-        cnt++;
+    let peakBin = hiMinBin;
+    let peakByte = 0;
+    for (let k = hiMinBin; k <= hiMaxBin; k++) {
+      if (freqData[k] > peakByte) {
+        peakByte = freqData[k];
+        peakBin = k;
       }
-      if (cnt > 0) {
-        for (let b = 0; b < BANDS; b++) sliceVecs[s][b] /= cnt;
-        sliceRms[s] /= cnt;
+    }
+    const peakHz = peakBin * binHz;
+    const peakDb = toDb(peakByte);
+    const peakHalfBins = Math.max(1, Math.round(70 / binHz));
+    const exclBins = Math.max(2, Math.round(140 / binHz));
+
+    let lowMaxDb = -100;
+    let otherHiMaxDb = -100;
+    const otherHiDbs = [];
+    for (let k = loMinBin; k <= bandMaxBin; k++) {
+      const db = toDb(freqData[k]);
+      const freq = k * binHz;
+      if (k <= loMaxBin) {
+        if (db > lowMaxDb) lowMaxDb = db;
+      } else if (k >= hiMinBin && Math.abs(k - peakBin) > exclBins) {
+        otherHiDbs.push(db);
+        // Izinkan harmonik ke-2 tipis khas siulan, tapi tolak puncak kompetitor non-harmonik
+        const isSecondHarmonic = Math.abs(freq - peakHz * 2) <= 150;
+        if (!isSecondHarmonic && db > otherHiMaxDb) otherHiMaxDb = db;
       }
     }
 
-    // CMN: kurangi rata-rata tiap pita frekuensi di seluruh waktu -> hapus karakter EQ TWS & redaman masker!
-    const bandMean = new Array(BANDS).fill(0);
-    for (let b = 0; b < BANDS; b++) {
-      for (let s = 0; s < SLICES; s++) bandMean[b] += sliceVecs[s][b];
-      bandMean[b] /= SLICES;
+    otherHiDbs.sort((a, b) => a - b);
+    const otherHiMedianDb = otherHiDbs.length ? otherHiDbs[Math.floor(otherHiDbs.length / 2)] : -100;
+    const floorPow = toPow(otherHiMedianDb);
+
+    // Hitung kemurnian energi DI ATAS noise floor agar akurat di 48 kHz maupun TWS HFP 16 kHz
+    let peakExcessPow = 0;
+    let hiExcessPow = 0;
+    for (let k = hiMinBin; k <= bandMaxBin; k++) {
+      const exc = Math.max(0, toPow(toDb(freqData[k])) - floorPow);
+      hiExcessPow += exc;
+      if (Math.abs(k - peakBin) <= peakHalfBins) peakExcessPow += exc;
     }
 
-    const flat = [];
-    for (let s = 0; s < SLICES; s++) {
-      for (let b = 0; b < BANDS; b++) flat.push(sliceVecs[s][b] - bandMean[b]);
-    }
-    const vec48 = bVpNormVec(flat);
-    const env4 = bVpNormVec(sliceRms);
-    return { vec48, env4 };
+    const purity = hiExcessPow > 0 ? peakExcessPow / hiExcessPow : 0;
+    const snrDb = peakDb - otherHiMedianDb;
+    const lowMarginDb = peakDb - lowMaxDb;
+    const otherHiMarginDb = peakDb - otherHiMaxDb;
+
+    const isWhistle =
+      peakByte >= 72 &&
+      purity >= 0.72 &&
+      snrDb >= 12.0 &&
+      lowMarginDb >= 7.5 &&
+      otherHiMarginDb >= 9.0;
+
+    return { isWhistle, peakHz, peakByte, purity, snrDb, lowMarginDb, otherHiMarginDb };
   }
 
-  function bVpResetUtt() {
-    bVpInUtt = false;
-    bVpUttStart = 0;
-    bVpLastActive = 0;
-    bVpPeakDb = 0;
-    bVpFrames = [];
+  function resetWhistleRun() {
+    whistleRunStart = 0;
+    whistleLastActive = 0;
+    whistleLastHz = 0;
+    whistlePeakPurity = 0;
   }
 
-  function renderTrainPauseUI() {
-    const trained = !!berhentiVp;
-    if (pocketTrainPauseBtn) {
-      if (isTrainingBerhenti) {
-        pocketTrainPauseBtn.textContent = `🔴 Ucap BERHENTI (${bVpTrainSamples.length}/3)`;
-        pocketTrainPauseBtn.className = 'px-2 py-0.5 rounded-md bg-rose-600/90 text-white border border-rose-300 font-bold animate-pulse transition';
-      } else if (trained) {
-        pocketTrainPauseBtn.textContent = `✅ Lokal Siap (${Math.round(berhentiVp.threshold * 100)}%)`;
-        pocketTrainPauseBtn.className = 'px-2 py-0.5 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-400/50 font-bold transition';
-      } else {
-        pocketTrainPauseBtn.textContent = '🎯 Latih BERHENTI';
-        pocketTrainPauseBtn.className = 'px-2 py-0.5 rounded-md bg-amber-500/25 hover:bg-amber-500/35 text-amber-200 border border-amber-400/50 font-bold transition';
-      }
+  function cancelPendingWhistlePause(reason) {
+    if (whistlePendingTimer) {
+      clearTimeout(whistlePendingTimer);
+      whistlePendingTimer = null;
     }
-    if (pocketClearPauseBtn) pocketClearPauseBtn.classList.toggle('hidden', !trained || isTrainingBerhenti);
-
-    if (mainTrainPauseBtn) {
-      if (isTrainingBerhenti) {
-        mainTrainPauseBtn.textContent = `🔴 Ucap (${bVpTrainSamples.length}/3)`;
-        mainTrainPauseBtn.className = 'bg-rose-600 text-white border border-rose-700 text-[11px] font-bold px-2.5 py-1.5 rounded-lg animate-pulse transition';
-      } else if (trained) {
-        mainTrainPauseBtn.textContent = `✅ BERHENTI Siap (${Math.round(berhentiVp.threshold * 100)}%)`;
-        mainTrainPauseBtn.className = 'bg-emerald-100 hover:bg-emerald-200 text-emerald-900 border border-emerald-300 text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition';
-      } else {
-        mainTrainPauseBtn.textContent = '🎯 Latih BERHENTI';
-        mainTrainPauseBtn.className = 'bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition';
-      }
+    whistlePendingVoiceMs = 0;
+    whistlePendingMeta = null;
+    if (reason && isRecording && !isPaused) {
+      updatePocketVoiceUI(
+        'SIAP SIUL',
+        'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
+        reason
+      );
     }
-    if (mainClearPauseBtn) mainClearPauseBtn.classList.toggle('hidden', !trained || isTrainingBerhenti);
   }
 
-  function finishBerhentiTraining(cancelled) {
-    if (bVpTrainCleanup) {
-      const fn = bVpTrainCleanup;
-      bVpTrainCleanup = null;
+  function renderTestWhistleUI() {
+    const clsOn = 'animate-pulse';
+    if (pocketTestWhistleBtn) {
+      pocketTestWhistleBtn.textContent = isTestingWhistle ? '🔴 Siul sekarang...' : '🎵 Tes Siul';
+      pocketTestWhistleBtn.className = isTestingWhistle
+        ? `px-2 py-0.5 rounded-md bg-rose-600/90 text-white border border-rose-300 font-bold transition ${clsOn}`
+        : 'px-2 py-0.5 rounded-md bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/40 font-bold transition';
+    }
+    if (mainTestWhistleBtn) {
+      mainTestWhistleBtn.textContent = isTestingWhistle ? '🔴 Siul sekarang...' : '🎵 Tes Siul';
+      mainTestWhistleBtn.className = isTestingWhistle
+        ? `bg-rose-600 text-white border border-rose-700 text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition ${clsOn}`
+        : 'bg-sky-100 hover:bg-sky-200 text-sky-900 border border-sky-300 text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition';
+    }
+  }
+
+  function finishWhistleTest(detectedMeta) {
+    if (whistleTestCleanup) {
+      const fn = whistleTestCleanup;
+      whistleTestCleanup = null;
       fn();
     }
-    isTrainingBerhenti = false;
-    bVpResetUtt();
-
-    if (!cancelled && bVpTrainSamples.length >= 2) {
-      const avgV = new Array(48).fill(0);
-      const avgE = new Array(4).fill(0);
-      const durs = [];
-      for (const s of bVpTrainSamples) {
-        for (let i = 0; i < 48; i++) avgV[i] += s.vec48[i];
-        for (let i = 0; i < 4; i++) avgE[i] += s.env4[i];
-        durs.push(s.durationMs);
-      }
-      durs.sort((a, b) => a - b);
-      const vec48 = bVpNormVec(avgV);
-      const env4 = bVpNormVec(avgE);
-      const medDur = durs[Math.floor(durs.length / 2)];
-      // Auto-kalibrasi ambang dari konsistensi suara sendiri (dengan batas aman ketat CMN)
-      let minSim = 1;
-      for (const s of bVpTrainSamples) {
-        const sc = bVpCos(s.vec48, vec48);
-        if (sc < minSim) minSim = sc;
-      }
-      const threshold = Number(Math.max(0.48, Math.min(0.72, minSim - 0.14)).toFixed(2));
-      berhentiVp = {
-        vec48,
-        env4,
-        durationMs: Math.round(medDur),
-        threshold,
-        samples: bVpTrainSamples.length,
-        updatedAt: Date.now(),
-      };
-      bVpNegVec = null;
-      bVpNegCount = 0;
-      try { localStorage.setItem(BERHENTI_VP_KEY, JSON.stringify(berhentiVp)); } catch {}
-      if (navigator.vibrate) navigator.vibrate([40, 40, 80]);
+    isTestingWhistle = false;
+    resetWhistleRun();
+    renderTestWhistleUI();
+    if (detectedMeta) {
+      if (navigator.vibrate) navigator.vibrate([40, 40, 70]);
       updatePocketVoiceUI(
-        'LOKAL SIAP',
+        'SIUL OK!',
         'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
-        `Tersimpan ${berhentiVp.samples} contoh (ambang ${Math.round(threshold * 100)}%). Saat rekam di HP, ucap "BERHENTI" 2x utk jeda!`
+        `✅ Siul terdeteksi! (${(detectedMeta.hz / 1000).toFixed(1)} kHz, murni ${Math.round(detectedMeta.purity * 100)}%) — siap dipakai.`
       );
-    } else if (!cancelled) {
+    } else if (detectedMeta === false) {
       updatePocketVoiceUI(
-        'KURANG LENGKAP',
+        'COBA LAGI',
         'bg-amber-950/80 text-amber-300 border-amber-500/40',
-        `Baru tertangkap ${bVpTrainSamples.length}/3. Ketuk "Latih BERHENTI" lalu ucap lebih dekat & tegas.`
+        'Belum terdengar siulan murni. Coba siul lebih dekat/jelas (sekitar 0,3 dtk).'
       );
     }
-    bVpTrainSamples = [];
-    bVpMatch1At = 0;
-    bVpCooldownUntil = Date.now() + 1400;
-    renderTrainPauseUI();
     if (isPaused && pocketVoiceEnabled) {
       isVoiceRestartBlocked = false;
       schedulePocketVoiceRestart(150);
     }
   }
 
-  function processBerhentiVpFrame(freqData, sampleRate, relDb, now) {
-    const fallbackActive = pocketVoiceEnabled && berhentiVp && isRecording && !isPaused && (voiceConflictWhileRecording || !voiceGotRealSignal);
-    if (!isTrainingBerhenti && !fallbackActive) {
-      if (bVpInUtt) bVpResetUtt();
+  function processWhistleFrame(freqData, sampleRate, relDb, dt, now) {
+    const activeDetect = pocketVoiceEnabled && isRecording && !isPaused;
+    if (!isTestingWhistle && !activeDetect) {
+      if (whistleRunStart) resetWhistleRun();
       return;
     }
-    if (isTrainingBerhenti && now > bVpTrainDeadline) {
-      finishBerhentiTraining(false);
+    if (isTestingWhistle && now > whistleTestDeadline) {
+      finishWhistleTest(false);
       return;
     }
 
-    const startThresh = isTrainingBerhenti ? 4.5 : 4.8;
-    const holdThresh = 2.8;
-    const closeGapMs = 155;
-    const minDurMs = 260;
-    const maxDurMs = 1350;
+    const res = analyzeWhistleFrame(freqData, sampleRate);
 
-    if (relDb >= startThresh) {
-      if (!bVpInUtt) {
-        bVpInUtt = true;
-        bVpUttStart = now;
-        bVpPeakDb = relDb;
-        bVpFrames = [];
-      }
-      bVpLastActive = now;
-      if (relDb > bVpPeakDb) bVpPeakDb = relDb;
-      if (bVpFrames.length < 110) {
-        bVpFrames.push({ vec12: bVpExtract12(freqData, sampleRate), rms: Math.max(0.1, relDb) });
-      }
-      return;
-    }
-    if (!bVpInUtt) return;
-    if (relDb >= holdThresh) {
-      bVpLastActive = now;
-      if (bVpFrames.length < 110) {
-        bVpFrames.push({ vec12: bVpExtract12(freqData, sampleRate), rms: Math.max(0.1, relDb) });
+    // Jika sedang menunggu konfirmasi 0.65 dtk pasca-siul, batalkan otomatis bila bacaan langsung lanjut!
+    if (whistlePendingTimer && !isTestingWhistle) {
+      if (!res.isWhistle && relDb >= 9.5) {
+        whistlePendingVoiceMs += dt;
+        if (whistlePendingVoiceMs >= 260) {
+          cancelPendingWhistlePause('Dibatalkan otomatis karena bacaan berlanjut.');
+        }
       }
       return;
     }
 
-    const gap = now - bVpLastActive;
-    const dur = bVpLastActive - bVpUttStart;
-    if (gap < closeGapMs && dur < maxDurMs) return;
-
-    const frames = bVpFrames;
-    const peak = bVpPeakDb;
-    bVpResetUtt();
-    if (dur < minDurMs || dur > maxDurMs || frames.length < 6 || peak < (isTrainingBerhenti ? 5.5 : 6.0)) return;
-
-    const tpl = bVpBuildTemplate(frames);
-    if (!tpl) return;
-
-    if (isTrainingBerhenti) {
-      bVpTrainSamples.push({ vec48: tpl.vec48, env4: tpl.env4, durationMs: dur });
-      if (navigator.vibrate) navigator.vibrate(40);
-      renderTrainPauseUI();
-      updatePocketVoiceUI(
-        `LATIH (${bVpTrainSamples.length}/3)`,
-        'bg-rose-950/90 text-rose-200 border-rose-400/60',
-        bVpTrainSamples.length >= 3
-          ? 'Selesai! Menyimpan pola "BERHENTI" khusus TWS...'
-          : `Bagus (${bVpTrainSamples.length}/3)! Ucap "BERHENTI" lagi dengan jeda ±1 dtk...`
-      );
-      if (bVpTrainSamples.length >= 3) finishBerhentiTraining(false);
+    if (now < whistleCooldownUntil && !isTestingWhistle) {
+      if (whistleRunStart) resetWhistleRun();
       return;
     }
 
-    // Mode deteksi langsung saat merekam (cadangan otomatis saat HP memblokir mic ke-2)
-    if (now < bVpCooldownUntil) return;
-    if (bVpMatch1At > 0 && now - bVpMatch1At > 3800) bVpMatch1At = 0;
+    // Abaikan dengung mesin/AC konstan yang sempat terdeteksi > 1.8 dtk
+    const isIgnoredTone =
+      res.isWhistle &&
+      now < whistleIgnoredUntil &&
+      whistleIgnoredHz > 0 &&
+      Math.abs(res.peakHz - whistleIgnoredHz) <= 120;
 
-    const sim = bVpCos(tpl.vec48, berhentiVp.vec48);
-    const envSim = bVpCos(tpl.env4, berhentiVp.env4);
-    const durRatio = dur / Math.max(280, berhentiVp.durationMs || 550);
-    const negSim = bVpNegVec ? bVpCos(tpl.vec48, bVpNegVec) : 0;
-    const marginOk = bVpNegCount < 3 || (sim - negSim >= 0.16);
-    const match = sim >= berhentiVp.threshold && envSim >= 0.72 && durRatio >= 0.55 && durRatio <= 1.85 && marginOk;
-
-    bVpLastScoreText = `skor ${sim.toFixed(2)} / min ${berhentiVp.threshold.toFixed(2)}`;
-    if (!match) {
-      // Perbarui model negatif bacaan Al-Qur'an secara halus agar makin kebal salah jeda!
-      if (!bVpNegVec) {
-        bVpNegVec = tpl.vec48.slice();
+    if (res.isWhistle && !isIgnoredTone) {
+      if (!whistleRunStart) {
+        whistleRunStart = now;
+        whistleLastHz = res.peakHz;
+        whistlePeakPurity = res.purity;
       } else {
-        const mixed = new Array(48);
-        for (let i = 0; i < 48; i++) mixed[i] = bVpNegVec[i] * 0.88 + tpl.vec48[i] * 0.12;
-        bVpNegVec = bVpNormVec(mixed);
+        const hzJump = Math.abs(res.peakHz - whistleLastHz) / Math.max(400, whistleLastHz);
+        if (hzJump > 0.35) {
+          whistleRunStart = now;
+          whistlePeakPurity = res.purity;
+        } else if (res.purity > whistlePeakPurity) {
+          whistlePeakPurity = res.purity;
+        }
+        whistleLastHz = res.peakHz;
       }
-      bVpNegCount++;
-      if (voiceConflictWhileRecording && bVpMatch1At === 0) {
-        updatePocketVoiceUI(
-          'LOKAL TWS AKTIF',
-          'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
-          `Ucap "BERHENTI" 2x • ${bVpLastScoreText} (bacaan diabaikan)`
-        );
+      whistleLastActive = now;
+
+      const dur = now - whistleRunStart;
+      // Dengung elektronik panjang (> 1.8 dtk) -> otomatis diabaikan selama 30 dtk!
+      if (!isTestingWhistle && dur >= 1800) {
+        whistleIgnoredHz = res.peakHz;
+        whistleIgnoredUntil = now + 30000;
+        resetWhistleRun();
+        return;
+      }
+
+      if (isTestingWhistle && dur >= 180) {
+        const meta = { hz: res.peakHz, purity: whistlePeakPurity };
+        finishWhistleTest(meta);
+        return;
       }
       return;
     }
 
-    const pct = Math.round(sim * 100);
-    if (bVpMatch1At > 0 && now - bVpMatch1At >= 200 && now - bVpMatch1At <= 3800) {
-      bVpMatch1At = 0;
-      bVpCooldownUntil = now + 2800;
-      eksekusiPerintahSuara('pause', `Lokal TWS: "BERHENTI 2x" (${pct}%)`);
-    } else {
-      bVpMatch1At = now;
-      if (navigator.vibrate) navigator.vibrate(35);
+    if (!whistleRunStart) return;
+    // Toleransi celah napas tipis hingga 95ms
+    if (now - whistleLastActive < 95) return;
+
+    const dur = whistleLastActive - whistleRunStart;
+    const hz = whistleLastHz;
+    const purity = whistlePeakPurity;
+    resetWhistleRun();
+
+    // Siul pendek valid: 200ms – 1650ms
+    if (!isTestingWhistle && dur >= 200 && dur <= 1650) {
+      whistleCooldownUntil = now + 2600;
+      whistlePendingVoiceMs = 0;
+      whistlePendingMeta = { hz, purity, dur };
+      if (navigator.vibrate) navigator.vibrate(40);
       updatePocketVoiceUI(
-        '1/2 "BERHENTI"',
+        'SIUL TERDETEKSI',
         'bg-amber-800/80 text-amber-100 border-amber-400/60',
-        `Cocok (${pct}%)! Ucap "BERHENTI" 1x lagi utk jeda.`
+        `🎵 Siul (${(hz / 1000).toFixed(1)} kHz, ${Math.round(purity * 100)}%) • Menjeda...`
       );
+      whistlePendingTimer = setTimeout(() => {
+        const m = whistlePendingMeta;
+        whistlePendingTimer = null;
+        whistlePendingMeta = null;
+        whistlePendingVoiceMs = 0;
+        if (m && isRecording && !isPaused) {
+          eksekusiPerintahSuara('pause', `Siul (${(m.hz / 1000).toFixed(1)} kHz)`);
+        }
+      }, 650);
     }
   }
 
-  async function mulaiLatihBerhentiVp() {
-    if (isTrainingBerhenti) {
-      finishBerhentiTraining(true);
-      updatePocketVoiceUI('DIBATALKAN', 'bg-slate-800 text-slate-300 border-slate-700', 'Latihan "BERHENTI" dibatalkan.');
+  async function mulaiTesSiul() {
+    if (isTestingWhistle) {
+      finishWhistleTest(null);
+      updatePocketVoiceUI('DIBATALKAN', 'bg-slate-800 text-slate-300 border-slate-700', 'Tes siul dibatalkan.');
       return;
     }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       updatePocketVoiceUI('MIC TDK ADA', 'bg-rose-950/80 text-rose-300 border-rose-500/40', 'Browser tidak mendukung akses mikrofon.');
       return;
     }
-    bVpResetUtt();
-    bVpTrainSamples = [];
-    bVpTrainDeadline = Date.now() + 12000;
-    isTrainingBerhenti = true;
-    renderTrainPauseUI();
+    resetWhistleRun();
+    whistleTestDeadline = Date.now() + 7000;
+    isTestingWhistle = true;
+    renderTestWhistleUI();
     updatePocketVoiceUI(
-      'LATIH (0/3)',
-      'bg-rose-950/90 text-rose-200 border-rose-400/60',
-      'Ucap "BERHENTI" 3 kali dengan jarak ±1 detik (pakai TWS/masker seperti biasa)...'
+      'TES SIUL',
+      'bg-sky-900/90 text-sky-100 border-sky-400/60',
+      'Coba siul pendek sekarang (±0,3 dtk)...'
     );
 
     if (isRecording && !isPaused && visualizerRafId) return;
@@ -2423,13 +2340,14 @@
       tempCtx = new AudioCtx();
       const src = tempCtx.createMediaStreamSource(tempStream);
       const analyser = tempCtx.createAnalyser();
-      analyser.fftSize = 512;
+      analyser.fftSize = 1024;
       src.connect(analyser);
       const freq = new Uint8Array(analyser.frequencyBinCount);
       const td = new Float32Array(analyser.fftSize);
+      let lastT = Date.now();
       let baseDb = -52;
 
-      bVpTrainCleanup = () => {
+      whistleTestCleanup = () => {
         if (tempRaf) cancelAnimationFrame(tempRaf);
         tempRaf = null;
         try { tempStream.getTracks().forEach((t) => t.stop()); } catch {}
@@ -2437,7 +2355,7 @@
       };
 
       const step = () => {
-        if (!isTrainingBerhenti) return;
+        if (!isTestingWhistle) return;
         tempRaf = requestAnimationFrame(step);
         analyser.getByteFrequencyData(freq);
         analyser.getFloatTimeDomainData(td);
@@ -2449,37 +2367,23 @@
         else if (db < baseDb + 10) baseDb = baseDb * 0.99 + db * 0.01;
         baseDb = Math.min(-24, Math.max(-72, baseDb));
         const relDb = Math.max(0, db - baseDb);
+        const now = Date.now();
+        const dt = Math.min(100, Math.max(0, now - lastT));
+        lastT = now;
         if (pocketMicMeterFill) pocketMicMeterFill.style.width = `${Math.min(100, Math.round((relDb / 22) * 100))}%`;
         if (pocketMicDbText) pocketMicDbText.textContent = `+${Math.round(relDb)} dB`;
-        processBerhentiVpFrame(freq, tempCtx.sampleRate, relDb, Date.now());
+        processWhistleFrame(freq, tempCtx.sampleRate, relDb, dt, now);
       };
       step();
     } catch {
-      finishBerhentiTraining(true);
-      updatePocketVoiceUI('IZIN DITOLAK', 'bg-rose-950/80 text-rose-300 border-rose-500/40', 'Izinkan mikrofon untuk melatih suara "BERHENTI".');
+      finishWhistleTest(null);
+      updatePocketVoiceUI('IZIN DITOLAK', 'bg-rose-950/80 text-rose-300 border-rose-500/40', 'Izinkan mikrofon untuk mengetes siul.');
     }
   }
 
-  function hapusBerhentiVp() {
-    berhentiVp = null;
-    bVpNegVec = null;
-    bVpNegCount = 0;
-    bVpMatch1At = 0;
-    bVpLastScoreText = '';
-    try { localStorage.removeItem(BERHENTI_VP_KEY); } catch {}
-    renderTrainPauseUI();
-    updatePocketVoiceUI(
-      isPaused ? 'SIAP "LANJUT"' : 'STANDBY',
-      'bg-slate-800 text-slate-300 border-slate-700',
-      'Data latihan "BERHENTI" lokal telah dihapus.'
-    );
-  }
-
-  renderTrainPauseUI();
-  if (pocketTrainPauseBtn) pocketTrainPauseBtn.addEventListener('click', (e) => { e.stopPropagation(); mulaiLatihBerhentiVp(); });
-  if (mainTrainPauseBtn) mainTrainPauseBtn.addEventListener('click', (e) => { e.stopPropagation(); mulaiLatihBerhentiVp(); });
-  if (pocketClearPauseBtn) pocketClearPauseBtn.addEventListener('click', (e) => { e.stopPropagation(); hapusBerhentiVp(); });
-  if (mainClearPauseBtn) mainClearPauseBtn.addEventListener('click', (e) => { e.stopPropagation(); hapusBerhentiVp(); });
+  renderTestWhistleUI();
+  if (pocketTestWhistleBtn) pocketTestWhistleBtn.addEventListener('click', (e) => { e.stopPropagation(); mulaiTesSiul(); });
+  if (mainTestWhistleBtn) mainTestWhistleBtn.addEventListener('click', (e) => { e.stopPropagation(); mulaiTesSiul(); });
 
   function pasangKontrolMediaSession() {
     // Sengaja DINONAKTIFKAN agar sentuhan/gesekan TWS pada masker/kulit TIDAK PERNAH menjeda rekaman!
@@ -2653,7 +2557,7 @@
       const source = audioCtx.createMediaStreamSource(stream);
       visualizerSource = source;
       source.connect(analyser);
-      analyser.fftSize = 512;
+      analyser.fftSize = 1024;
       const bufferLength = analyser.frequencyBinCount;
       const dataArray = new Uint8Array(bufferLength);
       const timeData = new Float32Array(analyser.fftSize);
@@ -2678,8 +2582,8 @@
           if (pocketMicMeterFill) pocketMicMeterFill.style.width = '0%';
           if (pocketMicMeterText) pocketMicMeterText.textContent = 'Dijeda • ucap "LANJUT" utk lanjut';
           if (pocketMicDbText) pocketMicDbText.textContent = 'SIAP';
-          bVpMatch1At = 0;
-          bVpResetUtt();
+          cancelPendingWhistlePause();
+          resetWhistleRun();
           visualizerRafId = null;
           return;
         }
@@ -2728,11 +2632,10 @@
         const dt = Math.min(100, Math.max(0, now - lastFrameTime));
         lastFrameTime = now;
 
-        // Cadangan lokal Bluetooth-safe (180–3600 Hz, 4-slice CMN) langsung di streamGlobal!
-        processBerhentiVpFrame(dataArray, audioCtx ? audioCtx.sampleRate : 48000, relDb, now);
+        // Deteksi siul pendek nada murni (850–3200 Hz, daya linear) langsung di streamGlobal!
+        processWhistleFrame(dataArray, audioCtx ? audioCtx.sampleRate : 48000, relDb, dt, now);
 
         // Deteksi jujur jika Android Chrome diam-diam membisukan SpeechRecognition saat MediaRecorder aktif
-        // (hanya direset oleh onresult asli — bukan onstart/onsoundstart palsu!)
         if (pocketVoiceEnabled && isRecording && !isPaused && isVoiceListening && !voiceGotRealSignal && !voiceConflictWhileRecording) {
           if (relDb >= 3) voiceRecAudioSeenMs += dt;
           if (voiceRecAudioSeenMs >= 6000) {
@@ -2745,22 +2648,14 @@
               }
             } catch {}
             isVoiceListening = false;
-            if (berhentiVp) {
-              updatePocketVoiceUI(
-                'LOKAL TWS AKTIF',
-                'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
-                'Android blokir mic ke-2 • Engine lokal TWS aktif! Ucap "BERHENTI" 2x utk jeda.'
-              );
-            } else {
-              updatePocketVoiceUI(
-                'DIBLOKIR HP',
-                'bg-amber-950/80 text-amber-300 border-amber-500/40',
-                'Android blokir mic ke-2 saat rekam. Ketuk "🎯 Latih BERHENTI" 1x agar suara tetap jalan!'
-              );
-            }
+            updatePocketVoiceUI(
+              'SIAP SIUL',
+              'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
+              'Deteksi siul aktif langsung di mic TWS • Siul pendek 1× utk jeda!'
+            );
           }
         }
-        // Semua pemicu akustik/voiceprint/TWS-touch dihapus agar rekaman tidak pernah berhenti sendiri!
+        // Semua pemicu noise/voiceprint/TWS-touch dihapus agar rekaman tidak pernah berhenti sendiri!
       }
       draw();
     } catch {}
@@ -4965,7 +4860,7 @@
     updatePocketVoiceUI(
       pocketVoiceEnabled ? 'STANDBY' : 'NONAKTIF',
       'bg-slate-800 text-slate-300 border-slate-700',
-      pocketVoiceEnabled ? 'Siap: ucap "BERHENTI" utk jeda, "LANJUT" utk lanjut (sentuhan TWS diabaikan).' : 'Kontrol suara dimatikan.'
+      pocketVoiceEnabled ? 'Siap: siul pendek 1× utk jeda, ucap "LANJUT" utk lanjut (sentuhan TWS diabaikan).' : 'Kontrol suara dimatikan.'
     );
 
     muatLaporan(true);
