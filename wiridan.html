@@ -1,0 +1,1224 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>Wiridku • Penghitung Wirid Suara</title>
+  <meta name="theme-color" content="#059669">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-a: #eaf6f1;
+      --bg-b: #f6fbf8;
+      --surface: #ffffff;
+      --surface-soft: #f2f8f5;
+      --border: #dfece6;
+      --text: #0f241c;
+      --muted: #647c73;
+      --accent: #008b5e;
+      --accent-hover: #00744e;
+      --accent-soft: #e0f3eb;
+      --ring-track: #e6ece9;
+    }
+    html.dark {
+      --bg-a: #06130f;
+      --bg-b: #0b1f19;
+      --surface: #10261f;
+      --surface-soft: #153128;
+      --border: #1e4236;
+      --text: #ecf7f2;
+      --muted: #8eb0a2;
+      --accent: #10b981;
+      --accent-hover: #059669;
+      --accent-soft: rgba(16, 185, 129, 0.16);
+      --ring-track: #1f3b31;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background: linear-gradient(160deg, var(--bg-a) 0%, var(--bg-b) 55%, var(--bg-a) 100%);
+      color: var(--text);
+      min-height: 100vh;
+      min-height: 100dvh;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .font-arabic {
+      font-family: 'Amiri', 'Traditional Arabic', serif;
+      line-height: 1.85;
+    }
+    .surface-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      box-shadow: 0 12px 32px rgba(6, 54, 38, 0.06);
+    }
+    .surface-soft {
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+    }
+    .text-muted { color: var(--muted); }
+    .btn-accent {
+      background: var(--accent);
+      color: #ffffff;
+    }
+    .btn-accent:hover { background: var(--accent-hover); }
+    .btn-outline {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .btn-outline:hover { background: var(--surface-soft); }
+    .tab-active {
+      background: var(--accent);
+      color: #ffffff;
+      box-shadow: 0 4px 12px rgba(0, 139, 94, 0.22);
+    }
+    .item-active {
+      background: var(--accent-soft);
+      border-color: rgba(0, 139, 94, 0.35);
+    }
+    input[type="range"].sensitivity-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--ring-track);
+      outline: none;
+    }
+    input[type="range"].sensitivity-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 2px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+      cursor: pointer;
+    }
+    input[type="range"].sensitivity-slider::-moz-range-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 2px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+      cursor: pointer;
+    }
+    @keyframes pulse-ring {
+      0% { transform: scale(1); opacity: 0.48; }
+      100% { transform: scale(1.13); opacity: 0; }
+    }
+    .count-ripple {
+      animation: pulse-ring 0.48s ease-out forwards;
+    }
+    .ring-btn:active {
+      transform: scale(0.97);
+    }
+    .modal-backdrop {
+      background: rgba(5, 22, 16, 0.6);
+      backdrop-filter: blur(6px);
+    }
+  </style>
+</head>
+<body class="transition-colors duration-300">
+
+  <div class="max-w-5xl mx-auto px-3.5 sm:px-6 py-3 sm:py-5 pb-10">
+
+    <!-- HEADER -->
+    <header class="flex flex-wrap items-center justify-between gap-2.5 mb-4 sm:mb-6">
+      <div class="flex items-center gap-2.5">
+        <a href="index.html" class="btn-outline px-2.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1 transition" title="Kembali ke Beranda">
+          ← <span class="hidden sm:inline">Beranda</span>
+        </a>
+        <div class="flex items-center gap-2">
+          <div class="w-9 h-9 rounded-full btn-accent flex items-center justify-center shadow-sm">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+              <circle cx="12" cy="12" r="8"></circle>
+              <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"></circle>
+            </svg>
+          </div>
+          <span class="font-extrabold text-lg tracking-tight">Wiridku</span>
+        </div>
+      </div>
+
+      <!-- NAVIGATION TABS -->
+      <nav class="surface-card rounded-2xl p-1 flex items-center gap-1 order-3 sm:order-2 w-full sm:w-auto justify-center">
+        <button id="tabWiridBtn" type="button" class="px-4 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition tab-active flex-1 sm:flex-initial">Wirid</button>
+        <button id="tabTrainBtn" type="button" class="px-4 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition text-muted hover:opacity-90 flex-1 sm:flex-initial">Latih Suara</button>
+        <button id="tabHistoryBtn" type="button" class="px-4 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition text-muted hover:opacity-90 flex-1 sm:flex-initial">Riwayat</button>
+      </nav>
+
+      <div class="flex items-center gap-1.5 order-2 sm:order-3">
+        <button id="themeToggleBtn" type="button" class="btn-outline w-9 h-9 rounded-xl flex items-center justify-center text-sm transition" title="Ganti Tema">
+          🌙
+        </button>
+        <a href="https://murojaah-quran-ten.vercel.app/" target="_blank" rel="noopener noreferrer" class="btn-outline px-2.5 h-9 rounded-xl flex items-center gap-1 text-[11px] font-bold transition" title="Buka versi web eksternal">
+          🌐 <span class="hidden md:inline">Web</span>
+        </a>
+      </div>
+    </header>
+
+    <!-- TOAST -->
+    <div id="toastBanner" class="hidden mb-4 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold border transition flex items-center justify-between gap-2">
+      <span id="toastText"></span>
+      <button id="toastCloseBtn" type="button" class="opacity-70 hover:opacity-100 text-xs px-1">✕</button>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- TAB 1: WIRID                                                        -->
+    <!-- =================================================================== -->
+    <main id="panelWirid" class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
+
+      <!-- KARTU UTAMA PENGHITUNG -->
+      <section class="surface-card rounded-[28px] p-5 sm:p-7 lg:col-span-7 flex flex-col justify-between relative">
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <p id="activeLabel" class="text-[11px] font-extrabold uppercase tracking-[0.14em]" style="color: var(--accent);">ISTIGHFAR</p>
+            <h1 id="activeArabic" class="font-arabic text-3xl sm:text-4xl font-bold mt-1" dir="rtl">أَسْتَغْفِرُ اللَّهَ الْعَظِيمَ</h1>
+            <p id="activeLatin" class="text-sm text-muted font-medium -mt-0.5">Astaghfirullahal 'azhim</p>
+          </div>
+          <button id="fullscreenBtn" type="button" class="btn-outline w-9 h-9 rounded-xl flex items-center justify-center text-sm shrink-0 transition" title="Layar Penuh">
+            ⛶
+          </button>
+        </div>
+
+        <!-- LINGKARAN PROGRESS COUNTER -->
+        <div class="my-6 sm:my-7 flex items-center justify-center">
+          <button id="ringTapBtn" type="button" class="ring-btn relative w-56 h-56 sm:w-64 sm:h-64 rounded-full flex items-center justify-center focus:outline-none transition select-none" aria-label="Ketuk untuk tambah hitungan">
+            <span id="rippleRing" class="hidden absolute inset-2 rounded-full border-4 pointer-events-none" style="border-color: var(--accent);"></span>
+            <svg class="w-full h-full -rotate-90" viewBox="0 0 220 220">
+              <circle cx="110" cy="110" r="96" fill="none" stroke="var(--ring-track)" stroke-width="11"></circle>
+              <circle id="progressArc" cx="110" cy="110" r="96" fill="none" stroke="var(--accent)" stroke-width="11" stroke-linecap="round" stroke-dasharray="603.19" stroke-dashoffset="603.19" style="transition: stroke-dashoffset 0.28s ease;"></circle>
+            </svg>
+            <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none px-4">
+              <span id="mainCount" class="text-6xl sm:text-[68px] font-extrabold tabular-nums leading-none tracking-tight">0</span>
+              <span id="mainTargetLabel" class="text-sm font-semibold text-muted mt-2">dari 1.000</span>
+              <span class="text-xs font-bold mt-1.5" style="color: var(--accent);">Ketuk lingkaran untuk +1</span>
+            </div>
+          </button>
+        </div>
+
+        <!-- TOMBOL DETEKSI SUARA -->
+        <div class="space-y-2.5">
+          <button id="toggleListenBtn" type="button" class="w-full btn-accent font-extrabold text-sm sm:text-base py-3.5 px-5 rounded-2xl shadow-md transition flex items-center justify-center gap-2.5">
+            <span id="listenBtnIcon">🎙️</span>
+            <span id="listenBtnText">Mulai Deteksi Suara</span>
+          </button>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs px-1">
+            <span id="statusSummary" class="text-muted font-medium">Mode Irama Cerdas siap · mendukung bacaan pelan/bisik</span>
+            <button id="gotoTrainBtn" type="button" class="font-bold flex items-center gap-1 hover:underline shrink-0" style="color: var(--accent);">
+              🎚️ Latih
+            </button>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2 pt-2">
+            <button id="undoBtn" type="button" class="btn-outline py-2.5 px-2 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1">
+              ↩ Urungkan
+            </button>
+            <button id="targetBtn" type="button" class="btn-outline py-2.5 px-2 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1">
+              🎯 Target
+            </button>
+            <button id="resetBtn" type="button" class="btn-outline py-2.5 px-2 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1">
+              ↻ Reset
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- PANEL KANAN -->
+      <aside class="lg:col-span-5 space-y-4">
+
+        <!-- DETEKSI SUARA -->
+        <div class="surface-card rounded-[24px] p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-sm sm:text-base font-extrabold">Deteksi Suara</h2>
+            <div class="surface-soft rounded-xl p-0.5 flex items-center gap-0.5 text-[11px] font-bold">
+              <button id="modeIramaBtn" type="button" class="px-2.5 py-1 rounded-lg transition tab-active">Irama Cerdas</button>
+              <button id="modeCocokBtn" type="button" class="px-2.5 py-1 rounded-lg transition text-muted">Cocok Suara</button>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs gap-2">
+              <span id="liveMicText" class="text-muted font-medium flex items-center gap-1.5 truncate">
+                <span id="liveMicDot" class="w-2 h-2 rounded-full bg-slate-400 shrink-0"></span>
+                Tekan mulai untuk mendengar suara
+              </span>
+              <span id="liveDbText" class="font-mono font-bold text-muted shrink-0">+0 dB</span>
+            </div>
+            <div class="w-full h-2.5 rounded-full relative overflow-hidden" style="background: var(--ring-track);">
+              <div id="liveMeterFill" class="h-full rounded-full transition-all duration-75" style="width: 0%; background: var(--accent);"></div>
+              <div id="thresholdMarker" class="absolute top-0 bottom-0 w-0.5 bg-slate-700/70 dark:bg-white/70 pointer-events-none" style="left: 20%;"></div>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs gap-2">
+              <label for="sensitivitySlider" class="text-muted font-medium">Batas kepekaan (kiri = lebih peka)</label>
+              <span id="thresholdDbLabel" class="font-mono font-bold shrink-0" style="color: var(--accent);">+6 dB</span>
+            </div>
+            <input id="sensitivitySlider" type="range" min="2" max="24" step="1" value="6" class="w-full sensitivity-slider">
+            <p class="text-[11px] text-muted">Tips bisik/pelan: geser ke kiri (+3 s/d +6 dB) di ruang tenang.</p>
+          </div>
+        </div>
+
+        <!-- PILIH BACAAN WIRID -->
+        <div class="surface-card rounded-[24px] p-5 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-sm sm:text-base font-extrabold">Pilih Bacaan Wirid</h2>
+            <button id="addWiridBtn" type="button" class="text-xs font-extrabold px-2.5 py-1 rounded-lg hover:underline" style="color: var(--accent);">
+              + Tambah
+            </button>
+          </div>
+          <div id="wiridList" class="space-y-2"></div>
+        </div>
+
+        <!-- STATISTIK HARI INI & RUNTUN -->
+        <div class="grid grid-cols-2 gap-3">
+          <div class="surface-card rounded-[20px] p-4">
+            <p class="text-xs text-muted font-semibold">Total Hari Ini</p>
+            <p id="statTodayTotal" class="text-2xl font-extrabold tabular-nums mt-1">0</p>
+          </div>
+          <div class="surface-card rounded-[20px] p-4">
+            <p class="text-xs text-muted font-semibold">Runtun Aktif</p>
+            <div class="flex items-baseline gap-1 mt-1">
+              <span id="statStreak" class="text-2xl font-extrabold tabular-nums">0</span>
+              <span class="text-xs text-muted font-semibold">hari</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- =================================================================== -->
+    <!-- TAB 2: LATIH SUARA                                                  -->
+    <!-- =================================================================== -->
+    <section id="panelTrain" class="hidden space-y-4">
+      <div class="surface-card rounded-[28px] p-5 sm:p-7 space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-lg font-extrabold">Latih Suara Wirid</h2>
+            <p class="text-xs sm:text-sm text-muted mt-0.5">
+              Rekam 3 contoh suara Anda (boleh pelan/bisik) agar <strong>Irama Cerdas</strong> &amp; <strong>Cocok Suara</strong> makin akurat mengenali ritme bacaanmu.
+            </p>
+          </div>
+          <select id="trainWiridSelect" class="btn-outline px-3 py-2 rounded-xl text-xs sm:text-sm font-bold"></select>
+        </div>
+
+        <div class="surface-soft rounded-2xl p-4 sm:p-5 text-center space-y-2">
+          <p id="trainArabicPreview" class="font-arabic text-3xl font-bold" dir="rtl">أَسْتَغْفِرُ اللَّهَ الْعَظِيمَ</p>
+          <p id="trainLatinPreview" class="text-xs sm:text-sm text-muted font-medium">Astaghfirullahal 'azhim</p>
+          <div class="pt-2 flex flex-col items-center gap-2">
+            <button id="trainRecordBtn" type="button" class="btn-accent font-extrabold text-sm px-6 py-3 rounded-2xl shadow-md transition">
+              🎙️ Rekam Contoh Suara (1x baca)
+            </button>
+            <p id="trainStatusText" class="text-xs text-muted font-medium">Tekan tombol di atas, baca 1 kali, lalu tekan selesai.</p>
+          </div>
+          <div class="w-full max-w-sm mx-auto h-2 rounded-full overflow-hidden mt-1" style="background: var(--ring-track);">
+            <div id="trainMeterFill" class="h-full rounded-full transition-all duration-75" style="width: 0%; background: var(--accent);"></div>
+          </div>
+        </div>
+
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-extrabold">Contoh Tersimpan (<span id="trainSampleCount">0</span>/3)</h3>
+            <button id="clearSamplesBtn" type="button" class="text-xs font-bold text-rose-500 hover:underline">Hapus Semua</button>
+          </div>
+          <div id="trainSampleList" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 3: RIWAYAT                                                      -->
+    <!-- =================================================================== -->
+    <section id="panelHistory" class="hidden space-y-4">
+      <div class="surface-card rounded-[28px] p-5 sm:p-7 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-lg font-extrabold">Riwayat Wiridan Harian</h2>
+            <p class="text-xs sm:text-sm text-muted">Semua progres tersimpan otomatis di perangkat &amp; tampil di Beranda.</p>
+          </div>
+          <button id="clearHistoryBtn" type="button" class="btn-outline px-3 py-1.5 rounded-xl text-xs font-bold text-rose-500">Hapus Riwayat</button>
+        </div>
+        <div id="historyList" class="space-y-2.5"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- MODAL: TARGET -->
+  <div id="targetModal" class="hidden fixed inset-0 z-50 modal-backdrop flex items-center justify-center p-4">
+    <div class="surface-card rounded-3xl p-5 w-full max-w-sm space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="font-extrabold text-base">Atur Target Wirid</h3>
+        <button id="closeTargetModalBtn" type="button" class="text-muted text-sm font-bold px-2">✕</button>
+      </div>
+      <div class="grid grid-cols-4 gap-2">
+        <button type="button" data-preset-target="33" class="btn-outline py-2 rounded-xl text-xs font-bold">33</button>
+        <button type="button" data-preset-target="100" class="btn-outline py-2 rounded-xl text-xs font-bold">100</button>
+        <button type="button" data-preset-target="300" class="btn-outline py-2 rounded-xl text-xs font-bold">300</button>
+        <button type="button" data-preset-target="1000" class="btn-outline py-2 rounded-xl text-xs font-bold">1.000</button>
+      </div>
+      <input id="customTargetInput" type="number" min="1" max="100000" class="btn-outline w-full px-3.5 py-2.5 rounded-xl text-sm font-bold" placeholder="Target kustom (mis. 500)">
+      <button id="saveTargetBtn" type="button" class="w-full btn-accent py-2.5 rounded-xl text-sm font-extrabold">Simpan Target</button>
+    </div>
+  </div>
+
+  <!-- MODAL: TAMBAH WIRID -->
+  <div id="addWiridModal" class="hidden fixed inset-0 z-50 modal-backdrop flex items-center justify-center p-4">
+    <div class="surface-card rounded-3xl p-5 w-full max-w-sm space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="font-extrabold text-base">Tambah Bacaan Wirid</h3>
+        <button id="closeAddModalBtn" type="button" class="text-muted text-sm font-bold px-2">✕</button>
+      </div>
+      <input id="newWiridLabel" type="text" maxlength="32" class="btn-outline w-full px-3.5 py-2.5 rounded-xl text-sm font-semibold" placeholder="Nama wirid (mis. Tasbih)">
+      <input id="newWiridArabic" type="text" dir="rtl" class="btn-outline w-full px-3.5 py-2.5 rounded-xl text-lg font-arabic" placeholder="سُبْحَانَ اللَّهِ">
+      <input id="newWiridLatin" type="text" class="btn-outline w-full px-3.5 py-2.5 rounded-xl text-sm" placeholder="Bacaan latin (mis. Subhanallah)">
+      <input id="newWiridTarget" type="number" min="1" max="100000" value="1000" class="btn-outline w-full px-3.5 py-2.5 rounded-xl text-sm font-bold" placeholder="Target (mis. 1000)">
+      <button id="saveNewWiridBtn" type="button" class="w-full btn-accent py-2.5 rounded-xl text-sm font-extrabold">Simpan Wirid</button>
+    </div>
+  </div>
+
+  <!-- MODAL: KONFIRMASI IN-APP -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-50 modal-backdrop flex items-center justify-center p-4">
+    <div class="surface-card rounded-3xl p-5 w-full max-w-xs space-y-4 text-center">
+      <h3 id="confirmTitle" class="font-extrabold text-base">Konfirmasi</h3>
+      <p id="confirmBody" class="text-xs text-muted"></p>
+      <div class="grid grid-cols-2 gap-2">
+        <button id="confirmCancelBtn" type="button" class="btn-outline py-2.5 rounded-xl text-xs font-bold">Batal</button>
+        <button id="confirmOkBtn" type="button" class="bg-rose-600 hover:bg-rose-700 text-white py-2.5 rounded-xl text-xs font-extrabold">Ya, Lanjut</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  (() => {
+    const STORAGE_KEY = 'wiridku_state_v1';
+    const RING_CIRCUMFERENCE = 2 * Math.PI * 96; // 603.19
+
+    function todayKey() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function formatIdNumber(num) {
+      return Number(num || 0).toLocaleString('id-ID');
+    }
+
+    function defaultState() {
+      return {
+        activeId: 'istighfar',
+        mode: 'irama', // 'irama' | 'cocok'
+        thresholdDb: 6,
+        darkMode: false,
+        wirids: [
+          {
+            id: 'istighfar',
+            label: 'Istighfar',
+            arabic: 'أَسْتَغْفِرُ اللَّهَ الْعَظِيمَ',
+            latin: "Astaghfirullahal 'azhim",
+            target: 1000,
+            count: 0,
+            samples: [],
+          },
+          {
+            id: 'shalawat',
+            label: 'Shalawat',
+            arabic: 'صَلَّى اللَّهُ عَلَى مُحَمَّدٍ',
+            latin: "Shollallahu 'ala Muhammad",
+            target: 1000,
+            count: 0,
+            samples: [],
+          },
+        ],
+        daily: {},
+      };
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return defaultState();
+        const parsed = JSON.parse(raw);
+        if (!parsed || !Array.isArray(parsed.wirids) || parsed.wirids.length === 0) return defaultState();
+        return { ...defaultState(), ...parsed };
+      } catch {
+        return defaultState();
+      }
+    }
+
+    let state = loadState();
+    let activeTab = 'wirid';
+    let toastTimer = null;
+    let confirmCallback = null;
+
+    // Audio engine state
+    let isListening = false;
+    let isTrainingRec = false;
+    let audioStream = null;
+    let audioCtx = null;
+    let analyserNode = null;
+    let micSource = null;
+    let rafId = null;
+    let noiseFloorDb = -58;
+    let inUtterance = false;
+    let uttStartMs = 0;
+    let lastVoiceMs = 0;
+    let uttSpecAccum = new Float32Array(16);
+    let uttSpecFrames = 0;
+    let uttPeakRelDb = 0;
+    let uttMultiCounted = 0;
+    let lastCountAtMs = 0;
+    let trainStartMs = 0;
+    let trainSpecAccum = new Float32Array(16);
+    let trainSpecFrames = 0;
+    let trainPeakRelDb = 0;
+    let wakeLockObj = null;
+
+    // DOM refs
+    const $ = (id) => document.getElementById(id);
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch {}
+    }
+
+    function getActiveWirid() {
+      return state.wirids.find((w) => w.id === state.activeId) || state.wirids[0];
+    }
+
+    function showToast(msg, tone = 'ok') {
+      const banner = $('toastBanner');
+      $('toastText').textContent = msg;
+      banner.className = 'mb-4 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold border transition flex items-center justify-between gap-2';
+      if (tone === 'warn') banner.classList.add('bg-amber-50', 'border-amber-200', 'text-amber-900');
+      else if (tone === 'err') banner.classList.add('bg-rose-50', 'border-rose-200', 'text-rose-800');
+      else banner.classList.add('bg-emerald-50', 'border-emerald-200', 'text-emerald-900');
+      banner.classList.remove('hidden');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => banner.classList.add('hidden'), 3600);
+    }
+
+    function openConfirm(title, body, cb) {
+      $('confirmTitle').textContent = title;
+      $('confirmBody').textContent = body;
+      confirmCallback = cb;
+      $('confirmModal').classList.remove('hidden');
+    }
+
+    function playTickFeedback(isMilestone = false) {
+      if (navigator.vibrate) navigator.vibrate(isMilestone ? [60, 40, 80] : 18);
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        const c = audioCtx && audioCtx.state === 'running' ? audioCtx : new Ctx();
+        const now = c.currentTime;
+        const osc = c.createOscillator();
+        const gain = c.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(isMilestone ? 680 : 520, now);
+        if (isMilestone) osc.frequency.setValueAtTime(880, now + 0.09);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(isMilestone ? 0.07 : 0.025, now + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + (isMilestone ? 0.25 : 0.08));
+        osc.connect(gain);
+        gain.connect(c.destination);
+        osc.start(now);
+        osc.stop(now + (isMilestone ? 0.27 : 0.09));
+        if (c !== audioCtx) setTimeout(() => { try { c.close(); } catch {} }, 400);
+      } catch {}
+    }
+
+    function computeStreak() {
+      const days = state.daily || {};
+      let streak = 0;
+      const d = new Date();
+      // If today has 0, allow counting from yesterday if yesterday > 0
+      if (!days[todayKey()] || !(days[todayKey()].total > 0)) {
+        d.setDate(d.getDate() - 1);
+      }
+      for (let i = 0; i < 365; i++) {
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        if (days[key] && days[key].total > 0) {
+          streak++;
+          d.setDate(d.getDate() - 1);
+        } else {
+          break;
+        }
+      }
+      return streak;
+    }
+
+    function applyTheme() {
+      document.documentElement.classList.toggle('dark', !!state.darkMode);
+      $('themeToggleBtn').textContent = state.darkMode ? '☀️' : '🌙';
+    }
+
+    function incrementWirid(delta = 1, source = 'tap') {
+      const w = getActiveWirid();
+      if (!w) return;
+      const next = Math.max(0, (w.count || 0) + delta);
+      const actualDelta = next - (w.count || 0);
+      if (actualDelta === 0) return;
+
+      w.count = next;
+      const tk = todayKey();
+      if (!state.daily[tk]) state.daily[tk] = { total: 0, byId: {} };
+      state.daily[tk].total = Math.max(0, (state.daily[tk].total || 0) + actualDelta);
+      state.daily[tk].byId[w.id] = Math.max(0, (state.daily[tk].byId[w.id] || 0) + actualDelta);
+      saveState();
+      renderAll();
+
+      if (actualDelta > 0) {
+        const ripple = $('rippleRing');
+        ripple.classList.remove('hidden', 'count-ripple');
+        void ripple.offsetWidth;
+        ripple.classList.add('count-ripple');
+        const reached = w.target > 0 && w.count === w.target;
+        playTickFeedback(reached);
+        if (reached) {
+          showToast(`MasyaAllah! Target ${formatIdNumber(w.target)} ${w.label} tercapai!`);
+        } else if (source === 'voice' && w.count % 100 === 0) {
+          showToast(`Alhamdulillah, ${formatIdNumber(w.count)} ${w.label} tercapai.`);
+        }
+      }
+    }
+
+    function renderAll() {
+      applyTheme();
+      const w = getActiveWirid();
+      if (!w) return;
+
+      $('activeLabel').textContent = w.label.toUpperCase();
+      $('activeArabic').textContent = w.arabic || w.label;
+      $('activeLatin').textContent = w.latin || '';
+      $('mainCount').textContent = formatIdNumber(w.count || 0);
+      $('mainTargetLabel').textContent = `dari ${formatIdNumber(w.target || 1000)}`;
+
+      const ratio = w.target > 0 ? Math.min(1, (w.count || 0) / w.target) : 0;
+      $('progressArc').setAttribute('stroke-dashoffset', String(RING_CIRCUMFERENCE * (1 - ratio)));
+
+      // Mode pills
+      const isIrama = state.mode === 'irama';
+      $('modeIramaBtn').className = `px-2.5 py-1 rounded-lg transition ${isIrama ? 'tab-active' : 'text-muted'}`;
+      $('modeCocokBtn').className = `px-2.5 py-1 rounded-lg transition ${!isIrama ? 'tab-active' : 'text-muted'}`;
+
+      const sampleCount = (w.samples || []).length;
+      if (isIrama) {
+        $('statusSummary').textContent = sampleCount > 0
+          ? `Mode Irama Cerdas siap · irama disesuaikan dari ${sampleCount}/3 contoh`
+          : 'Mode Irama Cerdas siap · mendukung bacaan pelan/bisik';
+      } else {
+        $('statusSummary').textContent = sampleCount > 0
+          ? `Mode Cocok Suara aktif · mencocokkan ${sampleCount}/3 contoh suara`
+          : 'Belum ada contoh suara · klik Latih atau pakai Irama Cerdas';
+      }
+
+      // Sensitivity UI
+      $('sensitivitySlider').value = String(state.thresholdDb);
+      $('thresholdDbLabel').textContent = `+${state.thresholdDb} dB`;
+      $('thresholdMarker').style.left = `${Math.min(95, (state.thresholdDb / 30) * 100)}%`;
+
+      // Listen button
+      if (isListening) {
+        $('toggleListenBtn').className = 'w-full bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-sm sm:text-base py-3.5 px-5 rounded-2xl shadow-md transition flex items-center justify-center gap-2.5';
+        $('listenBtnIcon').textContent = '⏹';
+        $('listenBtnText').textContent = 'Hentikan Deteksi Suara';
+      } else {
+        $('toggleListenBtn').className = 'w-full btn-accent font-extrabold text-sm sm:text-base py-3.5 px-5 rounded-2xl shadow-md transition flex items-center justify-center gap-2.5';
+        $('listenBtnIcon').textContent = '🎙️';
+        $('listenBtnText').textContent = 'Mulai Deteksi Suara';
+      }
+
+      // Wirid list
+      const listEl = $('wiridList');
+      listEl.innerHTML = '';
+      for (const item of state.wirids) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `w-full text-left px-3.5 py-2.5 rounded-2xl border transition flex items-center justify-between gap-2 ${item.id === w.id ? 'item-active' : 'btn-outline'}`;
+        btn.innerHTML = `
+          <div class="min-w-0">
+            <p class="font-extrabold text-sm truncate">${escapeHtml(item.label)}</p>
+            <p class="text-[11px] text-muted">${(item.samples || []).length}/3 contoh suara</p>
+          </div>
+          <span class="font-extrabold text-base tabular-nums shrink-0">${formatIdNumber(item.count || 0)}</span>
+        `;
+        btn.addEventListener('click', () => {
+          state.activeId = item.id;
+          saveState();
+          renderAll();
+        });
+        listEl.appendChild(btn);
+      }
+
+      // Stats
+      const tk = todayKey();
+      const todayTotal = (state.daily[tk] && state.daily[tk].total) ? state.daily[tk].total : 0;
+      $('statTodayTotal').textContent = formatIdNumber(todayTotal);
+      $('statStreak').textContent = formatIdNumber(computeStreak());
+
+      renderTrainPanel();
+      renderHistoryPanel();
+    }
+
+    function escapeHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function renderTrainPanel() {
+      const sel = $('trainWiridSelect');
+      const currentVal = sel.value || state.activeId;
+      sel.innerHTML = state.wirids.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.label)}</option>`).join('');
+      sel.value = state.wirids.some((x) => x.id === currentVal) ? currentVal : state.activeId;
+      const w = state.wirids.find((x) => x.id === sel.value) || getActiveWirid();
+
+      $('trainArabicPreview').textContent = w.arabic || w.label;
+      $('trainLatinPreview').textContent = w.latin || '';
+      const samples = w.samples || [];
+      $('trainSampleCount').textContent = String(samples.length);
+
+      const sList = $('trainSampleList');
+      sList.innerHTML = '';
+      if (samples.length === 0) {
+        sList.innerHTML = `<div class="col-span-full text-center text-xs text-muted py-5 surface-soft rounded-2xl">Belum ada contoh suara untuk ${escapeHtml(w.label)}.</div>`;
+      } else {
+        samples.forEach((smp, idx) => {
+          const card = document.createElement('div');
+          card.className = 'surface-soft rounded-2xl p-3 flex items-center justify-between gap-2';
+          card.innerHTML = `
+            <div>
+              <p class="text-xs font-extrabold">Contoh ${idx + 1}</p>
+              <p class="text-[11px] text-muted">${(smp.durationMs / 1000).toFixed(2)} dtk · +${Math.round(smp.peakRelDb || 0)} dB</p>
+            </div>
+            <button type="button" class="text-xs text-rose-500 font-bold px-2 py-1">Hapus</button>
+          `;
+          card.querySelector('button').addEventListener('click', () => {
+            w.samples.splice(idx, 1);
+            saveState();
+            renderAll();
+          });
+          sList.appendChild(card);
+        });
+      }
+    }
+
+    function renderHistoryPanel() {
+      const container = $('historyList');
+      const keys = Object.keys(state.daily || {}).filter((k) => state.daily[k] && state.daily[k].total > 0).sort().reverse();
+      if (keys.length === 0) {
+        container.innerHTML = '<div class="text-center text-xs text-muted py-8 surface-soft rounded-2xl">Belum ada riwayat wiridan. Mulai baca atau ketuk lingkaran untuk mencatat!</div>';
+        return;
+      }
+      container.innerHTML = keys.map((k) => {
+        const entry = state.daily[k];
+        const parts = Object.entries(entry.byId || {})
+          .filter(([, v]) => v > 0)
+          .map(([id, v]) => {
+            const wObj = state.wirids.find((x) => x.id === id);
+            return `${escapeHtml(wObj ? wObj.label : id)}: <strong>${formatIdNumber(v)}</strong>`;
+          }).join(' · ');
+        return `
+          <div class="surface-soft rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p class="text-xs sm:text-sm font-extrabold">${k === todayKey() ? 'Hari Ini' : k}</p>
+              <p class="text-[11px] text-muted mt-0.5">${parts || '-'}</p>
+            </div>
+            <span class="text-base font-extrabold tabular-nums" style="color: var(--accent);">${formatIdNumber(entry.total)}</span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function switchTab(tab) {
+      activeTab = tab;
+      $('panelWirid').classList.toggle('hidden', tab !== 'wirid');
+      $('panelTrain').classList.toggle('hidden', tab !== 'train');
+      $('panelHistory').classList.toggle('hidden', tab !== 'history');
+
+      $('tabWiridBtn').className = `px-4 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition flex-1 sm:flex-initial ${tab === 'wirid' ? 'tab-active' : 'text-muted'}`;
+      $('tabTrainBtn').className = `px-4 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition flex-1 sm:flex-initial ${tab === 'train' ? 'tab-active' : 'text-muted'}`;
+      $('tabHistoryBtn').className = `px-4 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition flex-1 sm:flex-initial ${tab === 'history' ? 'tab-active' : 'text-muted'}`;
+      if (tab !== 'wirid' && isListening) stopListening();
+      if (tab !== 'train' && isTrainingRec) finishTrainingSample(true);
+    }
+
+    // =====================================================================
+    // AUDIO ENGINE (TUNED FOR WHISPER / PELAN / BISIK)
+    // =====================================================================
+    async function requestWakeLock() {
+      try {
+        if ('wakeLock' in navigator && !wakeLockObj) {
+          wakeLockObj = await navigator.wakeLock.request('screen');
+          wakeLockObj.addEventListener('release', () => { wakeLockObj = null; });
+        }
+      } catch {}
+    }
+
+    function releaseWakeLock() {
+      try { if (wakeLockObj) wakeLockObj.release(); } catch {}
+      wakeLockObj = null;
+    }
+
+    async function ensureMic() {
+      if (audioStream && audioCtx && analyserNode) {
+        if (audioCtx.state === 'suspended') await audioCtx.resume().catch(() => {});
+        return true;
+      }
+      try {
+        // Nonaktifkan noiseSuppression agresif agar bacaan pelan / bisik tetap tertangkap!
+        audioStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: true,
+          },
+        });
+      } catch {
+        audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new Ctx();
+      if (audioCtx.state === 'suspended') await audioCtx.resume().catch(() => {});
+      analyserNode = audioCtx.createAnalyser();
+      analyserNode.fftSize = 512;
+      analyserNode.smoothingTimeConstant = 0.35;
+      micSource = audioCtx.createMediaStreamSource(audioStream);
+      micSource.connect(analyserNode);
+      noiseFloorDb = -58;
+      return true;
+    }
+
+    function releaseMic() {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      try { if (micSource) micSource.disconnect(); } catch {}
+      micSource = null;
+      analyserNode = null;
+      if (audioStream) {
+        try { audioStream.getTracks().forEach((t) => t.stop()); } catch {}
+        audioStream = null;
+      }
+      if (audioCtx) {
+        try { audioCtx.close(); } catch {}
+        audioCtx = null;
+      }
+    }
+
+    function extract16BandSpectrum(freqData) {
+      const out = new Float32Array(16);
+      const usableBins = Math.min(freqData.length, 160); // Fokus rentang suara manusia & desis bisik
+      const step = usableBins / 16;
+      for (let b = 0; b < 16; b++) {
+        const start = Math.floor(b * step);
+        const end = Math.max(start + 1, Math.floor((b + 1) * step));
+        let sum = 0;
+        for (let i = start; i < end; i++) sum += freqData[i];
+        out[b] = sum / (end - start);
+      }
+      return out;
+    }
+
+    function normalizeVector(vec) {
+      let norm = 0;
+      for (let i = 0; i < vec.length; i++) norm += vec[i] * vec[i];
+      norm = Math.sqrt(norm);
+      if (norm < 1e-6) return vec.map(() => 0);
+      return Array.from(vec, (v) => v / norm);
+    }
+
+    function cosineSimilarity(a, b) {
+      if (!a || !b || a.length !== b.length) return 0;
+      let dot = 0;
+      let na = 0;
+      let nb = 0;
+      for (let i = 0; i < a.length; i++) {
+        dot += a[i] * b[i];
+        na += a[i] * a[i];
+        nb += b[i] * b[i];
+      }
+      if (na < 1e-6 || nb < 1e-6) return 0;
+      return dot / (Math.sqrt(na) * Math.sqrt(nb));
+    }
+
+    function getTimingProfile(w) {
+      const samples = w.samples || [];
+      if (samples.length === 0) {
+        return { avgMs: 1450, minMs: 420, maxMs: 5200, gapMs: 320 };
+      }
+      const avg = samples.reduce((acc, s) => acc + s.durationMs, 0) / samples.length;
+      return {
+        avgMs: avg,
+        minMs: Math.max(300, avg * 0.48),
+        maxMs: Math.max(3500, avg * 2.8),
+        gapMs: Math.min(480, Math.max(220, avg * 0.25)),
+      };
+    }
+
+    function evaluateUtteranceMatch(w, durationMs, avgSpecVec) {
+      const timing = getTimingProfile(w);
+      if (durationMs < timing.minMs) return false;
+
+      if (state.mode === 'cocok' && (w.samples || []).length > 0) {
+        const normVec = normalizeVector(avgSpecVec);
+        let bestSim = 0;
+        for (const s of w.samples) {
+          if (!Array.isArray(s.spectrum)) continue;
+          const sim = cosineSimilarity(normVec, s.spectrum);
+          if (sim > bestSim) bestSim = sim;
+        }
+        return bestSim >= 0.72;
+      }
+      return true;
+    }
+
+    function startAudioLoop() {
+      const timeData = new Float32Array(analyserNode.fftSize);
+      const freqData = new Uint8Array(analyserNode.frequencyBinCount);
+
+      function tick() {
+        if (!isListening && !isTrainingRec) return;
+        rafId = requestAnimationFrame(tick);
+
+        analyserNode.getFloatTimeDomainData(timeData);
+        analyserNode.getByteFrequencyData(freqData);
+
+        let sumSq = 0;
+        for (let i = 0; i < timeData.length; i++) sumSq += timeData[i] * timeData[i];
+        const rms = Math.sqrt(sumSq / timeData.length);
+        const db = 20 * Math.log10(Math.max(rms, 1e-5));
+
+        // Update noise floor pelan-pelan ketika tidak sedang mengucapkan wirid
+        if (!inUtterance) {
+          if (db < noiseFloorDb) noiseFloorDb = noiseFloorDb * 0.85 + db * 0.15;
+          else if (db < noiseFloorDb + state.thresholdDb) noiseFloorDb = noiseFloorDb * 0.992 + db * 0.008;
+        }
+        noiseFloorDb = Math.min(-30, Math.max(-85, noiseFloorDb));
+
+        const relDb = Math.max(0, db - noiseFloorDb);
+        const pct = Math.min(100, (relDb / 30) * 100);
+        const spec16 = extract16BandSpectrum(freqData);
+
+        if (isTrainingRec) {
+          $('trainMeterFill').style.width = `${pct}%`;
+          if (relDb >= Math.max(2, state.thresholdDb - 1)) {
+            if (relDb > trainPeakRelDb) trainPeakRelDb = relDb;
+            for (let i = 0; i < 16; i++) trainSpecAccum[i] += spec16[i];
+            trainSpecFrames++;
+          }
+          if (Date.now() - trainStartMs > 6500) {
+            finishTrainingSample(false);
+          }
+          return;
+        }
+
+        // Mode Deteksi Wirid
+        $('liveMeterFill').style.width = `${pct}%`;
+        $('liveDbText').textContent = `+${Math.round(relDb)} dB`;
+
+        const w = getActiveWirid();
+        const timing = getTimingProfile(w);
+        const now = Date.now();
+        const isActiveSpeech = relDb >= state.thresholdDb;
+
+        if (isActiveSpeech) {
+          lastVoiceMs = now;
+          if (!inUtterance) {
+            inUtterance = true;
+            uttStartMs = now;
+            uttSpecAccum = new Float32Array(16);
+            uttSpecFrames = 0;
+            uttPeakRelDb = relDb;
+            uttMultiCounted = 0;
+            $('liveMicDot').className = 'w-2 h-2 rounded-full bg-emerald-500 animate-ping shrink-0';
+            $('liveMicText').lastChild.textContent = ' Mendengar bacaan...';
+          }
+          if (relDb > uttPeakRelDb) uttPeakRelDb = relDb;
+          for (let i = 0; i < 16; i++) uttSpecAccum[i] += spec16[i];
+          uttSpecFrames++;
+
+          // Jika membaca menyambung tanpa jeda napas, otomatis hitung per kelipatan durasi 1 wirid!
+          const ongoingMs = now - uttStartMs;
+          const expectedCycles = Math.floor(ongoingMs / Math.max(900, timing.avgMs));
+          if (expectedCycles > uttMultiCounted && ongoingMs >= timing.avgMs * 1.15 && now - lastCountAtMs >= 500) {
+            uttMultiCounted = expectedCycles;
+            lastCountAtMs = now;
+            incrementWirid(1, 'voice');
+          }
+        } else if (inUtterance && now - lastVoiceMs >= timing.gapMs) {
+          const durationMs = Math.max(0, lastVoiceMs - uttStartMs);
+          inUtterance = false;
+          $('liveMicDot').className = 'w-2 h-2 rounded-full bg-emerald-500 shrink-0';
+          $('liveMicText').lastChild.textContent = ' Mendengarkan (siap)...';
+
+          if (uttMultiCounted === 0 && uttSpecFrames > 0 && now - lastCountAtMs >= 320) {
+            const avgVec = Array.from(uttSpecAccum, (v) => v / uttSpecFrames);
+            if (evaluateUtteranceMatch(w, durationMs, avgVec)) {
+              lastCountAtMs = now;
+              incrementWirid(1, 'voice');
+            }
+          }
+        }
+      }
+      tick();
+    }
+
+    async function startListening(silentIfDenied = false) {
+      if (isListening) return;
+      try {
+        await ensureMic();
+        await requestWakeLock();
+        isListening = true;
+        inUtterance = false;
+        $('liveMicDot').className = 'w-2 h-2 rounded-full bg-emerald-500 shrink-0';
+        $('liveMicText').lastChild.textContent = ' Mendengarkan (siap)...';
+        renderAll();
+        startAudioLoop();
+      } catch (err) {
+        if (!silentIfDenied) {
+          showToast(`Izin mikrofon diperlukan untuk menghitung wirid otomatis (${err.message}).`, 'err');
+        } else {
+          showToast('Ketuk tombol "Mulai Deteksi Suara" untuk mengaktifkan mikrofon.', 'warn');
+        }
+      }
+    }
+
+    function stopListening() {
+      isListening = false;
+      inUtterance = false;
+      releaseWakeLock();
+      releaseMic();
+      $('liveMeterFill').style.width = '0%';
+      $('liveDbText').textContent = '+0 dB';
+      $('liveMicDot').className = 'w-2 h-2 rounded-full bg-slate-400 shrink-0';
+      $('liveMicText').lastChild.textContent = ' Tekan mulai untuk mendengar suara';
+      renderAll();
+    }
+
+    async function startTrainingSample() {
+      try {
+        await ensureMic();
+        isTrainingRec = true;
+        trainStartMs = Date.now();
+        trainSpecAccum = new Float32Array(16);
+        trainSpecFrames = 0;
+        trainPeakRelDb = 0;
+        $('trainRecordBtn').textContent = '⏹ Selesai Rekam Contoh';
+        $('trainRecordBtn').className = 'bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-sm px-6 py-3 rounded-2xl shadow-md transition';
+        $('trainStatusText').textContent = 'Silakan baca wirid 1 kali (pelan/bisik juga terbaca)...';
+        startAudioLoop();
+      } catch (err) {
+        showToast(`Gagal membuka mikrofon: ${err.message}`, 'err');
+      }
+    }
+
+    function finishTrainingSample(cancelled = false) {
+      isTrainingRec = false;
+      releaseMic();
+      $('trainMeterFill').style.width = '0%';
+      $('trainRecordBtn').textContent = '🎙️ Rekam Contoh Suara (1x baca)';
+      $('trainRecordBtn').className = 'btn-accent font-extrabold text-sm px-6 py-3 rounded-2xl shadow-md transition';
+
+      if (cancelled) {
+        $('trainStatusText').textContent = 'Perekaman contoh dibatalkan.';
+        return;
+      }
+      const durationMs = Date.now() - trainStartMs;
+      if (durationMs < 350 || trainSpecFrames < 2) {
+        $('trainStatusText').textContent = 'Suara terlalu pelan/pendek. Geser batas kepekaan ke kiri lalu coba lagi.';
+        showToast('Contoh terlalu pendek, coba ulangi lebih jelas sedikit.', 'warn');
+        return;
+      }
+      const w = state.wirids.find((x) => x.id === $('trainWiridSelect').value) || getActiveWirid();
+      if (!Array.isArray(w.samples)) w.samples = [];
+      const avgSpec = Array.from(trainSpecAccum, (v) => v / trainSpecFrames);
+      const sample = {
+        durationMs,
+        peakRelDb: trainPeakRelDb,
+        spectrum: normalizeVector(avgSpec),
+      };
+      if (w.samples.length >= 3) w.samples.shift();
+      w.samples.push(sample);
+      saveState();
+      renderAll();
+      $('trainStatusText').textContent = `Tersimpan! (${(durationMs / 1000).toFixed(2)} dtk · ${w.samples.length}/3 contoh)`;
+      showToast(`Contoh suara ${w.label} berhasil disimpan (${w.samples.length}/3).`);
+    }
+
+    // =====================================================================
+    // EVENT WIRING
+    // =====================================================================
+    $('toastCloseBtn').addEventListener('click', () => $('toastBanner').classList.add('hidden'));
+    $('tabWiridBtn').addEventListener('click', () => switchTab('wirid'));
+    $('tabTrainBtn').addEventListener('click', () => switchTab('train'));
+    $('tabHistoryBtn').addEventListener('click', () => switchTab('history'));
+    $('gotoTrainBtn').addEventListener('click', () => switchTab('train'));
+
+    $('themeToggleBtn').addEventListener('click', () => {
+      state.darkMode = !state.darkMode;
+      saveState();
+      applyTheme();
+    });
+
+    $('fullscreenBtn').addEventListener('click', () => {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.().catch(() => {});
+      } else {
+        document.exitFullscreen?.().catch(() => {});
+      }
+    });
+
+    $('ringTapBtn').addEventListener('click', () => incrementWirid(1, 'tap'));
+    $('undoBtn').addEventListener('click', () => incrementWirid(-1, 'undo'));
+
+    $('toggleListenBtn').addEventListener('click', () => {
+      if (isListening) stopListening();
+      else startListening(false);
+    });
+
+    $('modeIramaBtn').addEventListener('click', () => {
+      state.mode = 'irama';
+      saveState();
+      renderAll();
+    });
+    $('modeCocokBtn').addEventListener('click', () => {
+      state.mode = 'cocok';
+      saveState();
+      renderAll();
+      const w = getActiveWirid();
+      if ((w.samples || []).length === 0) {
+        showToast('Rekam minimal 1 contoh di tab Latih Suara agar Cocok Suara maksimal.', 'warn');
+      }
+    });
+
+    $('sensitivitySlider').addEventListener('input', (e) => {
+      state.thresholdDb = Number(e.target.value) || 6;
+      $('thresholdDbLabel').textContent = `+${state.thresholdDb} dB`;
+      $('thresholdMarker').style.left = `${Math.min(95, (state.thresholdDb / 30) * 100)}%`;
+      saveState();
+    });
+
+    // Target Modal
+    $('targetBtn').addEventListener('click', () => {
+      $('customTargetInput').value = String(getActiveWirid().target || 1000);
+      $('targetModal').classList.remove('hidden');
+    });
+    $('closeTargetModalBtn').addEventListener('click', () => $('targetModal').classList.add('hidden'));
+    document.querySelectorAll('[data-preset-target]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        $('customTargetInput').value = btn.dataset.presetTarget;
+      });
+    });
+    $('saveTargetBtn').addEventListener('click', () => {
+      const val = Math.max(1, parseInt($('customTargetInput').value, 10) || 1000);
+      getActiveWirid().target = val;
+      saveState();
+      $('targetModal').classList.add('hidden');
+      renderAll();
+      showToast(`Target diubah ke ${formatIdNumber(val)}.`);
+    });
+
+    // Reset
+    $('resetBtn').addEventListener('click', () => {
+      const w = getActiveWirid();
+      openConfirm('Reset Hitungan?', `Hitungan aktif ${w.label} (${formatIdNumber(w.count)}) akan dikembalikan ke 0. Riwayat harian tetap aman.`, () => {
+        w.count = 0;
+        saveState();
+        renderAll();
+        showToast(`Hitungan ${w.label} direset ke 0.`);
+      });
+    });
+
+    // Add Wirid Modal
+    $('addWiridBtn').addEventListener('click', () => {
+      $('newWiridLabel').value = '';
+      $('newWiridArabic').value = '';
+      $('newWiridLatin').value = '';
+      $('newWiridTarget').value = '1000';
+      $('addWiridModal').classList.remove('hidden');
+    });
+    $('closeAddModalBtn').addEventListener('click', () => $('addWiridModal').classList.add('hidden'));
+    $('saveNewWiridBtn').addEventListener('click', () => {
+      const label = $('newWiridLabel').value.trim();
+      if (!label) {
+        showToast('Isi nama wirid terlebih dahulu.', 'warn');
+        return;
+      }
+      const id = 'w_' + Date.now();
+      state.wirids.push({
+        id,
+        label,
+        arabic: $('newWiridArabic').value.trim() || label,
+        latin: $('newWiridLatin').value.trim(),
+        target: Math.max(1, parseInt($('newWiridTarget').value, 10) || 1000),
+        count: 0,
+        samples: [],
+      });
+      state.activeId = id;
+      saveState();
+      $('addWiridModal').classList.add('hidden');
+      renderAll();
+      showToast(`Wirid "${label}" ditambahkan.`);
+    });
+
+    // Train events
+    $('trainWiridSelect').addEventListener('change', renderTrainPanel);
+    $('trainRecordBtn').addEventListener('click', () => {
+      if (isTrainingRec) finishTrainingSample(false);
+      else startTrainingSample();
+    });
+    $('clearSamplesBtn').addEventListener('click', () => {
+      const w = state.wirids.find((x) => x.id === $('trainWiridSelect').value) || getActiveWirid();
+      openConfirm('Hapus Contoh Suara?', `Semua contoh suara untuk ${w.label} akan dihapus.`, () => {
+        w.samples = [];
+        saveState();
+        renderAll();
+        showToast('Contoh suara berhasil dihapus.');
+      });
+    });
+
+    // History events
+    $('clearHistoryBtn').addEventListener('click', () => {
+      openConfirm('Hapus Semua Riwayat?', 'Data riwayat harian wiridan di perangkat ini akan dikosongkan.', () => {
+        state.daily = {};
+        saveState();
+        renderAll();
+        showToast('Riwayat wiridan dikosongkan.');
+      });
+    });
+
+    // Confirm modal
+    $('confirmCancelBtn').addEventListener('click', () => {
+      confirmCallback = null;
+      $('confirmModal').classList.add('hidden');
+    });
+    $('confirmOkBtn').addEventListener('click', () => {
+      const fn = confirmCallback;
+      confirmCallback = null;
+      $('confirmModal').classList.add('hidden');
+      if (typeof fn === 'function') fn();
+    });
+
+    // Init
+    renderAll();
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('autoStart') === '1') {
+      try {
+        params.delete('autoStart');
+        const nextUrl = window.location.pathname + (params.toString() ? '?' + params.toString() : '');
+        window.history.replaceState({}, '', nextUrl);
+      } catch {}
+      setTimeout(() => startListening(true), 250);
+    }
+  })();
+  </script>
+</body>
+</html>

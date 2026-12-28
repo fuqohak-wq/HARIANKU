@@ -191,6 +191,22 @@
         </div>
       </div>
 
+      <!-- KONTROL SUARA CEPAT ("STOP" / "NEXT") LANGSUNG DI LAYAR UTAMA -->
+      <div class="flex flex-wrap items-center justify-between gap-2 bg-emerald-50/70 border border-emerald-200/80 rounded-xl px-3.5 py-2.5 text-xs">
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="font-bold text-emerald-900">🎙️ Kontrol Suara:</span>
+            <span id="mainVoiceStatusBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 border border-slate-300">STANDBY</span>
+          </div>
+          <p id="mainVoiceTranscript" class="text-[11px] text-emerald-800/80 truncate mt-0.5">
+            Aktif saat merekam / mode saku: ucap <strong>"STOP"</strong> utk jeda, <strong>"NEXT"</strong> utk lanjut.
+          </p>
+        </div>
+        <button id="mainVoiceToggleBtn" type="button" class="shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg shadow-sm transition">
+          🎙️ Suara: ON
+        </button>
+      </div>
+
       <!-- INDIKATOR PROGRESS BAR PENGIRIMAN -->
       <div id="progressContainer" class="hidden space-y-3 mt-4">
         <div class="flex justify-between text-xs font-bold text-emerald-700">
@@ -392,6 +408,7 @@
         <div class="flex items-center gap-1.5 flex-wrap text-[10px] font-semibold">
           <span class="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30">"STOP" / "Jeda" → Jeda</span>
           <span class="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">"NEXT" / "Lanjut" → Lanjut</span>
+          <span class="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/30">Tepuk 2x Keras → Jeda Cadangan</span>
         </div>
         <p id="pocketVoiceTranscript" class="text-[10px] text-slate-400 font-mono truncate">
           Menunggu suara perintah...
@@ -540,6 +557,10 @@
   const layoutToggleBtn = document.getElementById('layoutToggleBtn');
   const reviewProgressBadge = document.getElementById('reviewProgressBadge');
 
+  const mainVoiceStatusBadge = document.getElementById('mainVoiceStatusBadge');
+  const mainVoiceTranscript = document.getElementById('mainVoiceTranscript');
+  const mainVoiceToggleBtn = document.getElementById('mainVoiceToggleBtn');
+
   const pocketLockScreen = document.getElementById('pocketLockScreen');
   const pocketRecStatus = document.getElementById('pocketRecStatus');
   const pocketTimer = document.getElementById('pocketTimer');
@@ -645,16 +666,23 @@
   } catch {}
   let showFlaggedAnomalies = false;
 
-  // State Perintah Suara Mode Saku (Stop / Next)
+  // State Perintah Suara Mode Saku & Layar Utama (Stop / Next + Double-Cue Fallback)
   const SpeechRecognitionCtor = window.SpeechRecognition || window.webkitSpeechRecognition || null;
   let pocketVoiceEnabled = localStorage.getItem('murojaah_pocket_voice_enabled') !== '0';
   let voiceRecognition = null;
   let isVoiceListening = false;
   let isVoiceRestartBlocked = false;
   let voiceRestartTimer = null;
+  let voiceWatchdogTimer = null;
+  let voiceLastEventAt = 0;
   let voiceCooldownUntil = 0;
   let voiceConflictWhileRecording = false;
   let voiceLastHeardText = 'Menunggu suara perintah...';
+  // Double-cue acoustic detector (fallback saat OS HP mengunci mic untuk MediaRecorder)
+  let cueBaselinePct = 10;
+  let cueLastPeakTime = 0;
+  let cueHighLatched = false;
+  let cueArmedAfterMs = 0;
 
   let pendingPinCallback = null;
   let pendingConfirmCallback = null;
@@ -1578,16 +1606,38 @@
     } catch {}
   }
 
+  function shouldVoiceListenNow() {
+    if (!pocketVoiceEnabled) return false;
+    return isPocketLocked || isRecording || draftSegments.length > 0;
+  }
+
   function updatePocketVoiceUI(stateLabel, badgeClass, transcriptText) {
     if (pocketVoiceStatusBadge) {
       pocketVoiceStatusBadge.textContent = stateLabel;
       pocketVoiceStatusBadge.className = `text-[10px] font-bold px-2 py-0.5 rounded-full border ${badgeClass}`;
+    }
+    if (mainVoiceStatusBadge) {
+      mainVoiceStatusBadge.textContent = stateLabel;
+      let lightCls = 'bg-slate-200 text-slate-600 border-slate-300';
+      if (/MENDENGARKAN|SIAP|LANJUT/.test(stateLabel)) lightCls = 'bg-emerald-100 text-emerald-800 border-emerald-300';
+      else if (/JEDA|CADANGAN|DIPAKAI/.test(stateLabel)) lightCls = 'bg-amber-100 text-amber-800 border-amber-300';
+      else if (/DITOLAK|TDK/.test(stateLabel)) lightCls = 'bg-rose-100 text-rose-800 border-rose-300';
+      mainVoiceStatusBadge.className = `text-[10px] font-bold px-2 py-0.5 rounded-full border ${lightCls}`;
     }
     if (typeof transcriptText === 'string') {
       voiceLastHeardText = transcriptText;
     }
     if (pocketVoiceTranscript) {
       pocketVoiceTranscript.textContent = voiceLastHeardText;
+    }
+    if (mainVoiceTranscript) {
+      mainVoiceTranscript.textContent = voiceLastHeardText;
+    }
+    if (mainVoiceToggleBtn) {
+      mainVoiceToggleBtn.textContent = pocketVoiceEnabled ? '🎙️ Suara: ON' : '🔇 Suara: OFF';
+      mainVoiceToggleBtn.className = pocketVoiceEnabled
+        ? 'shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg shadow-sm transition'
+        : 'shrink-0 bg-slate-200 hover:bg-slate-300 text-slate-600 text-[11px] font-bold px-3 py-1.5 rounded-lg shadow-sm transition';
     }
   }
 
@@ -1597,12 +1647,17 @@
       clearTimeout(voiceRestartTimer);
       voiceRestartTimer = null;
     }
+    if (voiceWatchdogTimer) {
+      clearInterval(voiceWatchdogTimer);
+      voiceWatchdogTimer = null;
+    }
     if (voiceRecognition) {
       try {
         voiceRecognition.onend = null;
         voiceRecognition.onerror = null;
         voiceRecognition.onresult = null;
-        voiceRecognition.stop();
+        voiceRecognition.onstart = null;
+        voiceRecognition.abort ? voiceRecognition.abort() : voiceRecognition.stop();
       } catch {}
       voiceRecognition = null;
     }
@@ -1616,84 +1671,152 @@
     if (voiceRestartTimer) clearTimeout(voiceRestartTimer);
     voiceRestartTimer = setTimeout(() => {
       voiceRestartTimer = null;
-      if (isPocketLocked && pocketVoiceEnabled && !isVoiceRestartBlocked) {
+      if (shouldVoiceListenNow() && !isVoiceRestartBlocked) {
         startPocketVoiceRecognition();
       }
     }, delayMs);
   }
 
-  function tanganiTranskripPerintahSuara(rawText) {
-    const clean = (rawText || '').toLowerCase().trim();
-    if (!clean) return;
+  function cocokPerintahStop(teks) {
+    return /\b(stop|stopp|setop|stob|stok|top|astop|berhenti|henti|jeda|pause|paus|istirahat|tunggu|diam|cukup)\b/i.test(teks);
+  }
+
+  function cocokPerintahNext(teks) {
+    return /\b(next|nexts|nek|neks|nes|nax|nak|net|nets|eks|teks|text|lanjut|lanjutkan|mulai|play|teruskan|sambung|jalan|terus)\b/i.test(teks);
+  }
+
+  function eksekusiPerintahSuara(jenis, labelTerdengar) {
     const now = Date.now();
-    if (now < voiceCooldownUntil) return;
+    if (now < voiceCooldownUntil) return false;
 
-    const matchPause = /\b(stop|setop|berhenti|jeda|pause|istirahat|tunggu)\b/i.test(clean);
-    const matchResume = /\b(next|nek|neks|nes|lanjut|lanjutkan|mulai|play|teruskan|sambung)\b/i.test(clean);
-
-    if (matchPause && isRecording && !isPaused) {
-      voiceCooldownUntil = now + 2200;
+    if (jenis === 'pause' && isRecording && !isPaused) {
+      voiceCooldownUntil = now + 2400;
       if (navigator.vibrate) navigator.vibrate([70, 50, 70]);
       mainkanBunyiKonfirmasiSuara('pause');
-      updatePocketVoiceUI('JEDA DIPICU', 'bg-amber-900/80 text-amber-200 border-amber-500/50', `Terdengar: "${clean}" → Menjeda rekaman...`);
+      updatePocketVoiceUI('JEDA DIPICU', 'bg-amber-900/80 text-amber-200 border-amber-500/50', `${labelTerdengar} → Menjeda rekaman...`);
       pauseCurrentRecording();
-    } else if (matchResume && isRecording && isPaused) {
-      voiceCooldownUntil = now + 2200;
-      if (navigator.vibrate) navigator.vibrate([90]);
-      mainkanBunyiKonfirmasiSuara('resume');
-      updatePocketVoiceUI('LANJUT DIPICU', 'bg-emerald-900/80 text-emerald-200 border-emerald-500/50', `Terdengar: "${clean}" → Melanjutkan rekaman...`);
-      resumeCurrentRecording();
-    } else if (matchResume && !isRecording && draftSegments.length > 0) {
-      voiceCooldownUntil = now + 2200;
-      if (navigator.vibrate) navigator.vibrate([90]);
-      mainkanBunyiKonfirmasiSuara('resume');
-      updatePocketVoiceUI('LANJUT DIPICU', 'bg-emerald-900/80 text-emerald-200 border-emerald-500/50', `Terdengar: "${clean}" → Melanjutkan draft...`);
-      mulaiSesiRekamBaruAtauLanjut(false);
-    } else {
-      updatePocketVoiceUI(
-        isPaused ? 'SIAP "NEXT"' : 'MENDENGARKAN',
-        isPaused ? 'bg-amber-950/80 text-amber-300 border-amber-500/40' : 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
-        `Terdengar: "${clean.slice(-36)}"`
-      );
+      return true;
     }
+    if (jenis === 'resume' && isRecording && isPaused) {
+      voiceCooldownUntil = now + 2400;
+      if (navigator.vibrate) navigator.vibrate([90]);
+      mainkanBunyiKonfirmasiSuara('resume');
+      updatePocketVoiceUI('LANJUT DIPICU', 'bg-emerald-900/80 text-emerald-200 border-emerald-500/50', `${labelTerdengar} → Melanjutkan rekaman...`);
+      resumeCurrentRecording();
+      return true;
+    }
+    if (jenis === 'resume' && !isRecording && draftSegments.length > 0) {
+      voiceCooldownUntil = now + 2400;
+      if (navigator.vibrate) navigator.vibrate([90]);
+      mainkanBunyiKonfirmasiSuara('resume');
+      updatePocketVoiceUI('LANJUT DIPICU', 'bg-emerald-900/80 text-emerald-200 border-emerald-500/50', `${labelTerdengar} → Melanjutkan draft...`);
+      mulaiSesiRekamBaruAtauLanjut(false);
+      return true;
+    }
+    return false;
+  }
+
+  function tanganiAlternatifTranskrip(alternativesList) {
+    if (!alternativesList || !alternativesList.length) return;
+    const now = Date.now();
+    voiceLastEventAt = now;
+    if (now < voiceCooldownUntil) return;
+
+    const cleanList = alternativesList.map((t) => String(t || '').toLowerCase().trim()).filter(Boolean);
+    if (!cleanList.length) return;
+    const tailPrimary = cleanList[0].split(/\s+/).slice(-4).join(' ');
+
+    for (const alt of cleanList) {
+      const tail = alt.split(/\s+/).slice(-4).join(' ');
+      if (isRecording && !isPaused && cocokPerintahStop(tail)) {
+        if (eksekusiPerintahSuara('pause', `Terdengar: "${tail}"`)) return;
+      }
+      if ((isPaused || (!isRecording && draftSegments.length > 0)) && cocokPerintahNext(tail)) {
+        if (eksekusiPerintahSuara('resume', `Terdengar: "${tail}"`)) return;
+      }
+    }
+
+    updatePocketVoiceUI(
+      isPaused ? 'SIAP "NEXT"' : 'MENDENGARKAN',
+      isPaused ? 'bg-amber-950/80 text-amber-300 border-amber-500/40' : 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
+      `Terdengar: "${tailPrimary.slice(-36)}"`
+    );
+  }
+
+  function pastikanWatchdogVoice() {
+    if (voiceWatchdogTimer) return;
+    voiceWatchdogTimer = setInterval(() => {
+      if (!shouldVoiceListenNow() || isVoiceRestartBlocked) return;
+      if (voiceConflictWhileRecording && isRecording && !isPaused) return;
+      // Jika Android Chrome membeku diam > 18 detik, restart recognition secara halus
+      if (isVoiceListening && Date.now() - voiceLastEventAt > 18000) {
+        try {
+          if (voiceRecognition) voiceRecognition.abort ? voiceRecognition.abort() : voiceRecognition.stop();
+        } catch {}
+      }
+      if (!isVoiceListening && !voiceRestartTimer) {
+        schedulePocketVoiceRestart(400);
+      }
+    }, 6000);
   }
 
   function startPocketVoiceRecognition() {
-    if (!isPocketLocked || !pocketVoiceEnabled) return;
+    if (!shouldVoiceListenNow()) {
+      updatePocketVoiceUI(
+        pocketVoiceEnabled ? 'STANDBY' : 'NONAKTIF',
+        'bg-slate-800 text-slate-300 border-slate-700',
+        pocketVoiceEnabled ? 'Siap aktif saat merekam / mode saku ("STOP" / "NEXT").' : 'Kontrol suara dimatikan.'
+      );
+      return;
+    }
     if (!SpeechRecognitionCtor) {
-      updatePocketVoiceUI('TDK DIDUKUNG', 'bg-rose-950/80 text-rose-300 border-rose-500/40', 'Browser ini tidak mendukung pengenalan suara otomatis.');
+      if (isRecording && !isPaused) {
+        voiceConflictWhileRecording = true;
+        updatePocketVoiceUI('MODE CADANGAN', 'bg-amber-950/80 text-amber-300 border-amber-500/40', 'Tepuk/ucap "STOP!" 2x cepat untuk jeda.');
+      } else {
+        updatePocketVoiceUI('TDK DIDUKUNG', 'bg-rose-950/80 text-rose-300 border-rose-500/40', 'Browser tidak mendukung SpeechRecognition. Gunakan tombol/ketuk 2x.');
+      }
       return;
     }
     if (isVoiceListening) return;
 
     isVoiceRestartBlocked = false;
+    pastikanWatchdogVoice();
     try {
       const recog = new SpeechRecognitionCtor();
       recog.lang = 'id-ID';
-      recog.continuous = true;
+      // continuous=false + auto-restart jauh lebih stabil di Android Chrome agar tidak membeku diam
+      recog.continuous = false;
       recog.interimResults = true;
-      recog.maxAlternatives = 2;
+      recog.maxAlternatives = 5;
 
       recog.onstart = () => {
         isVoiceListening = true;
+        voiceLastEventAt = Date.now();
         voiceConflictWhileRecording = false;
         updatePocketVoiceUI(
           isPaused ? 'SIAP "NEXT"' : 'MENDENGARKAN',
           isPaused ? 'bg-amber-950/80 text-amber-300 border-amber-500/40' : 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
-          isPaused ? 'Katakan "NEXT" atau "Lanjut" untuk menyambung.' : 'Katakan "STOP" atau "Jeda" untuk berhenti sementara.'
+          isPaused ? 'Katakan "NEXT" / "Lanjut" untuk menyambung.' : 'Katakan "STOP" / "Jeda" (atau tepuk 2x) untuk berhenti.'
         );
       };
 
       recog.onresult = (event) => {
+        voiceLastEventAt = Date.now();
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const res = event.results[i];
-          const text = (res && res[0] && res[0].transcript) ? res[0].transcript : '';
-          if (text) tanganiTranskripPerintahSuara(text);
+          if (!res) continue;
+          const alts = [];
+          for (let k = 0; k < res.length; k++) {
+            if (res[k] && res[k].transcript) alts.push(res[k].transcript);
+          }
+          if (alts.length) tanganiAlternatifTranskrip(alts);
         }
       };
 
       recog.onerror = (event) => {
         const err = event && event.error ? event.error : 'unknown';
+        voiceLastEventAt = Date.now();
         if (err === 'no-speech' || err === 'aborted') {
           return;
         }
@@ -1704,17 +1827,21 @@
         }
         if (err === 'audio-capture' && isRecording && !isPaused) {
           voiceConflictWhileRecording = true;
-          updatePocketVoiceUI('MIC DIPAKAI', 'bg-slate-800 text-amber-300 border-amber-500/30', 'HP membatasi 2 mic sekaligus. Ketuk 2x utk Jeda, lalu ucap "NEXT" utk lanjut.');
+          cueArmedAfterMs = Date.now() + 1500;
+          updatePocketVoiceUI('MODE CADANGAN', 'bg-amber-950/80 text-amber-300 border-amber-500/40', 'OS mengunci 2 mic: tepuk/ucap "STOP!" 2x keras utk jeda, lalu ucap "NEXT" utk lanjut.');
           return;
+        }
+        if (err === 'network') {
+          updatePocketVoiceUI('OFFLINE', 'bg-slate-800 text-amber-300 border-amber-500/30', 'Voice butuh koneksi internet. Mode tepuk 2x tetap aktif saat merekam.');
         }
       };
 
       recog.onend = () => {
         isVoiceListening = false;
         voiceRecognition = null;
-        if (!isPocketLocked || !pocketVoiceEnabled || isVoiceRestartBlocked) return;
+        if (!shouldVoiceListenNow() || isVoiceRestartBlocked) return;
         if (voiceConflictWhileRecording && isRecording && !isPaused) return;
-        schedulePocketVoiceRestart(isPaused ? 350 : 650);
+        schedulePocketVoiceRestart(isPaused ? 220 : 320);
       };
 
       voiceRecognition = recog;
@@ -1723,10 +1850,37 @@
       isVoiceListening = false;
       if (isRecording && !isPaused) {
         voiceConflictWhileRecording = true;
-        updatePocketVoiceUI('MIC DIPAKAI', 'bg-slate-800 text-amber-300 border-amber-500/30', 'Ketuk 2x utk Jeda, lalu ucap "NEXT" utk lanjut.');
+        cueArmedAfterMs = Date.now() + 1500;
+        updatePocketVoiceUI('MODE CADANGAN', 'bg-amber-950/80 text-amber-300 border-amber-500/40', 'Tepuk/ucap "STOP!" 2x keras utk jeda, lalu ucap "NEXT" utk lanjut.');
       } else {
-        schedulePocketVoiceRestart(900);
+        schedulePocketVoiceRestart(700);
       }
+    }
+  }
+
+  function pasangKontrolMediaSession() {
+    if (!('mediaSession' in navigator)) return;
+    try {
+      navigator.mediaSession.setActionHandler('pause', () => {
+        if (isRecording && !isPaused) eksekusiPerintahSuara('pause', 'Tombol Headset/Media');
+      });
+      navigator.mediaSession.setActionHandler('play', () => {
+        if (isRecording && isPaused) eksekusiPerintahSuara('resume', 'Tombol Headset/Media');
+        else if (!isRecording && draftSegments.length > 0) eksekusiPerintahSuara('resume', 'Tombol Headset/Media');
+      });
+    } catch {}
+  }
+
+  function toggleKontrolSuaraGlobal() {
+    pocketVoiceEnabled = !pocketVoiceEnabled;
+    localStorage.setItem('murojaah_pocket_voice_enabled', pocketVoiceEnabled ? '1' : '0');
+    renderPocketButtonsText();
+    if (pocketVoiceEnabled) {
+      voiceConflictWhileRecording = false;
+      isVoiceRestartBlocked = false;
+      startPocketVoiceRecognition();
+    } else {
+      stopPocketVoiceRecognition('Kontrol suara dimatikan. Gunakan tombol/ketuk 2x.');
     }
   }
 
@@ -1748,20 +1902,17 @@
     }
   }
 
+  if (mainVoiceToggleBtn) {
+    mainVoiceToggleBtn.addEventListener('click', () => {
+      toggleKontrolSuaraGlobal();
+    });
+  }
+
   if (pocketVoiceToggleBtn) {
     pocketVoiceToggleBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (!SpeechRecognitionCtor) return;
       handlePocketDoubleTap('voice', () => {
-        pocketVoiceEnabled = !pocketVoiceEnabled;
-        localStorage.setItem('murojaah_pocket_voice_enabled', pocketVoiceEnabled ? '1' : '0');
-        renderPocketButtonsText();
-        if (pocketVoiceEnabled) {
-          voiceConflictWhileRecording = false;
-          startPocketVoiceRecognition();
-        } else {
-          stopPocketVoiceRecognition('Kontrol suara dimatikan. Gunakan ketuk 2x.');
-        }
+        toggleKontrolSuaraGlobal();
       });
     });
   }
@@ -1811,7 +1962,7 @@
     openPinModal('🔓 Buka Kunci Layar Saku', 'Masukkan PIN Buka Kunci (Ketik: 123)', async () => {
       isPocketLocked = false;
       resetPocketArm();
-      stopPocketVoiceRecognition();
+      if (!isRecording && draftSegments.length === 0) stopPocketVoiceRecognition();
       pocketLockScreen.classList.add('hidden');
       document.body.style.overflow = '';
       if (!wasFullscreenBeforeLock) await keluarLayarPenuh();
@@ -1892,6 +2043,27 @@
         } else {
           volumeLabel.textContent = '💤 Sunyi.. Dekatkan Suara';
           volumeBar.className = 'bg-gray-300 h-full transition-all duration-75';
+        }
+
+        // Detektor tepuk / ucap "STOP!" 2x keras saat OS HP mengunci mic utk MediaRecorder
+        if (pocketVoiceEnabled && isRecording && !isPaused) {
+          const now = Date.now();
+          cueBaselinePct = cueBaselinePct * 0.96 + pct * 0.04;
+          const threshold = Math.max(70, cueBaselinePct + 26);
+          if (now > cueArmedAfterMs && now > voiceCooldownUntil && (voiceConflictWhileRecording || !isVoiceListening)) {
+            if (!cueHighLatched && pct >= threshold) {
+              cueHighLatched = true;
+              const gap = now - cueLastPeakTime;
+              if (cueLastPeakTime > 0 && gap >= 230 && gap <= 1150) {
+                cueLastPeakTime = 0;
+                eksekusiPerintahSuara('pause', 'Isyarat 2x Suara Keras/Tepuk');
+              } else {
+                cueLastPeakTime = now;
+              }
+            } else if (cueHighLatched && pct < Math.max(38, threshold - 24)) {
+              cueHighLatched = false;
+            }
+          }
         }
       }
       draw();
@@ -2051,6 +2223,14 @@
       timerInterval = setInterval(updateTimer, 1000);
       perbaruiTampilanRecorderUI();
       inisialisasiAudioVisualizer(stream);
+      cueArmedAfterMs = Date.now() + 1800;
+      cueLastPeakTime = 0;
+      cueHighLatched = false;
+      if (pocketVoiceEnabled) {
+        voiceConflictWhileRecording = false;
+        isVoiceRestartBlocked = false;
+        schedulePocketVoiceRestart(750);
+      }
     } catch (err) {
       tampilkanStatus('Gagal Akses Mikrofon:', `Gagal mengakses mikrofon browser: ${err.message}`, 'bg-rose-50 border-rose-200 text-rose-700', true);
     }
@@ -2109,8 +2289,9 @@
       } finally {
         pauseFinalizePromise = null;
         perbaruiTampilanRecorderUI();
-        if (isPocketLocked && pocketVoiceEnabled) {
+        if (pocketVoiceEnabled) {
           voiceConflictWhileRecording = false;
+          isVoiceRestartBlocked = false;
           schedulePocketVoiceRestart(450);
         }
       }
@@ -2152,9 +2333,13 @@
       inisialisasiAudioVisualizer(stream);
       tampilkanStatus('🔴 Rekaman Dilanjutkan!', 'Mikrofon kembali aktif & audio terus tersimpan otomatis.', 'bg-emerald-50 border-emerald-200 text-emerald-700');
 
-      if (isPocketLocked && pocketVoiceEnabled) {
+      cueArmedAfterMs = Date.now() + 1800;
+      cueLastPeakTime = 0;
+      cueHighLatched = false;
+      if (pocketVoiceEnabled) {
         voiceConflictWhileRecording = false;
-        schedulePocketVoiceRestart(700);
+        isVoiceRestartBlocked = false;
+        schedulePocketVoiceRestart(750);
       }
     } catch (err) {
       tampilkanStatus(
@@ -2163,8 +2348,8 @@
         'bg-rose-50 border-rose-200 text-rose-700',
         true
       );
-      if (isPocketLocked && pocketVoiceEnabled) {
-        schedulePocketVoiceRestart(700);
+      if (pocketVoiceEnabled) {
+        schedulePocketVoiceRestart(750);
       }
     } finally {
       isResumingMic = false;
@@ -4076,6 +4261,12 @@
     inisialisasiFallbackMediaKeepAlive();
     mintaWakeLockPermanen();
     perbaruiTombolFullscreen();
+    pasangKontrolMediaSession();
+    updatePocketVoiceUI(
+      pocketVoiceEnabled ? 'STANDBY' : 'NONAKTIF',
+      'bg-slate-800 text-slate-300 border-slate-700',
+      pocketVoiceEnabled ? 'Aktif saat merekam / mode saku: ucap "STOP" utk jeda, "NEXT" utk lanjut.' : 'Kontrol suara dimatikan.'
+    );
 
     muatLaporan(true);
     await refreshArchiveList();

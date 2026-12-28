@@ -194,13 +194,17 @@ top: 100%;
 </div>
 </div>
 
-<div class="glass-card px-2.5 py-1.5 rounded-xl border-l-4 border-rose-500 bg-gradient-to-br from-white/95 to-rose-50/70 flex flex-col justify-between" id="card-hp">
-<p class="text-[7.5px] font-extrabold text-rose-600/90 uppercase tracking-wider">📱 Screen Time</p>
-<div class="flex items-baseline gap-0.5 text-rose-500 leading-none mt-0.5">
-<h2 class="text-[15px] font-black" id="val-hp">0</h2>
-<span class="text-[7px] font-bold text-rose-400">Jam</span>
+<a href="wiridan.html?autoStart=1" class="glass-card px-2.5 py-1.5 rounded-xl border-l-4 border-teal-500 bg-gradient-to-br from-white/95 to-teal-50/80 cursor-pointer hover:scale-[1.01] active:scale-95 transition flex flex-col justify-between" id="card-wiridan">
+<div class="flex items-center justify-between gap-1">
+<p class="text-[7.5px] font-extrabold text-teal-700/95 uppercase tracking-wider">📿 Wiridan</p>
+<span class="text-[6.5px] font-bold text-teal-600">🎙️ Mulai</span>
 </div>
+<div class="flex items-baseline gap-0.5 text-teal-700 leading-none mt-0.5">
+<h2 class="text-[15px] font-black" id="val-wiridan">0</h2>
+<span class="text-[7px] font-bold text-teal-500/80" id="val-wiridan-target">/ 1.000</span>
 </div>
+<p class="text-[6.5px] font-semibold text-teal-600/75 mt-0.5 truncate" id="val-wiridan-label">Ketuk utk mulai suara</p>
+</a>
 </div>
 
 <!-- ENGLISH, MENULIS & MEMBACA -->
@@ -1100,7 +1104,9 @@ localStorage.setItem("fuqohak_local_water", JSON.stringify(localWaterState));
 
 document.getElementById("val-kalori").innerText = (data["KALORI MASUK"] && data["KALORI MASUK"].value) ? data["KALORI MASUK"].value : 0;
 document.getElementById("val-kalori-keluar").innerText = (data["KALORI KELUAR"] && data["KALORI KELUAR"].value) ? data["KALORI KELUAR"].value : 0;
-document.getElementById("val-hp").innerText = (data["MENGURANGI HP"] && data["MENGURANGI HP"].value) ? data["MENGURANGI HP"].value : 0;
+const hpEl = document.getElementById("val-hp");
+if (hpEl) hpEl.innerText = (data["MENGURANGI HP"] && data["MENGURANGI HP"].value) ? data["MENGURANGI HP"].value : 0;
+segarkanKartuWiridan();
 document.getElementById("val-english").innerText = ((data["ENGLISH"] && data["ENGLISH"].value) ? data["ENGLISH"].value : 0) + " M";
 document.getElementById("val-menulis").innerText = (data["MENULIS"] && data["MENULIS"].value) ? data["MENULIS"].value : 0;
 
@@ -1366,7 +1372,7 @@ function bangunNasehatKontekstualHariIni() {
   const kaloriIn = bacaAngkaElemen("val-kalori");
   const kaloriOut = bacaAngkaElemen("val-kalori-keluar");
   const air = bacaAngkaElemen("val-air");
-  const hp = bacaAngkaElemen("val-hp");
+  const wiridanTotal = bacaWiridanHariIni().todayTotal;
   const tugas = bacaAngkaElemen("badge-tugas");
   const kampus = bacaAngkaElemen("badge-kampus");
   const ceramah = bacaAngkaElemen("badge-ceramah");
@@ -1407,12 +1413,56 @@ function bangunNasehatKontekstualHariIni() {
     list.push(`Saat ini masih ada ${bagian.join(", ")} yang menunggu. Pilih 1 hal paling ringan atau paling penting dulu—selesaikan pelan-pelan tanpa tergesa.`);
   }
 
-  if (hp >= 4) {
-    list.push(`Screen time sudah ${hp} jam hari ini. Yuk taruh HP sejenak, tarik napas dalam, dan beri ruang untuk matamu beristirahat.`);
+  if (wiridanTotal === 0) {
+    list.push(`Wiridan hari ini masih kosong. Ketuk kartu Wiridan buat mulai dzikir suara pelan—biar hati makin tenang dan langkah makin berkah.`);
+  } else {
+    list.push(`Alhamdulillah, wiridan hari ini sudah tercatat ${wiridanTotal.toLocaleString("id-ID")} kali. Lanjutkan pelan-pelan dengan hati yang hadir.`);
   }
 
   return list;
 }
+
+function bacaWiridanHariIni() {
+  try {
+    const raw = localStorage.getItem("wiridku_state_v1");
+    if (!raw) return { todayTotal: 0, activeCount: 0, activeTarget: 1000, activeLabel: "Istighfar" };
+    const st = JSON.parse(raw);
+    const d = new Date();
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const todayTotal = (st.daily && st.daily[key] && Number(st.daily[key].total)) || 0;
+    const list = Array.isArray(st.wirids) ? st.wirids : [];
+    const active = list.find((w) => w.id === st.activeId) || list[0] || { count: 0, target: 1000, label: "Istighfar" };
+    return {
+      todayTotal,
+      activeCount: Number(active.count || 0),
+      activeTarget: Number(active.target || 1000),
+      activeLabel: String(active.label || "Istighfar"),
+    };
+  } catch {
+    return { todayTotal: 0, activeCount: 0, activeTarget: 1000, activeLabel: "Istighfar" };
+  }
+}
+
+function segarkanKartuWiridan() {
+  const info = bacaWiridanHariIni();
+  const valEl = document.getElementById("val-wiridan");
+  const tgtEl = document.getElementById("val-wiridan-target");
+  const lblEl = document.getElementById("val-wiridan-label");
+  if (valEl) valEl.innerText = info.activeCount.toLocaleString("id-ID");
+  if (tgtEl) tgtEl.innerText = `/ ${info.activeTarget.toLocaleString("id-ID")}`;
+  if (lblEl) {
+    lblEl.innerText = info.todayTotal > 0
+      ? `${info.activeLabel} • Hari ini ${info.todayTotal.toLocaleString("id-ID")}`
+      : `${info.activeLabel} • ketuk mulai suara`;
+  }
+}
+
+window.addEventListener("storage", (e) => {
+  if (e.key === "wiridku_state_v1") segarkanKartuWiridan();
+});
+window.addEventListener("pageshow", segarkanKartuWiridan);
+window.addEventListener("focus", segarkanKartuWiridan);
+document.addEventListener("DOMContentLoaded", segarkanKartuWiridan);
 
 let remoteValidAdvices = [];
 
