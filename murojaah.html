@@ -4,9 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Koreksi Murojaah AI - Anti Gagal System</title>
-  <meta name="description" content="Sistem Murojaah AI: Rekam hafalan Al-Quran hingga 3 jam non-stop, jeda tahan refresh, kotak arsip harian, pengiriman per 30 menit, dan laporan koreksi per hari." />
+  <meta name="description" content="Sistem Murojaah AI: Rekam hafalan Al-Quran hingga 3 jam non-stop, jeda tahan refresh, kotak arsip harian, pengiriman berurutan per 10 menit, dan laporan koreksi per hari." />
   <meta property="og:title" content="Asisten Murojaah AI" />
-  <meta property="og:description" content="Sistem Murojaah AI: Rekam hafalan Al-Quran hingga 3 jam non-stop, jeda tahan refresh, kotak arsip harian, pengiriman per 30 menit, dan laporan koreksi per hari." />
+  <meta property="og:description" content="Sistem Murojaah AI: Rekam hafalan Al-Quran hingga 3 jam non-stop, jeda tahan refresh, kotak arsip harian, pengiriman berurutan per 10 menit, dan laporan koreksi per hari." />
   <meta property="og:type" content="website" />
   <meta name="twitter:card" content="summary_large_image" />
   <script src="https://cdn.tailwindcss.com"></script>
@@ -120,7 +120,7 @@
           <h2 class="text-lg font-semibold text-gray-700 flex items-center gap-2">
             🎙️ Perekam Langsung (Anti Terhenti Saat Layar Mati / Refresh)
           </h2>
-          <p class="text-xs text-gray-400 mt-0.5">Rekam non-stop hingga 3 jam. Klik Selesai langsung masuk arsip &amp; terkirim per ±30 menit ke AI tanpa ribet.</p>
+          <p class="text-xs text-gray-400 mt-0.5">Rekam non-stop hingga 3 jam. Klik Selesai langsung masuk arsip &amp; terkirim berurutan per ±10 menit ke AI agar lengkap &amp; urut.</p>
         </div>
         <div class="flex items-center gap-2">
           <span id="networkStatus" class="text-xs px-2.5 py-1 rounded-full font-semibold bg-green-100 text-green-700">🟢 Online</span>
@@ -162,7 +162,7 @@
       <div id="liveRecordingBanner" class="hidden flex flex-wrap items-center justify-between gap-2 bg-emerald-50/70 border border-emerald-200 px-4 py-2.5 rounded-xl text-xs">
         <span class="font-bold text-emerald-800 flex items-center gap-2">
           <span id="liveRecDot" class="w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping"></span>
-          <span id="liveRecText">🔴 Sedang Merekam Bagian ke-1 (Auto-pecah per 30 menit)</span>
+          <span id="liveRecText">🔴 Sedang Merekam Bagian ke-1 (Auto-pecah per 10 menit)</span>
         </span>
         <span class="text-[11px] font-semibold text-emerald-700">💾 Auto-simpan per 3 detik</span>
       </div>
@@ -365,7 +365,7 @@
             Kotak Arsip Rekaman
             <span id="archiveCountBadge" class="bg-amber-100 text-amber-800 text-xs font-bold px-2.5 py-0.5 rounded-full">0 Hari Ini • 0 Total</span>
           </h2>
-          <p class="text-xs text-gray-400">Setiap selesai merekam otomatis masuk sini (±30 menit/bagian). Bisa diputar, disimpan, atau dikirim ulang jika error.</p>
+          <p class="text-xs text-gray-400">Setiap selesai merekam otomatis masuk sini (±10 menit/bagian, aman &amp; berurutan). Bisa diputar, disimpan, atau dikirim ulang jika error.</p>
         </div>
       </div>
       <button id="closeArchiveModalBtn" type="button" class="bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold px-4 py-2 rounded-xl transition text-xs sm:text-sm flex items-center gap-1.5 shadow-sm">
@@ -519,9 +519,9 @@
   const BACKEND_URL = "https://fuqohak88-murojaah-backend.hf.space/upload";
   const GSCRIPT_GET_URL = "https://script.google.com/macros/s/AKfycbzFmHspd31V3Kh1W3dO9x4ncQ81v-2y_04UdUpnKqttF3xLE6tBpfVx1wTI2eO5-12y/exec";
 
-  const SEGMENT_ROTATE_MS = 30 * 60 * 1000; // 30 menit per segmen
-  const MAX_BATCH_SOFT_MS = 35 * 60 * 1000;
-  const MIN_BATCH_MERGE_MS = 20 * 60 * 1000;
+  const SEGMENT_ROTATE_MS = 10 * 60 * 1000; // 10 menit per segmen (aman RAM HP & AI tidak terpotong)
+  const MAX_BATCH_SOFT_MS = 12 * 60 * 1000; // maks 12 menit per file upload agar AI tidak timeout/drop ekor
+  const MIN_BATCH_MERGE_MS = 7 * 60 * 1000;
   const CHUNK_SIZE = 1.5 * 1024 * 1024; // 1.5 MB per upload chunk
 
   // ========================================================================
@@ -1387,9 +1387,40 @@
   }
 
   // ========================================================================
-  // AUDIO MERGE & 30-MINUTE BATCH PACKING
+  // AUDIO MERGE & 10-MINUTE SAFE BATCH PACKING (NO CORRUPT CONCATENATION)
   // ========================================================================
-  async function gabungAudioSegments(segments) {
+  function encodeInt16WavBlob(pcmChunks, totalSamples, sampleRate) {
+    const wavBuffer = new ArrayBuffer(44 + totalSamples * 2);
+    const view = new DataView(wavBuffer);
+    const writeString = (offset, str) => {
+      for (let j = 0; j < str.length; j++) view.setUint8(offset + j, str.charCodeAt(j));
+    };
+    writeString(0, 'RIFF');
+    view.setUint32(4, 36 + totalSamples * 2, true);
+    writeString(8, 'WAVE');
+    writeString(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeString(36, 'data');
+    view.setUint32(40, totalSamples * 2, true);
+
+    const out = new Int16Array(wavBuffer, 44, totalSamples);
+    let offset = 0;
+    for (let c = 0; c < pcmChunks.length; c++) {
+      const chunk = pcmChunks[c];
+      out.set(chunk, offset);
+      offset += chunk.length;
+    }
+    return new Blob([wavBuffer], { type: 'audio/wav' });
+  }
+
+  // Merge strict: mengembalikan WAV valid atau null jika decode gagal (TIDAK pernah menggabung MP4/WebM mentah yg korup)
+  async function gabungAudioSegmentsStrict(segments) {
     if (!segments || segments.length === 0) return null;
     if (segments.length === 1) return segments[0].blob;
 
@@ -1397,60 +1428,49 @@
     let tempCtx = null;
     try {
       tempCtx = new (window.AudioContext || window.webkitAudioContext)();
-      const resampledChunks = [];
+      const pcmInt16Chunks = [];
       let totalSamples = 0;
 
       for (let i = 0; i < segments.length; i++) {
-        const arrayBuffer = await segments[i].blob.arrayBuffer();
-        const decoded = await tempCtx.decodeAudioData(arrayBuffer);
-        const targetLength = Math.ceil(decoded.duration * TARGET_SAMPLE_RATE);
-        if (targetLength <= 0) continue;
+        const seg = segments[i];
+        if (!seg || !seg.blob || seg.blob.size === 0) continue;
+        try {
+          const arrayBuffer = await seg.blob.arrayBuffer();
+          const decoded = await tempCtx.decodeAudioData(arrayBuffer);
+          const targetLength = Math.ceil(decoded.duration * TARGET_SAMPLE_RATE);
+          if (targetLength <= 0) continue;
 
-        const offlineCtx = new OfflineAudioContext(1, targetLength, TARGET_SAMPLE_RATE);
-        const src = offlineCtx.createBufferSource();
-        src.buffer = decoded;
-        src.connect(offlineCtx.destination);
-        src.start(0);
+          const offlineCtx = new OfflineAudioContext(1, targetLength, TARGET_SAMPLE_RATE);
+          const src = offlineCtx.createBufferSource();
+          src.buffer = decoded;
+          src.connect(offlineCtx.destination);
+          src.start(0);
 
-        const rendered = await offlineCtx.startRendering();
-        const channelData = rendered.getChannelData(0);
-        resampledChunks.push(channelData);
-        totalSamples += channelData.length;
-      }
-
-      if (totalSamples === 0) return segments[0].blob;
-
-      const wavBuffer = new ArrayBuffer(44 + totalSamples * 2);
-      const view = new DataView(wavBuffer);
-      const writeString = (offset, str) => {
-        for (let j = 0; j < str.length; j++) view.setUint8(offset + j, str.charCodeAt(j));
-      };
-      writeString(0, 'RIFF');
-      view.setUint32(4, 36 + totalSamples * 2, true);
-      writeString(8, 'WAVE');
-      writeString(12, 'fmt ');
-      view.setUint32(16, 16, true);
-      view.setUint16(20, 1, true);
-      view.setUint16(22, 1, true);
-      view.setUint32(24, TARGET_SAMPLE_RATE, true);
-      view.setUint32(28, TARGET_SAMPLE_RATE * 2, true);
-      view.setUint16(32, 2, true);
-      view.setUint16(34, 16, true);
-      writeString(36, 'data');
-      view.setUint32(40, totalSamples * 2, true);
-
-      let byteOffset = 44;
-      for (const chunk of resampledChunks) {
-        for (let s = 0; s < chunk.length; s++) {
-          let sample = Math.max(-1, Math.min(1, chunk[s]));
-          sample = sample < 0 ? sample * 0x8000 : sample * 0x7FFF;
-          view.setInt16(byteOffset, sample, true);
-          byteOffset += 2;
+          const rendered = await offlineCtx.startRendering();
+          const ch = rendered.getChannelData(0);
+          // Konversi langsung ke Int16 (hemat RAM HP >50% dibanding menyimpan Float32)
+          const i16 = new Int16Array(ch.length);
+          for (let s = 0; s < ch.length; s++) {
+            const clamped = ch[s] < -1 ? -1 : (ch[s] > 1 ? 1 : ch[s]);
+            i16[s] = clamped < 0 ? Math.round(clamped * 0x8000) : Math.round(clamped * 0x7FFF);
+          }
+          pcmInt16Chunks.push(i16);
+          totalSamples += i16.length;
+        } catch (segErr) {
+          // Lewati hanya klip mikro rusak (<2 dtk); jika segmen penting gagal di-decode, batalkan merge agar dikirim terpisah dengan utuh
+          if ((seg.durationMs || 0) >= 2500) {
+            console.warn('Merge dibatalkan agar segmen tidak korup:', i, segErr);
+            return null;
+          }
+          console.warn('Klip mikro dilewati saat merge:', i, segErr);
         }
       }
-      return new Blob([wavBuffer], { type: 'audio/wav' });
-    } catch {
-      return new Blob(segments.map((s) => s.blob), { type: segments[0].blob.type || 'audio/mp3' });
+
+      if (totalSamples === 0) return null;
+      return encodeInt16WavBlob(pcmInt16Chunks, totalSamples, TARGET_SAMPLE_RATE);
+    } catch (err) {
+      console.warn('gabungAudioSegmentsStrict error:', err);
+      return null;
     } finally {
       if (tempCtx && tempCtx.state !== 'closed') {
         try { await tempCtx.close(); } catch {}
@@ -1458,8 +1478,17 @@
     }
   }
 
+  async function gabungAudioSegments(segments) {
+    if (!segments || segments.length === 0) return null;
+    if (segments.length === 1) return segments[0].blob;
+    const strictMerged = await gabungAudioSegmentsStrict(segments);
+    if (strictMerged) return strictMerged;
+    // Jangan gabung biner mentah MP4/WebM (merusak container sehingga bagian akhir hilang)
+    return segments[0].blob;
+  }
+
   async function packSegmentsInto30MinBatches(segments) {
-    const valid = segments.filter((s) => s.blob && s.blob.size > 0);
+    const valid = segments.filter((s) => s && s.blob && s.blob.size > 0);
     if (valid.length === 0) return [];
 
     const groups = [];
@@ -1477,11 +1506,15 @@
         groups.push(currentGroup);
         currentGroup = [seg];
         currentGroupMs = segMs;
-      } else if (segMs >= SEGMENT_ROTATE_MS - 60000) {
+      } else if (segMs >= SEGMENT_ROTATE_MS - 45000) {
         groups.push(currentGroup);
         groups.push([seg]);
         currentGroup = [];
         currentGroupMs = 0;
+      } else if (currentGroupMs + segMs > MAX_BATCH_SOFT_MS) {
+        groups.push(currentGroup);
+        currentGroup = [seg];
+        currentGroupMs = segMs;
       } else {
         currentGroup.push(seg);
         currentGroupMs += segMs;
@@ -1493,13 +1526,32 @@
     let runningStartMs = 0;
     for (let i = 0; i < groups.length; i++) {
       const grp = groups[i];
-      const grpDurationMs = grp.reduce((acc, s) => acc + Math.max(0, s.durationMs || 0), 0);
-      const mergedBlob = await gabungAudioSegments(grp);
-      if (!mergedBlob) continue;
-      const startMs = runningStartMs;
-      const endMs = runningStartMs + grpDurationMs;
-      runningStartMs = endMs;
-      result.push({ partIndex: i + 1, totalParts: groups.length, startMs, endMs, durationMs: grpDurationMs, blob: mergedBlob });
+      if (grp.length === 1) {
+        const dur = Math.max(1000, grp[0].durationMs || 0);
+        const startMs = runningStartMs;
+        const endMs = runningStartMs + dur;
+        runningStartMs = endMs;
+        result.push({ startMs, endMs, durationMs: dur, blob: grp[0].blob });
+        continue;
+      }
+
+      const mergedBlob = await gabungAudioSegmentsStrict(grp);
+      if (mergedBlob) {
+        const grpDurationMs = grp.reduce((acc, s) => acc + Math.max(0, s.durationMs || 0), 0);
+        const startMs = runningStartMs;
+        const endMs = runningStartMs + grpDurationMs;
+        runningStartMs = endMs;
+        result.push({ startMs, endMs, durationMs: grpDurationMs, blob: mergedBlob });
+      } else {
+        // Fallback aman: kirim tiap segmen terpisah dalam urutan asli agar NOL audio terpotong/korup
+        for (const seg of grp) {
+          const dur = Math.max(1000, seg.durationMs || 0);
+          const startMs = runningStartMs;
+          const endMs = runningStartMs + dur;
+          runningStartMs = endMs;
+          result.push({ startMs, endMs, durationMs: dur, blob: seg.blob });
+        }
+      }
     }
 
     return result.map((item, idx) => ({
@@ -1558,7 +1610,7 @@
         volumeLabel.textContent = '⏸️ Dijeda • Mic Bebas Utk Aplikasi Lain';
       } else {
         liveRecDot.className = 'w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping';
-        liveRecText.textContent = `🔴 Sedang Merekam Bagian ke-${currentSegmentIndex + 1} (Auto-pecah per 30 menit)`;
+        liveRecText.textContent = `🔴 Sedang Merekam Bagian ke-${currentSegmentIndex + 1} (Auto-pecah per 10 menit)`;
         pauseBtn.textContent = '⏸️ Jeda Rekaman';
         pauseBtn.className = 'bg-amber-500 hover:bg-amber-600 text-white font-bold py-3 px-4 rounded-xl shadow transition flex justify-center items-center gap-2 text-base w-full';
       }
@@ -3576,17 +3628,38 @@
 
   function attachRecorderHandlers(recorder, segIdx, sid) {
     const localChunks = [];
+    let localChunkCounter = 0;
     currentChunks = localChunks;
     recorder.ondataavailable = (e) => {
       if (e.data && e.data.size > 0) {
         localChunks.push(e.data);
-        const chunkIdx = currentChunkCounter++;
+        const chunkIdx = localChunkCounter++;
         tambahActiveChunk({ sessionId: sid, segmentIndex: segIdx, chunkIndex: chunkIdx, blob: e.data, timestamp: Date.now() });
         const now = Date.now();
         const activeDelta = isPaused ? 0 : Math.max(0, now - activeRunStartTime);
         saveActiveMetaSnapshot(isPaused ? 'paused' : 'recording', totalBaseMs + activeDelta, currentSegmentBaseMs + activeDelta);
       }
     };
+  }
+
+  function stopRecorderSafely(recorder, timeoutMs = 2500) {
+    return new Promise((resolve) => {
+      if (!recorder || recorder.state === 'inactive') {
+        resolve();
+        return;
+      }
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(done, timeoutMs);
+      recorder.onstop = done;
+      try { recorder.requestData(); } catch {}
+      try { recorder.stop(); } catch { done(); }
+    });
   }
 
   function rotateSegmentIfNeeded() {
@@ -3617,34 +3690,28 @@
       const newRecorder = createSafeMediaRecorder(streamGlobal, mime);
       attachRecorderHandlers(newRecorder, newSegIdx, sid);
 
-      rotateFinalizePromise = new Promise((resolveRotate) => {
-        oldRecorder.onstop = async () => {
-          try {
-            const sealedBlob = new Blob(oldChunks, { type: mime });
-            if (sealedBlob.size > 0) {
-              const segObj = { blob: sealedBlob, durationMs: oldSegDur };
-              sealedSegments.push(segObj);
-              draftSegments = [...sealedSegments];
-              await simpanSealedSegment({ sessionId: sid, segmentIndex: oldSegIdx, blob: sealedBlob, durationMs: oldSegDur });
-              await simpanDraftKeHP(sealedSegments);
-            }
-            await hapusActiveChunksBySegment(sid, oldSegIdx);
-            saveActiveMetaSnapshot('recording', totalBaseMs, 0);
-          } finally {
-            isRotatingSegment = false;
-            rotateFinalizePromise = null;
-            resolveRotate();
+      rotateFinalizePromise = (async () => {
+        try {
+          await new Promise((r) => setTimeout(r, 150));
+          await stopRecorderSafely(oldRecorder, 2500);
+          const sealedBlob = new Blob(oldChunks, { type: mime });
+          if (sealedBlob.size > 0) {
+            const segObj = { blob: sealedBlob, durationMs: oldSegDur };
+            sealedSegments.push(segObj);
+            draftSegments = [...sealedSegments];
+            await simpanSealedSegment({ sessionId: sid, segmentIndex: oldSegIdx, blob: sealedBlob, durationMs: oldSegDur });
+            await simpanDraftKeHP(sealedSegments);
           }
-        };
-      });
+          await hapusActiveChunksBySegment(sid, oldSegIdx);
+          saveActiveMetaSnapshot('recording', totalBaseMs, 0);
+        } finally {
+          isRotatingSegment = false;
+          rotateFinalizePromise = null;
+        }
+      })();
 
       newRecorder.start(3000);
       mediaRecorder = newRecorder;
-
-      setTimeout(() => {
-        if (oldRecorder.state !== 'inactive') oldRecorder.stop();
-        else isRotatingSegment = false;
-      }, 150);
     } catch {
       isRotatingSegment = false;
       rotateFinalizePromise = null;
@@ -3759,13 +3826,7 @@
 
     pauseFinalizePromise = (async () => {
       try {
-        if (oldRecorder && oldRecorder.state !== 'inactive') {
-          await new Promise((resolveStop) => {
-            oldRecorder.onstop = resolveStop;
-            try { oldRecorder.requestData(); } catch {}
-            oldRecorder.stop();
-          });
-        }
+        await stopRecorderSafely(oldRecorder, 2500);
         releaseMicHardware();
         await lepaskanFokusAudioSementara();
 
@@ -3855,42 +3916,32 @@
     if (pauseFinalizePromise) await pauseFinalizePromise;
     if (rotateFinalizePromise) await rotateFinalizePromise;
 
-    return new Promise((resolve) => {
-      const recorder = mediaRecorder;
-      const mime = mimeTypeGlobal;
-      const activeChunks = currentChunks;
-      const delta = isPaused ? 0 : Math.max(0, Date.now() - activeRunStartTime);
-      totalBaseMs += delta;
-      const segDuration = currentSegmentBaseMs + delta;
+    const recorder = mediaRecorder;
+    const mime = mimeTypeGlobal;
+    const activeChunks = currentChunks;
+    const delta = isPaused ? 0 : Math.max(0, Date.now() - activeRunStartTime);
+    totalBaseMs += delta;
+    const segDuration = currentSegmentBaseMs + delta;
 
-      if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+    if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
 
-      const finishUp = () => {
-        releaseMicHardware();
-        mediaRecorder = null;
-        isRecording = false;
-        isPaused = false;
-        const segBlob = new Blob(activeChunks, { type: mime });
-        const allSegments = [...sealedSegments];
-        if (segBlob.size > 0) {
-          allSegments.push({ blob: segBlob, durationMs: Math.max(1000, segDuration) });
-        }
-        resolve(allSegments);
-      };
-
-      if (recorder && recorder.state !== 'inactive') {
-        recorder.onstop = finishUp;
-        recorder.stop();
-      } else {
-        finishUp();
-      }
-    });
+    await stopRecorderSafely(recorder, 2500);
+    releaseMicHardware();
+    mediaRecorder = null;
+    isRecording = false;
+    isPaused = false;
+    const segBlob = new Blob(activeChunks, { type: mime });
+    const allSegments = [...sealedSegments];
+    if (segBlob.size > 0) {
+      allSegments.push({ blob: segBlob, durationMs: Math.max(1000, segDuration) });
+    }
+    return allSegments;
   }
 
   async function finalizeSegmentsToArchive(segmentsToSave, sendImmediately = true) {
     if (!segmentsToSave || segmentsToSave.length === 0) return;
 
-    tampilkanStatus('⏳ Memproses Rekaman:', 'Menyiapkan rekaman & mengelompokkan per ±30 menit ke Kotak Arsip...', 'bg-blue-50 border-blue-200 text-blue-700');
+    tampilkanStatus('⏳ Memproses Rekaman:', 'Menyiapkan rekaman & mengelompokkan per ±10 menit ke Kotak Arsip...', 'bg-blue-50 border-blue-200 text-blue-700');
 
     const batches = await packSegmentsInto30MinBatches(segmentsToSave);
     if (batches.length === 0) return;
@@ -3931,7 +3982,7 @@
     setPlaybackBlob(
       batches[0].blob,
       batches.length > 1
-        ? `📦 Rekaman ${formatDurasiMs(totalDurationMs)} dipecah menjadi ${batches.length} bagian (±30 menit/bagian) dan tersimpan di Kotak Arsip.`
+        ? `📦 Rekaman ${formatDurasiMs(totalDurationMs)} dipecah menjadi ${batches.length} bagian (±10 menit/bagian, bebas korup) dan tersimpan di Kotak Arsip.`
         : '💡 Rekaman masuk Kotak Arsip dan tersimpan secara lokal di HP Anda.'
     );
 
@@ -4114,7 +4165,7 @@
     throw lastErr;
   }
 
-  async function kirimBagianArsip(session, partIndex) {
+  async function kirimBagianArsip(session, partIndex, continuationHint = '') {
     const part = session.parts.find((p) => p.partIndex === partIndex);
     if (!part) return false;
 
@@ -4128,9 +4179,12 @@
     await refreshArchiveList();
 
     const prefix = session.parts.length > 1 ? `Bagian ${part.partIndex}/${session.parts.length} • ` : '';
-    const hint = session.parts.length > 1
+    const baseHint = session.parts.length > 1
       ? `Bagian ${part.partIndex} dari ${session.parts.length} (${formatDurasiMs(part.startMs)} - ${formatDurasiMs(part.endMs)})`
       : '';
+    const hint = continuationHint
+      ? `${baseHint ? `${baseHint} | ` : ''}Lanjutan tepat setelah: ${continuationHint}`
+      : baseHint;
 
     const totalSize = part.blob.size;
     const totalChunks = Math.max(1, Math.ceil(totalSize / CHUNK_SIZE));
@@ -4162,8 +4216,36 @@
     }
   }
 
+  function buildSheetRowSignature(row) {
+    return `${row.waktu || ''}|${String(row.koreksi || '').slice(0, 60)}`;
+  }
+
+  async function tungguBarisBaruDiSheet(knownSignatures, partLabel, maxWaitMs = 180000) {
+    const startWait = Date.now();
+    while (Date.now() - startWait < maxWaitMs) {
+      await new Promise((r) => setTimeout(r, 5000));
+      const elapsedSec = Math.round((Date.now() - startWait) / 1000);
+      updateUploadProgress(100, `⏳ ${partLabel} terkirim — menunggu hasil AI masuk Sheet agar urutan rapi (${elapsedSec} dtk)...`);
+      try {
+        const freshRows = await ambilDataRiwayatFresh();
+        const newRow = freshRows.find((r) => !knownSignatures.has(buildSheetRowSignature(r)));
+        if (newRow) {
+          freshRows.forEach((r) => knownSignatures.add(buildSheetRowSignature(r)));
+          lastDataString = JSON.stringify(freshRows);
+          semuaDataRiwayat = freshRows.map((item, idx) => ({ ...item, sheetIndex: idx }));
+          renderLaporanPerHari();
+          const parsed = parseKoreksiReport(newRow.koreksi || '');
+          return parsed.teksAyatTerakhir || '';
+        }
+      } catch {}
+    }
+    return '';
+  }
+
   async function kirimSesiArsipBerurutan(session, onlyFailedOrPending) {
-    const targetParts = session.parts.filter((p) => (onlyFailedOrPending ? p.status === 'pending' || p.status === 'error' : true));
+    const targetParts = session.parts
+      .filter((p) => (onlyFailedOrPending ? p.status === 'pending' || p.status === 'error' : true))
+      .sort((a, b) => a.partIndex - b.partIndex);
     if (targetParts.length === 0) {
       tampilkanStatus('✅ Sudah Terkirim:', 'Semua bagian rekaman pada arsip ini sudah terkirim.', 'bg-green-50 border-green-200 text-green-700');
       return;
@@ -4178,16 +4260,28 @@
     retryUploadBox.classList.add('hidden');
     let sentSuccess = 0;
     let latestSession = session;
+    let continuationHint = '';
+    const knownSignatures = new Set();
+
+    // Ambil snapshot baris Sheet sebelum mulai agar bisa mendeteksi urutan masuk tiap bagian
+    if (targetParts.length > 1) {
+      try {
+        const initialRows = await ambilDataRiwayatFresh();
+        initialRows.forEach((r) => knownSignatures.add(buildSheetRowSignature(r)));
+      } catch {}
+    }
 
     for (let i = 0; i < targetParts.length; i++) {
       const part = targetParts[i];
-      const ok = await kirimBagianArsip(latestSession, part.partIndex);
+      const ok = await kirimBagianArsip(latestSession, part.partIndex, continuationHint);
       const allUpdated = await ambilSemuaArsip();
       latestSession = allUpdated.find((s) => s.id === session.id) || latestSession;
       if (ok) {
         sentSuccess++;
         if (i < targetParts.length - 1) {
-          updateUploadProgress(100, `✅ Bagian ${part.partIndex}/${session.parts.length} terkirim. Menyiapkan bagian berikutnya...`);
+          const partLabel = `Bagian ${part.partIndex}/${session.parts.length}`;
+          const lastAyat = await tungguBarisBaruDiSheet(knownSignatures, partLabel, 180000);
+          if (lastAyat) continuationHint = lastAyat;
           await new Promise((r) => setTimeout(r, 1500));
         }
       } else {
@@ -4197,12 +4291,12 @@
     }
 
     isUploading = false;
-    updateUploadProgress(100, '🤖 AI sedang memproses analisis murojaah...');
-    tampilkanStatus(`🎉 ${sentSuccess} Bagian Audio Terkirim Lengkap!`, 'Google Gemini AI sedang menyimak hafalan Anda per ±30 menit agar akurat. Laporan koreksi akan muncul di daftar per hari sebentar lagi (file tetap tersimpan di Kotak Arsip jika ingin diulang).', 'bg-green-50 border-green-200 text-green-700');
+    updateUploadProgress(100, '🤖 AI sedang menyelesaikan analisis bagian terakhir...');
+    tampilkanStatus(`🎉 ${sentSuccess} Bagian Audio Terkirim Berurutan!`, 'Setiap bagian dikirim satu per satu (±10 menit) agar laporan lengkap sampai akhir dan tersusun urut di Google Sheets.', 'bg-green-50 border-green-200 text-green-700');
 
-    setTimeout(() => muatLaporan(true), 5000);
-    setTimeout(() => muatLaporan(true), 15000);
-    setTimeout(() => muatLaporan(true), 30000);
+    setTimeout(() => muatLaporan(true), 8000);
+    setTimeout(() => muatLaporan(true), 25000);
+    setTimeout(() => muatLaporan(true), 55000);
   }
 
   retryUploadBtn.addEventListener('click', async () => {
@@ -4357,7 +4451,7 @@
 
       const metaP = document.createElement('p');
       metaP.className = 'text-xs text-gray-500';
-      metaP.textContent = `🕒 ${timeLabel} • ⏱️ Total: ${formatDurasiMs(session.totalDurationMs)} • 📦 ${session.parts.length} Bagian (±30 menit/bagian)`;
+      metaP.textContent = `🕒 ${timeLabel} • ⏱️ Total: ${formatDurasiMs(session.totalDurationMs)} • 📦 ${session.parts.length} Bagian (±10 menit/bagian)`;
 
       infoCol.appendChild(badgeRow);
       infoCol.appendChild(metaP);
@@ -4400,7 +4494,7 @@
       delBtn.className = 'text-rose-500 hover:text-rose-700 hover:bg-rose-50 disabled:opacity-40 p-2 rounded-xl text-xs font-semibold transition';
       delBtn.textContent = '🗑️';
       delBtn.addEventListener('click', () => {
-        openConfirmModal('🗑️ Hapus Rekaman dari Arsip?', 'Rekaman ini beserta seluruh bagian ±30 menitnya akan dihapus dari Kotak Arsip browser.', '🗑️ Ya, Hapus', async () => {
+        openConfirmModal('🗑️ Hapus Rekaman dari Arsip?', 'Rekaman ini beserta seluruh bagian ±10 menitnya akan dihapus dari Kotak Arsip browser.', '🗑️ Ya, Hapus', async () => {
           await hapusArsipById(session.id);
           await refreshArchiveList();
         });
@@ -4801,6 +4895,27 @@
     });
   }
 
+  function extractCakupanEndRef(text, startRef) {
+    const parts = String(text || '').split(/\s*(?:s\/d|s\.d\.|sampai|hingga|–|—)\s*/i);
+    if (parts.length >= 2) {
+      return extractMushafRef(parts[parts.length - 1], startRef && startRef.hasSurah ? startRef : null);
+    }
+    return startRef;
+  }
+
+  function sortCakupanByMushaf(list) {
+    return [...list].sort((a, b) => {
+      const ra = extractMushafRef(a);
+      const rb = extractMushafRef(b);
+      if (ra.surahNo !== rb.surahNo) return ra.surahNo - rb.surahNo;
+      if (ra.ayahNo !== rb.ayahNo) return ra.ayahNo - rb.ayahNo;
+      const ea = extractCakupanEndRef(a, ra);
+      const eb = extractCakupanEndRef(b, rb);
+      if (ea.surahNo !== eb.surahNo) return ea.surahNo - eb.surahNo;
+      return ea.ayahNo - eb.ayahNo;
+    });
+  }
+
   function buildCorrectionKey(dayKey, item) {
     const s = item.surahNo || 999;
     const a = item.ayahNo || 99999;
@@ -5132,12 +5247,7 @@
 
     // Urutkan cakupan jika mengandung nama surah agar rapi sesuai mushaf
     const sortedCakupan = viewerSortMode === 'mushaf'
-      ? [...allCakupan].sort((a, b) => {
-          const ra = extractMushafRef(a);
-          const rb = extractMushafRef(b);
-          if (ra.surahNo !== rb.surahNo) return ra.surahNo - rb.surahNo;
-          return ra.ayahNo - rb.ayahNo;
-        })
+      ? sortCakupanByMushaf(allCakupan)
       : allCakupan;
 
     const displayedKoreksi = viewerSortMode === 'mushaf'
@@ -5541,7 +5651,8 @@
           cakupanList.push(summary.cakupanSesi);
         }
       }
-      const cakupanHariIni = cakupanList.length > 0 ? cakupanList.join(' • ') : 'Detail Bacaan';
+      const sortedCardCakupan = sortCakupanByMushaf(cakupanList);
+      const cakupanHariIni = sortedCardCakupan.length > 0 ? sortedCardCakupan.join(' • ') : 'Detail Bacaan';
 
       const card = document.createElement('div');
       const leftAccent = dayGroup.totalCorrections === 0
