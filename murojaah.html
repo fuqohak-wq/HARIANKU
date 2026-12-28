@@ -401,9 +401,14 @@
           <span class="text-[11px] font-bold text-emerald-300 flex items-center gap-1.5">
             🎙️ Perintah Suara
           </span>
-          <span id="pocketVoiceStatusBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
-            STANDBY
-          </span>
+          <div class="flex items-center gap-1.5">
+            <button id="pocketVoiceLangBtn" data-pocket-btn="true" type="button" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 hover:bg-slate-700 text-sky-300 border border-sky-500/40 transition" title="Ganti bahasa pengenalan suara">
+              🌐 EN
+            </button>
+            <span id="pocketVoiceStatusBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
+              STANDBY
+            </span>
+          </div>
         </div>
         <div class="flex items-center gap-1.5 flex-wrap text-[10px] font-semibold">
           <span class="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30">"STOP STOP" → Jeda</span>
@@ -419,13 +424,16 @@
           </div>
         </div>
         <p id="pocketVoiceTranscript" class="text-[10px] text-slate-300 font-mono truncate">
-          Menunggu suara perintah...
+          Menunggu "STOP STOP" / "NEXT NEXT"...
         </p>
       </div>
 
       <div class="pt-2 flex flex-col items-stretch gap-2.5">
         <button id="pocketVoiceToggleBtn" data-pocket-btn="true" type="button" class="bg-emerald-950/90 hover:bg-emerald-900 border border-emerald-500/40 text-emerald-200 text-xs font-semibold px-4 py-2.5 rounded-full shadow transition">
           🎙️ Kontrol Suara: AKTIF (Ketuk 2x)
+        </button>
+        <button id="pocketShakeToggleBtn" data-pocket-btn="true" type="button" class="bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-sky-300 text-xs font-semibold px-4 py-2.5 rounded-full shadow transition">
+          📳 Goyang HP 2x: MATI (Ketuk 1x)
         </button>
         <button id="pocketPauseBtn" data-pocket-btn="true" type="button" class="hidden bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-amber-300 text-xs font-semibold px-4 py-2.5 rounded-full shadow transition">
           ⏸️ Jeda Sementara (Ketuk 2x)
@@ -573,11 +581,13 @@
   const pocketRecStatus = document.getElementById('pocketRecStatus');
   const pocketTimer = document.getElementById('pocketTimer');
   const pocketVoiceStatusBadge = document.getElementById('pocketVoiceStatusBadge');
+  const pocketVoiceLangBtn = document.getElementById('pocketVoiceLangBtn');
   const pocketVoiceTranscript = document.getElementById('pocketVoiceTranscript');
   const pocketMicMeterText = document.getElementById('pocketMicMeterText');
   const pocketMicDbText = document.getElementById('pocketMicDbText');
   const pocketMicMeterFill = document.getElementById('pocketMicMeterFill');
   const pocketVoiceToggleBtn = document.getElementById('pocketVoiceToggleBtn');
+  const pocketShakeToggleBtn = document.getElementById('pocketShakeToggleBtn');
   const pocketPauseBtn = document.getElementById('pocketPauseBtn');
   const pocketFinishBtn = document.getElementById('pocketFinishBtn');
   const pocketRestartBtn = document.getElementById('pocketRestartBtn');
@@ -680,6 +690,13 @@
   // State Perintah Suara Mode Saku & Layar Utama (Stop / Next + Double-Cue Fallback)
   const SpeechRecognitionCtor = window.SpeechRecognition || window.webkitSpeechRecognition || null;
   let pocketVoiceEnabled = localStorage.getItem('murojaah_pocket_voice_enabled') !== '0';
+  // Default en-US karena "stop stop" & "next next" kata Inggris (akurasi jauh lebih tinggi!)
+  let pocketVoiceLang = localStorage.getItem('murojaah_pocket_voice_lang') || 'en-US';
+  let pocketShakeEnabled = localStorage.getItem('murojaah_pocket_shake_enabled') === '1';
+  let shakeLastAt = 0;
+  let shakeCooldownUntil = 0;
+  let shakeLastAcc = null;
+  let shakeListenerAttached = false;
   let voiceRecognition = null;
   let isVoiceListening = false;
   let isVoiceRestartBlocked = false;
@@ -1697,23 +1714,25 @@
   }
 
   function tokenisasiKataPerintah(teks) {
-    return String(teks || '')
-      .toLowerCase()
+    let cleaned = String(teks || '').toLowerCase();
+    // Pecah gabungan tanpa spasi yang sering dihasilkan STT (mis. "stopstop", "nextnext")
+    cleaned = cleaned.replace(/(stop|setop|stob|next|neks|nek)(?=(stop|setop|stob|next|neks|nek))/g, '$1 ');
+    return cleaned
       .replace(/[^a-z\s]/g, ' ')
       .split(/\s+/)
       .filter(Boolean);
   }
 
   function klasifikasiTokenKetat(kata) {
-    // HANYA terima tepat "stop"/"setop" atau "next"/"neks" — tidak ada kata longgar lain!
-    if (kata === 'stop' || kata === 'setop') return 'stop';
-    if (kata === 'next' || kata === 'neks') return 'next';
+    // Tetap WAJIB 2x kembar berturut-turut, namun terima variasi pelafalan umum STT agar lebih peka
+    if (kata === 'stop' || kata === 'setop' || kata === 'stob' || kata === 'stopp' || kata === 'stok' || kata === 'berhenti' || kata === 'jeda') return 'stop';
+    if (kata === 'next' || kata === 'neks' || kata === 'nek' || kata === 'nes' || kata === 'net' || kata === 'text' || kata === 'teks' || kata === 'lanjut') return 'next';
     return null;
   }
 
   function deteksiPasanganGanda(tokens, isFinal) {
     const now = Date.now();
-    if (pendingDoubleWord && now - pendingDoubleWordAt > 3500) {
+    if (pendingDoubleWord && now - pendingDoubleWordAt > 5000) {
       resetPendingDoubleWord();
     }
     if (!tokens.length) return null;
@@ -1728,15 +1747,14 @@
       }
     }
 
-    // 2. Untuk lintas-ucapan ("stop" jeda 1 dtk "stop"), HANYA proses hasil isFinal tunggal
+    // 2. Untuk lintas-ucapan ("stop" jeda 1-4 dtk "stop"), HANYA proses hasil isFinal tunggal
     if (isFinal && tokens.length === 1) {
       const jenis = klasifikasiTokenKetat(tokens[0]);
       if (!jenis) {
-        // Ada kata/noise lain (mis. batuk terbaca kata lain) -> reset!
         resetPendingDoubleWord();
         return null;
       }
-      if (pendingDoubleWord === jenis && now - pendingDoubleWordAt <= 3500) {
+      if (pendingDoubleWord === jenis && now - pendingDoubleWordAt <= 5000) {
         resetPendingDoubleWord();
         return jenis;
       }
@@ -1784,45 +1802,44 @@
     return false;
   }
 
-  function tanganiTranskripKetat(rawText, isFinal, confidence) {
+  function tanganiAlternatifKetat(altList, isFinal) {
     const now = Date.now();
     voiceLastEventAt = now;
     if (now < voiceCooldownUntil) return;
+    if (!altList || !altList.length) return;
 
-    // Abaikan hasil dengan tingkat keyakinan rendah (mis. batuk / noise ruangan)
-    if (typeof confidence === 'number' && confidence > 0 && confidence < 0.50) {
-      updatePocketVoiceUI(
-        isPaused ? 'SIAP "NEXT NEXT"' : 'MENDENGARKAN',
-        isPaused ? 'bg-amber-950/80 text-amber-300 border-amber-500/40' : 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
-        'Diabaikan (noise/kurang jelas)'
-      );
-      return;
-    }
+    let preview = '';
+    for (let i = 0; i < altList.length; i++) {
+      const { transcript, confidence } = altList[i];
+      // Turunkan ambang confidence ke 0.25 agar ucapan pelan tidak dibuang, tetap wajib 2x kembar!
+      if (typeof confidence === 'number' && confidence > 0 && confidence < 0.25) continue;
+      const tokens = tokenisasiKataPerintah(transcript);
+      if (!tokens.length) continue;
+      if (!preview) preview = tokens.slice(-4).join(' ');
 
-    const tokens = tokenisasiKataPerintah(rawText);
-    if (!tokens.length) return;
-    const match = deteksiPasanganGanda(tokens, isFinal);
-    const preview = tokens.slice(-4).join(' ');
-
-    if (match === 'stop' && isRecording && !isPaused) {
-      if (eksekusiPerintahSuara('pause', 'Terdeteksi: "STOP STOP"')) return;
-    }
-    if (match === 'next' && (isPaused || (!isRecording && draftSegments.length > 0))) {
-      if (eksekusiPerintahSuara('resume', 'Terdeteksi: "NEXT NEXT"')) return;
-    }
-    if (match === 'partial:stop' && isRecording && !isPaused) {
-      updatePocketVoiceUI('1/2 "STOP"', 'bg-amber-800/80 text-amber-100 border-amber-400/60', 'Terdengar "STOP" (1/2) • Ucap "STOP" 1x lagi utk jeda');
-      return;
-    }
-    if (match === 'partial:next' && (isPaused || (!isRecording && draftSegments.length > 0))) {
-      updatePocketVoiceUI('1/2 "NEXT"', 'bg-emerald-800/80 text-emerald-100 border-emerald-400/60', 'Terdengar "NEXT" (1/2) • Ucap "NEXT" 1x lagi utk lanjut');
-      return;
+      const match = deteksiPasanganGanda(tokens, isFinal && i === 0);
+      if (match === 'stop' && isRecording && !isPaused) {
+        if (eksekusiPerintahSuara('pause', 'Terdeteksi: "STOP STOP"')) return;
+      }
+      if (match === 'next' && (isPaused || (!isRecording && draftSegments.length > 0))) {
+        if (eksekusiPerintahSuara('resume', 'Terdeteksi: "NEXT NEXT"')) return;
+      }
+      if (match === 'partial:stop' && isRecording && !isPaused) {
+        if (navigator.vibrate) navigator.vibrate(25);
+        updatePocketVoiceUI('1/2 "STOP"', 'bg-amber-800/80 text-amber-100 border-amber-400/60', 'Terdengar "STOP" (1/2) • Ucap "STOP" 1x lagi (maks 5 dtk)');
+        return;
+      }
+      if (match === 'partial:next' && (isPaused || (!isRecording && draftSegments.length > 0))) {
+        if (navigator.vibrate) navigator.vibrate(25);
+        updatePocketVoiceUI('1/2 "NEXT"', 'bg-emerald-800/80 text-emerald-100 border-emerald-400/60', 'Terdengar "NEXT" (1/2) • Ucap "NEXT" 1x lagi (maks 5 dtk)');
+        return;
+      }
     }
 
     updatePocketVoiceUI(
       isPaused ? 'SIAP "NEXT NEXT"' : 'MENDENGARKAN',
       isPaused ? 'bg-amber-950/80 text-amber-300 border-amber-500/40' : 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
-      `Diabaikan: "${preview.slice(-28)}"`
+      preview ? `Diabaikan: "${preview.slice(-28)}"` : 'Diabaikan (noise/kurang jelas)'
     );
   }
 
@@ -1862,28 +1879,31 @@
     pastikanWatchdogVoice();
     try {
       const recog = new SpeechRecognitionCtor();
-      recog.lang = 'id-ID';
+      recog.lang = pocketVoiceLang;
       recog.continuous = false;
       recog.interimResults = true;
-      // maxAlternatives=1 agar tidak menebak kata ngawur dari batuk/noise!
-      recog.maxAlternatives = 1;
+      // Cek 3 alternatif teratas, namun tetap WAJIB 2 kata kembar ("stop stop" / "next next")
+      recog.maxAlternatives = 3;
 
       recog.onstart = () => {
         isVoiceListening = true;
         voiceLastEventAt = Date.now();
         voiceGotRealSignal = false;
         voiceRecAudioSeenMs = 0;
+        if (pocketVoiceLangBtn) {
+          pocketVoiceLangBtn.textContent = pocketVoiceLang === 'en-US' ? '🌐 EN' : '🌐 ID';
+        }
         if (!isRecording || isPaused) {
           updatePocketVoiceUI(
             'SIAP "NEXT NEXT"',
             'bg-amber-950/80 text-amber-300 border-amber-500/40',
-            'Hanya ucap "NEXT NEXT" utk lanjut (batuk/noise diabaikan).'
+            `Mode ${pocketVoiceLang === 'en-US' ? 'EN' : 'ID'} • Ucap "NEXT NEXT" utk lanjut.`
           );
         } else {
           updatePocketVoiceUI(
             'MENDENGARKAN',
             'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
-            'Hanya ucap "STOP STOP" utk jeda (noise/kata lain diabaikan).'
+            `Mode ${pocketVoiceLang === 'en-US' ? 'EN' : 'ID'} • Ucap "STOP STOP" utk jeda.`
           );
         }
       };
@@ -1908,10 +1928,17 @@
         voiceConflictWhileRecording = false;
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const res = event.results[i];
-          if (!res || !res[0] || !res[0].transcript) continue;
-          const txt = res[0].transcript;
-          const conf = typeof res[0].confidence === 'number' ? res[0].confidence : 0;
-          tanganiTranskripKetat(txt, !!res.isFinal, conf);
+          if (!res) continue;
+          const alts = [];
+          for (let k = 0; k < res.length; k++) {
+            if (res[k] && res[k].transcript) {
+              alts.push({
+                transcript: res[k].transcript,
+                confidence: typeof res[k].confidence === 'number' ? res[k].confidence : 0,
+              });
+            }
+          }
+          if (alts.length) tanganiAlternatifKetat(alts, !!res.isFinal);
         }
       };
 
@@ -1968,6 +1995,109 @@
         else if (!isRecording && draftSegments.length > 0) eksekusiPerintahSuara('resume', 'Tombol Headset/Media');
       });
     } catch {}
+  }
+
+  function renderShakeToggleUI() {
+    if (!pocketShakeToggleBtn) return;
+    if (pocketShakeEnabled) {
+      pocketShakeToggleBtn.textContent = '📳 Goyang HP 2x: AKTIF (Ketuk 1x)';
+      pocketShakeToggleBtn.className = 'bg-sky-950/90 hover:bg-sky-900 border border-sky-400/60 text-sky-200 text-xs font-semibold px-4 py-2.5 rounded-full shadow transition';
+    } else {
+      pocketShakeToggleBtn.textContent = '📳 Goyang HP 2x: MATI (Ketuk 1x)';
+      pocketShakeToggleBtn.className = 'bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-sky-300 text-xs font-semibold px-4 py-2.5 rounded-full shadow transition';
+    }
+  }
+
+  function handleDeviceMotionShake(e) {
+    if (!pocketShakeEnabled || !isPocketLocked) return;
+    const acc = e.accelerationIncludingGravity || e.acceleration;
+    if (!acc) return;
+    const x = Number(acc.x) || 0;
+    const y = Number(acc.y) || 0;
+    const z = Number(acc.z) || 0;
+    const now = Date.now();
+    if (shakeLastAcc) {
+      const delta = Math.abs(x - shakeLastAcc.x) + Math.abs(y - shakeLastAcc.y) + Math.abs(z - shakeLastAcc.z);
+      if (delta >= 26 && now > shakeCooldownUntil) {
+        const gap = now - shakeLastAt;
+        if (shakeLastAt > 0 && gap >= 260 && gap <= 1250) {
+          shakeLastAt = 0;
+          shakeCooldownUntil = now + 2600;
+          if (isRecording && !isPaused) {
+            eksekusiPerintahSuara('pause', 'Goyang HP 2x');
+          } else if (isRecording && isPaused) {
+            eksekusiPerintahSuara('resume', 'Goyang HP 2x');
+          } else if (!isRecording && draftSegments.length > 0) {
+            eksekusiPerintahSuara('resume', 'Goyang HP 2x');
+          }
+        } else if (gap > 1250 || shakeLastAt === 0) {
+          shakeLastAt = now;
+          if (navigator.vibrate) navigator.vibrate(25);
+        }
+      }
+    }
+    shakeLastAcc = { x, y, z };
+  }
+
+  function pastikanShakeListener() {
+    if (shakeListenerAttached || !('DeviceMotionEvent' in window)) return;
+    window.addEventListener('devicemotion', handleDeviceMotionShake, { passive: true });
+    shakeListenerAttached = true;
+  }
+
+  async function toggleShakeMode() {
+    if (!('DeviceMotionEvent' in window)) {
+      updatePocketVoiceUI('SENSOR TDK ADA', 'bg-rose-950/80 text-rose-300 border-rose-500/40', 'Perangkat tidak mendukung sensor goyang HP.');
+      return;
+    }
+    if (!pocketShakeEnabled && typeof DeviceMotionEvent.requestPermission === 'function') {
+      try {
+        const perm = await DeviceMotionEvent.requestPermission();
+        if (perm !== 'granted') {
+          updatePocketVoiceUI('IZIN DITOLAK', 'bg-rose-950/80 text-rose-300 border-rose-500/40', 'Izin sensor gerak ditolak browser.');
+          return;
+        }
+      } catch {}
+    }
+    pocketShakeEnabled = !pocketShakeEnabled;
+    localStorage.setItem('murojaah_pocket_shake_enabled', pocketShakeEnabled ? '1' : '0');
+    if (pocketShakeEnabled) pastikanShakeListener();
+    renderShakeToggleUI();
+    updatePocketVoiceUI(
+      pocketShakeEnabled ? 'GOYANG 2x ON' : (isPaused ? 'SIAP "NEXT NEXT"' : 'STANDBY'),
+      pocketShakeEnabled ? 'bg-sky-900/80 text-sky-200 border-sky-400/60' : 'bg-slate-800 text-slate-300 border-slate-700',
+      pocketShakeEnabled ? 'Goyang HP 2x tegas utk Jeda / Lanjut (anti-noise & offline!).' : 'Mode Goyang HP dimatikan.'
+    );
+  }
+
+  if (pocketVoiceLangBtn) {
+    pocketVoiceLangBtn.textContent = pocketVoiceLang === 'en-US' ? '🌐 EN' : '🌐 ID';
+    pocketVoiceLangBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      pocketVoiceLang = pocketVoiceLang === 'en-US' ? 'id-ID' : 'en-US';
+      localStorage.setItem('murojaah_pocket_voice_lang', pocketVoiceLang);
+      pocketVoiceLangBtn.textContent = pocketVoiceLang === 'en-US' ? '🌐 EN' : '🌐 ID';
+      resetPendingDoubleWord();
+      if (isVoiceListening) {
+        stopPocketVoiceRecognition();
+        isVoiceRestartBlocked = false;
+        schedulePocketVoiceRestart(250);
+      }
+      updatePocketVoiceUI(
+        isPaused ? 'SIAP "NEXT NEXT"' : 'MENDENGARKAN',
+        isPaused ? 'bg-amber-950/80 text-amber-300 border-amber-500/40' : 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
+        `Bahasa suara diubah ke ${pocketVoiceLang === 'en-US' ? 'EN (terbaik utk "stop/next")' : 'ID (mendukung "jeda/lanjut")'}.`
+      );
+    });
+  }
+
+  if (pocketShakeToggleBtn) {
+    renderShakeToggleUI();
+    if (pocketShakeEnabled) pastikanShakeListener();
+    pocketShakeToggleBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleShakeMode();
+    });
   }
 
   function toggleKontrolSuaraGlobal() {
