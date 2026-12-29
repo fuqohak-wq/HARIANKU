@@ -67,16 +67,32 @@ function detectPauseCommand(rawTranscript) {
     return true;
   }
 
-  // 2) "BERHENTI" (Indonesia, bukan kosakata Arab Al-Qur'an)
-  if (/\b(berh?ent[iy]\w*|brent[iy]\w*)\b/.test(norm)) {
+  // 2) "BERHENTI" dan variasi teredam masker/TWS (hindari "berantakan/berantem")
+  if (/\b(berh?ent[iy]\w*|brent[iy]\w*|brant[iy]\b|perhent[iy]\b|behent[iy]\b|berhant[iy]\b|barent[iy]\b|berente\b|berhent\b|hentikan\b)\b/.test(norm)) {
     return true;
   }
 
   // 3) Frasa eksplisit dua kata
-  if (/\b(jeda|stop|pause)\s+rekam\w*\b/.test(norm)) {
+  if (/\b(jeda|jedah|stop|setop|pause|tutup)\s+(rekam\w*|muroj\w*|muraj\w*|sekarang|dulu)\b/.test(norm)) {
     return true;
   }
 
+  return false;
+}
+
+function detectResumeCommand(rawTranscript) {
+  const norm = normalizeTranscript(rawTranscript);
+  if (!norm) return false;
+
+  if (/\b(lanjut\w*|lanjud\b|lajut\b|lanju\b|lanjoot\b|nanjut\b|langut\b|layut\b)\b/.test(norm)) {
+    return true;
+  }
+  if (/\b(next|neks|nex|nek)\s+(next|neks|nex|nek)\b/.test(norm)) {
+    return true;
+  }
+  if (/\b(mulai|resume|continue)\s+(rekam\w*|muroj\w*|muraj\w*)\b/.test(norm)) {
+    return true;
+  }
   return false;
 }
 
@@ -95,7 +111,10 @@ function withTimeout(promise, ms) {
   });
 }
 
-async function transcribeWithPrimary(audioAi, mimeType, audioBase64) {
+async function transcribeWithPrimary(audioAi, mimeType, audioBase64, mode) {
+  const targetWords = mode === 'resume'
+    ? 'especially Indonesian resume commands like "lanjut", "lanjutkan", or "next next"'
+    : 'especially Indonesian pause commands like "berhenti", "jos jis", or "jeda rekaman"';
   return withTimeout(
     audioAi.interactions.create({
       model: PRIMARY_MODEL,
@@ -107,7 +126,7 @@ async function transcribeWithPrimary(audioAi, mimeType, audioBase64) {
         },
         {
           type: 'text',
-          text: 'Transcribe this short audio verbatim in its original language (Indonesian or Arabic). Output only the spoken words, or empty string if silent.',
+          text: `Transcribe the closest foreground speaker verbatim in Indonesian or Arabic (${targetWords}). The speaker may be wearing a mask or headset with background noise or chatter. Ignore distant background voices if possible. Output only the spoken words, or empty string if silent.`,
         },
       ],
       store: false,
@@ -116,7 +135,10 @@ async function transcribeWithPrimary(audioAi, mimeType, audioBase64) {
   );
 }
 
-async function transcribeWithFallback(fallbackAi, mimeType, audioBase64) {
+async function transcribeWithFallback(fallbackAi, mimeType, audioBase64, mode) {
+  const targetWords = mode === 'resume'
+    ? 'such as "lanjut" or "lanjutkan"'
+    : 'such as "berhenti", "jos jis", or "jeda rekaman"';
   return withTimeout(
     fallbackAi.interactions.create({
       model: FALLBACK_MODEL,
@@ -128,7 +150,7 @@ async function transcribeWithFallback(fallbackAi, mimeType, audioBase64) {
         },
         {
           type: 'text',
-          text: 'Transcribe only the words actually spoken in this audio. If there is no speech, output nothing.',
+          text: `Transcribe only the words actually spoken by the closest foreground speaker (${targetWords}). Ignore faint background noise. If there is no clear speech, output nothing.`,
         },
       ],
       generation_config: {
@@ -184,18 +206,19 @@ export default async function handler(req, res) {
 
   const rawMime = typeof body.mimeType === 'string' ? body.mimeType.split(';')[0].trim().toLowerCase() : 'audio/wav';
   const mimeType = ALLOWED_MIME_TYPES.has(rawMime) ? rawMime : 'audio/wav';
+  const mode = body.mode === 'resume' ? 'resume' : 'pause';
 
   let usedModel = PRIMARY_MODEL;
   try {
     let interaction;
     try {
-      interaction = await transcribeWithPrimary(clients.audioAi, mimeType, audioBase64);
+      interaction = await transcribeWithPrimary(clients.audioAi, mimeType, audioBase64, mode);
     } catch (firstErr) {
       const firstStatus = typeof firstErr?.status === 'number' ? firstErr.status : 0;
       const firstMsg = String(firstErr?.message || '');
       if (firstStatus === 404 || /NOT_FOUND|not found|unsupported/i.test(firstMsg)) {
         usedModel = FALLBACK_MODEL;
-        interaction = await transcribeWithFallback(clients.fallbackAi, mimeType, audioBase64);
+        interaction = await transcribeWithFallback(clients.fallbackAi, mimeType, audioBase64, mode);
       } else {
         throw firstErr;
       }
@@ -204,11 +227,11 @@ export default async function handler(req, res) {
     const heardRaw = (interaction?.output_text || '').trim();
     // Bersihkan tanda kutip pembungkus jika model menambahkannya
     const heard = heardRaw.replace(/^["'`]+|["'`]+$/g, '').trim().slice(0, 80);
-    const isPause = detectPauseCommand(heard);
+    const matched = mode === 'resume' ? detectResumeCommand(heard) : detectPauseCommand(heard);
 
     return res.status(200).json({
       success: true,
-      command: isPause ? 'pause' : 'none',
+      command: matched ? mode : 'none',
       heard,
       model: usedModel,
       elapsedMs: Date.now() - startedAt,
