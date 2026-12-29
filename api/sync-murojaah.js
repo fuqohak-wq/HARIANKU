@@ -5,6 +5,7 @@ import {
   getBotToken,
   getDailyState,
   getEnv,
+  getLiveSnapshot,
   safeEqual,
   saveDailyState,
   sendMsg,
@@ -89,7 +90,130 @@ export default async function handler(req, res) {
     const sheetRes = isSheetBridgeConfigured()
       ? await postSheetAction(action, { summary: state.membacaDetail })
       : null;
+    if (tokUtama && body.notify !== false) {
+      const rowNames = Array.isArray(sheetRes?.updated) && sheetRes.updated.length
+        ? sheetRes.updated.map((u) => u.nama).join(', ')
+        : 'baris MEMBACA';
+      await sendMsg(tokUtama, `📚 *Sinkron Membaca (${timeWib()} WIB)*\nHADIR: *${escapeMd(rowNames)}*\n${escapeMd(state.membacaDetail)}\n_Pengingat membaca hari ini otomatis selesai._`);
+    }
     return res.status(200).json({ ok: true, action, tanggal: state.tanggal, sheet: sheetRes });
+  }
+
+  if (action === 'sync_menulis') {
+    state.done.menulis = true;
+    state.menulisDetail = summary || 'Menulis (Pidato & Tafsir)';
+    await saveDailyState(state);
+    const sheetRes = isSheetBridgeConfigured()
+      ? await postSheetAction('sync_menulis', { summary: state.menulisDetail })
+      : null;
+    if (tokUtama && body.notify !== false) {
+      const rowNames = Array.isArray(sheetRes?.updated) && sheetRes.updated.length
+        ? sheetRes.updated.map((u) => u.nama).join(', ')
+        : 'baris MENULIS';
+      await sendMsg(tokUtama, `✍️ *Sinkron Menulis (${timeWib()} WIB)*\nHADIR: *${escapeMd(rowNames)}*\n${escapeMd(state.menulisDetail)}\n_Pengingat menulis hari ini otomatis selesai._`);
+    }
+    return res.status(200).json({ ok: true, action, tanggal: state.tanggal, sheet: sheetRes });
+  }
+
+  if (action === 'sync_makan') {
+    const foodName = String(body.foodName || summary || 'Makanan').trim().slice(0, 160);
+    const kalori = Math.round(Number(body.kalori || 0));
+    const protein = Number(body.protein || 0);
+    const karbo = Number(body.karbo || 0);
+    const lemak = Number(body.lemak || 0);
+    const lemakJenuh = Number(body.lemakJenuh || 0);
+    const natrium = Math.round(Number(body.natrium || 0));
+    const gula = Number(body.gula || 0);
+
+    const lowFood = foodName.toLowerCase();
+    const purinTriggers = ['rendang', 'entog', 'bebek', 'jeroan', 'hati', 'ampela', 'usus', 'babat', 'paru', 'sarden', 'udang', 'cumi', 'kerang', 'kepiting', 'kacang', 'emping', 'melinjo', 'kambing', 'sapi', 'kaldu', 'kikil', 'otak'].filter((w) => lowFood.includes(w));
+    const cholTriggers = ['santan', 'goreng', 'keju', 'mentega', 'margarin', 'kulit', 'kuning telur', 'gulai', 'rendang', 'entog', 'bebek', 'kambing', 'jeroan', 'lemak', 'susu full', 'krim'].filter((w) => lowFood.includes(w));
+
+    const snap = await getLiveSnapshot();
+    const kalMasuk = Math.max(snap.kaloriMasuk || 0, kalori);
+    const kalKeluar = Number(snap.kaloriKeluar || 0);
+    const olahragaStatus = snap.olahragaDone ? 'SUDAH olahraga hari ini' : 'BELUM olahraga hari ini';
+    const selisih = kalMasuk - kalKeluar;
+
+    const apiKey = getEnv('GEMINI_API_KEY');
+    const purinLabel = purinTriggers.length ? `RISIKO TINGGI (${purinTriggers.join(', ')})` : 'Relatif rendah/normal';
+    const cholLabel = (cholTriggers.length || lemakJenuh >= 7 || lemak >= 22)
+      ? `PERLU WASPADA (${cholTriggers.length ? cholTriggers.join(', ') + '; ' : ''}lemak ${lemak}g, jenuh ${lemakJenuh}g)`
+      : 'Terkendali';
+
+    let advice = '';
+    if (apiKey) {
+      const prompt = [
+        'Kamu adalah coach gizi & kebugaran pribadi Mas Fuqohak yang tegas, jujur, ramah, dan memotivasi.',
+        'PENTING: Mas Fuqohak memiliki riwayat ASAM URAT TINGGI dan KOLESTEROL TINGGI.',
+        'Tulis analisis & nasehat singkat maksimal 4 kalimat dalam Bahasa Indonesia alami (tanpa salam panjang, tanpa markdown berat).',
+        'Wajib bahas: (1) risiko purin/asam urat & kolesterol/lemak jenuh dari makanan ini, (2) bandingkan dengan olahraga/kalori terbakar hari ini — tegur halus tapi menohok jika berani makan berat padahal belum/kurang olahraga, (3) 1 aksi praktis setelah makan (mis. minum air putih hangat, jalan kaki, atau hindari makanan pemicu berikutnya).',
+        `Data makanan baru dicatat pukul ${timeWib()} WIB:`,
+        `- Menu: ${foodName}`,
+        `- Gizi porsi ini: ${kalori} kkal, Protein ${protein}g, Karbo ${karbo}g, Lemak ${lemak}g, Lemak Jenuh ${lemakJenuh}g, Natrium ${natrium}mg, Gula ${gula}g`,
+        `- Deteksi awal Asam Urat/Purin: ${purinLabel}`,
+        `- Deteksi awal Kolesterol: ${cholLabel}`,
+        `- Status olahraga hari ini: ${olahragaStatus} (kalori terbakar tercatat: ${kalKeluar} kkal)`,
+        `- Estimasi kalori masuk hari ini: ${kalMasuk} kkal (surplus vs bakar: ${selisih} kkal)`,
+      ].join('\n');
+      try {
+        const resp = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: { temperature: 0.7, maxOutputTokens: 280 },
+            }),
+          }
+        );
+        const json = await resp.json();
+        const out = json?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (out && typeof out === 'string') advice = out.trim();
+      } catch {}
+    }
+
+    if (!advice) {
+      const warnParts = [];
+      if (purinTriggers.length) warnParts.push(`Waspada asam urat karena mengandung ${purinTriggers.join(', ')}.`);
+      if (cholTriggers.length || lemakJenuh >= 7 || lemak >= 22) warnParts.push(`Waspada kolesterol (lemak ${lemak}g, jenuh ${lemakJenuh}g).`);
+      if (!warnParts.length) warnParts.push('Komposisi terlihat cukup aman untuk asam urat dan kolesterol bila porsinya wajar.');
+      const gymCompare = kalKeluar < 250 && kalori >= 450
+        ? `Padahal olahraga baru membakar ${kalKeluar} kkal (${olahragaStatus}) sedangkan masuk ${kalori} kkal — yuk tebus dengan jalan cepat 25–30 menit dan banyak minum air putih!`
+        : `Kalori terbakar tercatat ${kalKeluar} kkal (${olahragaStatus}) dibanding asupan ${kalMasuk} kkal; jaga minum air putih untuk bantu buang purin.`;
+      advice = `${warnParts.join(' ')} ${gymCompare}`;
+    }
+
+    const tokFitnes = getBotToken('olahraga') || tokUtama;
+    const riskBadge = (purinTriggers.length || cholTriggers.length || lemakJenuh >= 7 || lemak >= 22) ? '⚠️' : '✅';
+    let tgRes = null;
+    if (tokFitnes) {
+      tgRes = await sendMsg(
+        tokFitnes,
+        [
+          `${riskBadge} *EVALUASI MAKAN & KESEHATAN (${timeWib()} WIB)*`,
+          `🍽 *${escapeMd(foodName)}*`,
+          `• Porsi ini: *${kalori} kkal* | P *${protein}g* • K *${karbo}g* • L *${lemak}g* (Jenuh *${lemakJenuh}g*)`,
+          `• Asam Urat/Purin: *${escapeMd(purinLabel)}*`,
+          `• Kolesterol: *${escapeMd(cholLabel)}*`,
+          `• Bakar vs Masuk: *${kalKeluar} kkal* terbakar vs *${kalMasuk} kkal* masuk (${snap.olahragaDone ? 'Sudah' : 'Belum'} olahraga)`,
+          '',
+          `🩺 *Nasehat Gizi & Fitness:*`,
+          escapeMd(advice),
+        ].join('\n'),
+        {
+          replyMarkup: snap.olahragaDone ? undefined : {
+            inline_keyboard: [
+              [{ text: '🏃 Tebus dengan Olahraga Ringan', callback_data: 'GYM_LIGHT' }],
+              [{ text: '🏋️ Sudah Gym / Fitness', callback_data: 'GYM_DONE' }],
+            ],
+          },
+        }
+      );
+    }
+
+    return res.status(200).json({ ok: true, action, advice, purinTriggers, cholTriggers, kaloriKeluar: kalKeluar, kaloriMasuk: kalMasuk, olahragaDone: snap.olahragaDone, tgOk: Boolean(tgRes?.ok) });
   }
 
   if (action === 'sync_olahraga') {

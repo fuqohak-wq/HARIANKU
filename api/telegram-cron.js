@@ -99,19 +99,37 @@ export default async function handler(req, res) {
 
   if (job === 'pagi') {
     const rows = buildMenuKeyboardFromSnapshot(snap);
-    const advice = await generateFullNasehatAI(snap, 'pagi hari — pembuka semangat');
-    await sendMsg(
-      tokUtama,
-      `🌅 *ASSALAMU'ALAIKUM (${snap.tanggal})*\n\n🧠 *Nasehat AI Pagi:*\n${advice}`,
-      { replyMarkup: mainReplyKeyboard() }
-    );
+    const advice = await generateFullNasehatAI(snap, 'pagi hari — pembuka semangat, rasa tanggung jawab tugas, kampus, ceramah, & kesehatan');
     const { text: agText } = buildAgendaFromSnapshot(snap);
+    const headerMsg = `🌅 *ASSALAMU'ALAIKUM — AWALI HARI (${snap.tanggal})*\n\n🧠 *Nasehat AI Pagi:*\n${advice}\n\n📊 Rutinitas: *${snap.hadir}/${snap.total}* • Tugas: *${snap.tugasCount}* • Ceramah: *${snap.ceramahCount}* • Kampus: *${snap.kampusCount}* • HP kemarin/ini: *${snap.hpMinutes} mnt*`;
+
+    // Kirim briefing pagi ke Bot Utama
+    await sendMsg(tokUtama, headerMsg, { replyMarkup: mainReplyKeyboard() });
     await sendMsg(tokUtama, agText);
     result = await sendMsg(
       tokUtama,
       `📋 *TARGET HARI INI (Live tab RUTINITAS):*`,
       rows.length ? { replyMarkup: { inline_keyboard: rows } } : { replyMarkup: mainReplyKeyboard() }
     );
+
+    // Kirim juga briefing pagi ke Bot Murojaah & Bot Olahraga agar tidak tertumpuk notif lain
+    const rawMurojaah = getBotToken('murojaah');
+    if (rawMurojaah && rawMurojaah !== tokUtama) {
+      await sendMsg(rawMurojaah, `${headerMsg}\n\n${agText}`, {
+        replyMarkup: { inline_keyboard: [[{ text: '✅ Selesai Murojaah', callback_data: 'MUR_DONE' }]] },
+      });
+    }
+    const rawOlahraga = getBotToken('olahraga');
+    if (rawOlahraga && rawOlahraga !== tokUtama) {
+      await sendMsg(rawOlahraga, `${headerMsg}\n\n${agText}`, {
+        replyMarkup: {
+          inline_keyboard: [
+            [{ text: '🏋️ Sudah Gym / Fitness', callback_data: 'GYM_DONE' }],
+            [{ text: '🏃 Sudah Olahraga Ringan', callback_data: 'GYM_LIGHT' }],
+          ],
+        },
+      });
+    }
   } else if (job === 'nasehat' || job === 'siang') {
     const advice = await generateFullNasehatAI(snap, job === 'siang' ? 'siang hari — evaluasi progres, tugas, ceramah & HP' : 'pengingat harian');
     result = await sendMsg(

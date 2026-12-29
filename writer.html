@@ -140,7 +140,25 @@
       <select id="headingSelect"><option>Pilih heading...</option></select>
       
       <button class="btn-primary" onclick="startWriting()">✍️ Mulai Masuk Ruang Ketik</button>
+      <button class="btn-primary" style="margin-top:14px; background:linear-gradient(135deg,#059669,#0d9488); color:#ffffff;" onclick="openTulisLain()">📝 Tulis Lain (Pidato & Tafsir)</button>
+      <a href="index.html" style="display:block; text-align:center; margin-top:14px; padding:14px; border-radius:12px; background:#122845; color:#93c5fd; text-decoration:none; font-size:18px; font-weight:600;">← Kembali ke Beranda</a>
     </div>
+  </div>
+
+  <div id="tulisLainPage" style="display:none; position:fixed; inset:0; background:#071120; z-index:1200; flex-direction:column;">
+    <div style="background:#0f172a; padding:10px 14px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; border-bottom:1px solid #334155;">
+      <div style="display:flex; align-items:center; gap:8px;">
+        <a href="index.html" onclick="stopTulisLainTimer()" style="background:#1e293b; color:#ffffff; text-decoration:none; padding:8px 12px; border-radius:8px; font-size:13px; font-weight:700;">← Beranda</a>
+        <button type="button" onclick="closeTulisLain()" style="background:#334155; color:#e2e8f0; border:none; padding:8px 12px; border-radius:8px; font-size:13px; font-weight:700; cursor:pointer;">Menu Tulis</button>
+        <span id="tlTimer" style="font-family:monospace; font-weight:800; color:#34d399; background:#022c22; padding:6px 10px; border-radius:8px; font-size:13px;">00:00</span>
+      </div>
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span id="tlSyncStatus" style="font-size:12px; color:#94a3b8;">Otomatis sinkron TG</span>
+        <button type="button" onclick="syncMenulisKeSistem('Selesai menulis di Pidato & Tafsir', true)" style="background:#10b981; color:#022c22; border:none; padding:8px 12px; border-radius:8px; font-size:13px; font-weight:800; cursor:pointer;">✅ Selesai Menulis</button>
+        <a href="https://pidatotafsir.vercel.app" target="_blank" rel="noopener" style="background:#1d4ed8; color:#ffffff; text-decoration:none; padding:8px 12px; border-radius:8px; font-size:13px; font-weight:700;">↗ Buka Penuh</a>
+      </div>
+    </div>
+    <iframe id="tulis-lain-iframe" src="about:blank" title="Pidato & Tafsir - Tulis Lain" style="flex:1; width:100%; border:0; background:#ffffff;" allow="clipboard-read; clipboard-write; microphone"></iframe>
   </div>
 
   <div id="writerPage">
@@ -521,6 +539,7 @@
         .then(res => {
           if (res === "SUCCESS") {
             alert("Sukses! Kutipan otomatis disisipkan sebagai Footnote bawaan Google Docs.");
+            syncMenulisKeSistem("Menulis di Docs Writer Pro (" + selectedHeadingText + ")", false);
             localStorage.removeItem("draft_" + selectedDocId + "_" + selectedHeadingText);
             document.getElementById("editor").innerHTML = "<div><br></div>";
             savedRange = null;
@@ -539,6 +558,84 @@
           btn.innerHTML = "🚀 Kirim Cloud";
           btn.disabled = false;
         });
+    }
+
+    // ==================== TULIS LAIN (PIDATO & TAFSIR) + SINKRON TELEGRAM ====================
+    let tlInterval = null;
+    let tlSeconds = 0;
+
+    function tlTodayKey() {
+      const d = new Date();
+      return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    }
+
+    function openTulisLain() {
+      const page = document.getElementById("tulisLainPage");
+      const frame = document.getElementById("tulis-lain-iframe");
+      if (frame && frame.src !== "https://pidatotafsir.vercel.app/") {
+        frame.src = "https://pidatotafsir.vercel.app/";
+      }
+      if (page) page.style.display = "flex";
+      startTulisLainTimer();
+    }
+
+    function closeTulisLain() {
+      stopTulisLainTimer();
+      const page = document.getElementById("tulisLainPage");
+      if (page) page.style.display = "none";
+    }
+
+    function startTulisLainTimer() {
+      stopTulisLainTimer();
+      const savedDate = localStorage.getItem("tl_saved_date");
+      if (savedDate !== tlTodayKey()) {
+        localStorage.setItem("tl_saved_date", tlTodayKey());
+        localStorage.setItem("tl_seconds", "0");
+      }
+      tlSeconds = parseInt(localStorage.getItem("tl_seconds") || "0", 10) || 0;
+      const timerEl = document.getElementById("tlTimer");
+      const render = () => {
+        const m = String(Math.floor(tlSeconds / 60)).padStart(2, "0");
+        const s = String(tlSeconds % 60).padStart(2, "0");
+        if (timerEl) timerEl.innerText = m + ":" + s;
+      };
+      render();
+      tlInterval = setInterval(() => {
+        tlSeconds++;
+        localStorage.setItem("tl_seconds", String(tlSeconds));
+        render();
+        if (tlSeconds >= 60 && localStorage.getItem("menulis_tg_synced_date") !== tlTodayKey()) {
+          localStorage.setItem("menulis_tg_synced_date", tlTodayKey());
+          syncMenulisKeSistem("Aktif menulis di Pidato & Tafsir (" + Math.floor(tlSeconds / 60) + " mnt)", false);
+        }
+      }, 1000);
+    }
+
+    function stopTulisLainTimer() {
+      if (tlInterval) { clearInterval(tlInterval); tlInterval = null; }
+    }
+
+    async function syncMenulisKeSistem(summaryText, manual) {
+      const statusEl = document.getElementById("tlSyncStatus");
+      if (statusEl) statusEl.innerText = "⏳ Sinkron...";
+      try {
+        const res = await fetch("/api/sync-murojaah", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "sync_menulis",
+            summary: summaryText || "Menulis di Pidato & Tafsir",
+            notify: true
+          })
+        });
+        const json = await res.json();
+        if (json && json.ok) {
+          localStorage.setItem("menulis_tg_synced_date", tlTodayKey());
+          if (statusEl) statusEl.innerText = manual ? "✅ Tersinkron TG & Sheet!" : "✅ HADIR di Sheet";
+        }
+      } catch (e) {
+        if (statusEl) statusEl.innerText = "⚠️ Gagal sinkron";
+      }
     }
   </script>
 </body>

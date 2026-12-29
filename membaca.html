@@ -39,7 +39,7 @@
         <div class="max-w-6xl mx-auto px-4 py-6 flex flex-col sm:flex-row justify-between items-center gap-4">
             <div class="flex items-center gap-3 w-full sm:w-auto">
                 <!-- TOMBOL KEMBALI: Memanggil pauseStudyTimer() agar waktu dibekukan saat kembali ke Dashboard -->
-                <a href="https://harianku-cyan.vercel.app" onclick="pauseStudyTimer()" class="bg-white/10 hover:bg-white/20 text-white p-2.5 rounded-xl transition-all border border-white/10 flex items-center justify-center shrink-0 shadow-sm">
+                <a href="index.html" onclick="pauseStudyTimer()" class="bg-white/10 hover:bg-white/20 text-white p-2.5 rounded-xl transition-all border border-white/10 flex items-center justify-center shrink-0 shadow-sm" title="Kembali ke Beranda">
                     <i class="fa-solid fa-arrow-left text-lg"></i>
                 </a>
                 <div class="flex items-center gap-3">
@@ -52,12 +52,15 @@
                     </div>
                 </div>
             </div>
-            <nav class="flex bg-emerald-800/40 p-1 rounded-xl border border-emerald-500/30 shadow-sm">
-                <button id="btn-tab-reader" onclick="switchTab('reader')" class="px-5 py-2 rounded-lg font-medium text-sm transition-all bg-white text-emerald-800 shadow cursor-pointer">
-                    <i class="fa-solid fa-newspaper mr-2"></i>Bacaan Hari Ini
+            <nav class="flex flex-wrap bg-emerald-800/40 p-1 rounded-xl border border-emerald-500/30 shadow-sm gap-1">
+                <button id="btn-tab-reader" onclick="switchTab('reader')" class="px-4 py-2 rounded-lg font-medium text-sm transition-all bg-white text-emerald-800 shadow cursor-pointer">
+                    <i class="fa-solid fa-newspaper mr-1.5"></i>Bacaan Hari Ini
                 </button>
-                <button id="btn-tab-finder" onclick="switchTab('finder')" class="px-5 py-2 rounded-lg font-medium text-sm transition-all text-emerald-100 hover:text-white cursor-pointer">
-                    <i class="fa-solid fa-magnifying-glass mr-2"></i>Cari Jurnal APC 0$
+                <button id="btn-tab-baca-lain" onclick="switchTab('baca-lain')" class="px-4 py-2 rounded-lg font-medium text-sm transition-all text-emerald-100 hover:text-white cursor-pointer">
+                    <i class="fa-solid fa-book-open-reader mr-1.5"></i>Baca Lain
+                </button>
+                <button id="btn-tab-finder" onclick="switchTab('finder')" class="px-4 py-2 rounded-lg font-medium text-sm transition-all text-emerald-100 hover:text-white cursor-pointer">
+                    <i class="fa-solid fa-magnifying-glass mr-1.5"></i>Cari Jurnal APC 0$
                 </button>
             </nav>
         </div>
@@ -77,6 +80,28 @@
                 <p class="text-slate-500 text-sm">Mengekstrak abstrak & memuat terjemahan AI harian...</p>
             </div>
             <div id="reader-container" class="space-y-6 hidden"></div>
+        </section>
+
+        <section id="tab-baca-lain" class="hidden animate-fade-in">
+            <div class="mb-3 flex flex-wrap justify-between items-center gap-2 bg-emerald-50 p-3 rounded-xl border border-emerald-200">
+                <div class="flex items-center gap-2">
+                    <a href="index.html" onclick="pauseStudyTimer()" class="bg-slate-900 hover:bg-slate-800 text-white px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition">
+                        <i class="fa-solid fa-house"></i> Kembali ke Beranda
+                    </a>
+                    <span class="text-xs text-emerald-900 font-semibold">Baca Lain — Pidato & Tafsir (Timer & Poin tetap berjalan otomatis)</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button type="button" onclick="syncMembacaKeSistem('Selesai membaca di Pidato & Tafsir', true)" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition">
+                        <i class="fa-solid fa-circle-check mr-1"></i>Tandai Selesai Membaca
+                    </button>
+                    <a href="https://pidatotafsir.vercel.app" target="_blank" rel="noopener" class="bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100 px-3 py-1.5 rounded-lg text-xs font-bold transition">
+                        Buka Penuh <i class="fa-solid fa-arrow-up-right-from-square ml-1 text-[10px]"></i>
+                    </a>
+                </div>
+            </div>
+            <div class="w-full rounded-2xl overflow-hidden border border-slate-200 shadow-sm bg-white">
+                <iframe id="baca-lain-iframe" src="about:blank" title="Pidato & Tafsir" class="w-full border-0" style="height: calc(100vh - 210px); min-height: 520px;" allow="clipboard-read; clipboard-write; microphone"></iframe>
+            </div>
         </section>
 
         <section id="tab-finder" class="hidden animate-fade-in">
@@ -185,6 +210,12 @@
                     lastSentScore = currentScore;
                     localStorage.setItem('last_sent_score', lastSentScore);
                     sendScoreToSheet(currentScore);
+                    syncMembacaKeSistem(`Skor belajar ${currentScore} poin (${minutes} menit)`, false);
+                }
+                // Begitu aktif belajar >= 1 menit hari ini, otomatis tandai MEMBACA HADIR & hentikan pengingat Telegram
+                if (minutes >= 1 && localStorage.getItem('membaca_tg_synced_date') !== todayStr) {
+                    localStorage.setItem('membaca_tg_synced_date', todayStr);
+                    syncMembacaKeSistem(`Aktif membaca (${minutes} menit)`, false);
                 }
             }, 1000);
         }
@@ -256,20 +287,62 @@
             }
         }
 
+        async function syncMembacaKeSistem(summaryText, manual) {
+            const statusDisplay = document.getElementById('sync-status');
+            if (statusDisplay) statusDisplay.innerHTML = `<i class="fa-solid fa-spinner animate-spin" style="color: #34d399;"></i> Sinkron TG...`;
+            try {
+                const res = await fetch('/api/sync-murojaah', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        action: 'sync_membaca',
+                        summary: summaryText || 'Membaca di Islamic Scholar Hub / Pidato & Tafsir',
+                        notify: true
+                    })
+                });
+                const json = await res.json();
+                if (json && json.ok) {
+                    localStorage.setItem('membaca_tg_synced_date', getTodayString());
+                    if (statusDisplay) {
+                        statusDisplay.innerHTML = `<i class="fa-solid fa-circle-check" style="color: #34d399;"></i> ${manual ? 'Tersinkron TG!' : 'HADIR'}`;
+                    }
+                }
+            } catch (err) {
+                if (statusDisplay) statusDisplay.innerHTML = `<i class="fa-solid fa-cloud" style="color: #64748b;"></i> Aktif`;
+            }
+        }
+
         function switchTab(tab) {
             const fTab = document.getElementById('tab-finder');
             const rTab = document.getElementById('tab-reader');
+            const bTab = document.getElementById('tab-baca-lain');
             const fBtn = document.getElementById('btn-tab-finder');
             const rBtn = document.getElementById('btn-tab-reader');
+            const bBtn = document.getElementById('btn-tab-baca-lain');
+
+            const activeCls = "px-4 py-2 rounded-lg font-medium text-sm transition-all bg-white text-emerald-800 shadow cursor-pointer";
+            const idleCls = "px-4 py-2 rounded-lg font-medium text-sm transition-all text-emerald-100 hover:text-white cursor-pointer";
+
+            rTab.classList.add('hidden');
+            fTab.classList.add('hidden');
+            bTab.classList.add('hidden');
+            rBtn.className = idleCls;
+            fBtn.className = idleCls;
+            bBtn.className = idleCls;
 
             if (tab === 'reader') {
-                rTab.classList.remove('hidden'); fTab.classList.add('hidden');
-                rBtn.className = "px-5 py-2 rounded-lg font-medium text-sm transition-all bg-white text-emerald-800 shadow cursor-pointer";
-                fBtn.className = "px-5 py-2 rounded-lg font-medium text-sm transition-all text-emerald-100 hover:text-white cursor-pointer";
+                rTab.classList.remove('hidden');
+                rBtn.className = activeCls;
+            } else if (tab === 'baca-lain') {
+                bTab.classList.remove('hidden');
+                bBtn.className = activeCls;
+                const frame = document.getElementById('baca-lain-iframe');
+                if (frame && frame.src !== 'https://pidatotafsir.vercel.app/') {
+                    frame.src = 'https://pidatotafsir.vercel.app/';
+                }
             } else {
-                fTab.classList.remove('hidden'); rTab.classList.add('hidden');
-                fBtn.className = "px-5 py-2 rounded-lg font-medium text-sm transition-all bg-white text-emerald-800 shadow cursor-pointer";
-                rBtn.className = "px-5 py-2 rounded-lg font-medium text-sm transition-all text-emerald-100 hover:text-white cursor-pointer";
+                fTab.classList.remove('hidden');
+                fBtn.className = activeCls;
             }
         }
 

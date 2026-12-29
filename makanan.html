@@ -727,9 +727,11 @@
                         temporaryAiData = JSON.parse(JSON.stringify(json.data));
                         openModal(baseAiData);
                     } else {
+                        const savedFood = JSON.parse(JSON.stringify(temporaryAiData || {}));
                         closeModal();
                         fetchData();
-                        alert("Pilihan makanan berhasil dicatat ke jurnal sehat Anda!");
+                        showFoodHealthBanner("⏳ Menyimpan & mengirim analisis asam urat / kolesterol ke Bot Fitness Telegram...", "info");
+                        kirimAnalisisMakanKeTelegram(savedFood, currentRawInput);
                     }
                 } else {
                     alert("Error: " + json.message);
@@ -1402,30 +1404,121 @@
             }).join('');
         }
 
+        function normalizeWibDateKey(dateVal) {
+            if (!dateVal) return "";
+            const raw = String(dateVal).trim();
+            // Format YYYY-MM-DD murni (tanpa T) -> langsung dipakai
+            if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+            // Format dd/MM/yyyy atau dd-MM-yyyy
+            const idMatch = raw.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+            if (idMatch) {
+                return `${idMatch[3]}-${idMatch[2].padStart(2, '0')}-${idMatch[1].padStart(2, '0')}`;
+            }
+            // Format ISO timestamp penuh (mis. 2026-12-28T17:00:00.000Z) -> konversi ke WIB (Asia/Jakarta)!
+            const parsed = new Date(raw);
+            if (!isNaN(parsed.getTime())) {
+                return new Intl.DateTimeFormat('en-CA', {
+                    timeZone: 'Asia/Jakarta',
+                    year: 'numeric',
+                    month: '2-digit',
+                    day: '2-digit'
+                }).format(parsed);
+            }
+            return raw.split("T")[0];
+        }
+
         function formatJam(timeStr) {
             if (!timeStr) return "-";
-            const timeString = timeStr.toString();
-            if (timeString.includes("T")) return timeString.split("T")[1].substring(0, 5);
-            return timeString.substring(0, 5).replace(/\./g, ":");
+            const raw = String(timeStr).trim();
+            if (raw.includes("T")) {
+                const parsed = new Date(raw);
+                if (!isNaN(parsed.getTime())) {
+                    return new Intl.DateTimeFormat('en-GB', {
+                        timeZone: 'Asia/Jakarta',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        hour12: false
+                    }).format(parsed);
+                }
+                return raw.split("T")[1].substring(0, 5);
+            }
+            return raw.substring(0, 5).replace(/\./g, ":");
         }
 
         function formatIndoDate(dateStr) {
-            if (!dateStr) return "-";
-            let dateStrClean = dateStr.toString().split("T")[0];
-            const parts = dateStrClean.split("-");
-            if (parts.length === 3) {
+            const key = normalizeWibDateKey(dateStr);
+            if (!key) return "-";
+            const parts = key.split("-");
+            if (parts.length === 3 && parts[0].length === 4) {
                 const dateObj = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
                 return dateObj.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
             }
-            return dateStr;
+            return String(dateStr);
         }
 
-        function evaluateHealthStatus(kcal, prot, fat) {
+        function detectHealthRisks(items, totalFat) {
+            const joined = (items || []).map(it => String(it["Nama Makanan"] || "").toLowerCase()).join(" ");
+            const hasPurin = /\b(rendang|entog|bebek|jeroan|hati|ampela|usus|babat|paru|sarden|udang|cumi|kerang|kepiting|kacang|emping|melinjo|kambing|kikil|otak)\b/.test(joined);
+            const hasChol = totalFat > 70 || /\b(santan|keju|gulai|rendang|entog|bebek|kambing|jeroan|kulit|mentega)\b/.test(joined);
+            return { hasPurin, hasChol };
+        }
+
+        function evaluateHealthStatus(kcal, prot, fat, items) {
             if (kcal === 0) return { label: "Belum Ada Data", color: "text-slate-400 bg-slate-100 dark:bg-slate-800" };
+            const { hasPurin, hasChol } = detectHealthRisks(items, fat);
+            if (hasPurin && hasChol) return { label: "Waspada Purin & Kolesterol ⚠️", color: "text-rose-700 bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800" };
+            if (hasPurin) return { label: "Tinggi Purin / Asam Urat ⚠️", color: "text-rose-600 bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800" };
             if (kcal > 2200) return { label: "Kalori Berlebih ⚠️", color: "text-rose-600 bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800" };
-            if (fat > 80) return { label: "Tinggi Lemak Jenuh ⚠️", color: "text-amber-600 bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800" };
+            if (hasChol || fat > 80) return { label: "Waspada Kolesterol / Lemak ⚠️", color: "text-amber-600 bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800" };
             if (kcal < 1000) return { label: "Kalori Terlalu Rendah 💡", color: "text-blue-600 bg-blue-50 dark:bg-blue-950/40 border-blue-200 dark:border-blue-800" };
-            return { label: "Sangat Sehat & Seimbang ✨", color: "text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800" };
+            return { label: "Aman & Seimbang ✨", color: "text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800" };
+        }
+
+        function showFoodHealthBanner(text, kind) {
+            const box = document.getElementById("foodHealthToast");
+            const msg = document.getElementById("foodHealthToastText");
+            if (!box || !msg) return;
+            msg.innerText = text;
+            box.className = "fixed bottom-4 left-1/2 -translate-x-1/2 w-[94%] max-w-lg z-[90] rounded-2xl shadow-2xl border p-4 flex items-start justify-between gap-3 transition-all " +
+                (kind === "warn" ? "bg-rose-950 text-rose-50 border-rose-400/60" : (kind === "ok" ? "bg-emerald-950 text-emerald-50 border-emerald-400/60" : "bg-slate-900 text-slate-100 border-slate-600"));
+        }
+
+        function closeFoodHealthBanner() {
+            const box = document.getElementById("foodHealthToast");
+            if (box) box.classList.add("hidden");
+        }
+
+        async function kirimAnalisisMakanKeTelegram(food, rawInput) {
+            try {
+                const payload = {
+                    action: "sync_makan",
+                    foodName: food.nama_makanan || rawInput || "Makanan",
+                    kalori: Number(food.kalori_kkal || 0),
+                    protein: Number(food.protein_g || 0),
+                    karbo: Number(food.karbohidrat_g || 0),
+                    lemak: Number(food.lemak_total_g || 0),
+                    lemakJenuh: Number(food.lemak_jenuh_g || 0),
+                    natrium: Number(food.natrium || 0),
+                    gula: Number(food.gula || 0)
+                };
+                const res = await fetch("/api/sync-murojaah", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload)
+                });
+                const json = await res.json();
+                if (json && json.advice) {
+                    const isRisk = (json.purinTriggers && json.purinTriggers.length > 0) || (json.cholTriggers && json.cholTriggers.length > 0) || payload.lemakJenuh >= 7 || payload.lemak >= 22;
+                    showFoodHealthBanner(
+                        (json.tgOk ? "📩 Terkirim ke Bot Fitness Telegram!\n" : "") + json.advice,
+                        isRisk ? "warn" : "ok"
+                    );
+                } else {
+                    showFoodHealthBanner("Makanan berhasil dicatat ke jurnal sehat Anda.", "ok");
+                }
+            } catch (err) {
+                showFoodHealthBanner("Makanan tercatat! (Gagal mengirim nasehat ke Telegram)", "info");
+            }
         }
 
         function renderRiwayat(list) {
@@ -1437,26 +1530,28 @@
 
             const grouped = {};
             list.forEach((item, idx) => {
-                let tgl = item["Tanggal"];
-                if (!tgl) return;
-                let rawDateStr = tgl.toString().split("T")[0];
-                let dateLabel = formatIndoDate(rawDateStr);
+                // Gunakan Jam ISO jika Tanggal tidak punya offset UTC, supaya tetap presisi WIB
+                let tglSumber = item["Tanggal"];
+                if (!tglSumber && item["Jam"] && String(item["Jam"]).includes("T")) tglSumber = item["Jam"];
+                if (!tglSumber) return;
+                let dateKey = normalizeWibDateKey(tglSumber);
+                let dateLabel = formatIndoDate(dateKey);
 
-                if (!grouped[rawDateStr]) {
-                    grouped[rawDateStr] = { label: dateLabel, items: [], totalKcal: 0, totalProt: 0, totalCarb: 0, totalFat: 0 };
+                if (!grouped[dateKey]) {
+                    grouped[dateKey] = { label: dateLabel, items: [], totalKcal: 0, totalProt: 0, totalCarb: 0, totalFat: 0 };
                 }
-                grouped[rawDateStr].items.push({ ...item, _globalIdx: idx });
-                grouped[rawDateStr].totalKcal += Number(item["Kalori (kkal)"]) || 0;
-                grouped[rawDateStr].totalProt += Number(item["Protein (g)"]) || 0;
-                grouped[rawDateStr].totalCarb += Number(item["Karbohidrat (g)"]) || 0;
-                grouped[rawDateStr].totalFat += Number(item["Lemak Total (g)"]) || 0;
+                grouped[dateKey].items.push({ ...item, _globalIdx: idx });
+                grouped[dateKey].totalKcal += Number(item["Kalori (kkal)"]) || 0;
+                grouped[dateKey].totalProt += Number(item["Protein (g)"]) || 0;
+                grouped[dateKey].totalCarb += Number(item["Karbohidrat (g)"]) || 0;
+                grouped[dateKey].totalFat += Number(item["Lemak Total (g)"]) || 0;
             });
 
-            const sortedKeys = Object.keys(grouped).sort((a, b) => new Date(b) - new Date(a));
+            const sortedKeys = Object.keys(grouped).sort((a, b) => b.localeCompare(a));
 
             container.innerHTML = sortedKeys.map(dateKey => {
                 const dayData = grouped[dateKey];
-                const evalResult = evaluateHealthStatus(dayData.totalKcal, dayData.totalProt, dayData.totalFat);
+                const evalResult = evaluateHealthStatus(dayData.totalKcal, dayData.totalProt, dayData.totalFat, dayData.items);
 
                 return `
                     <div class="border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm bg-slate-50/50 dark:bg-slate-950/20">
@@ -1541,5 +1636,12 @@
             document.getElementById("historyDetailModal").classList.remove("hidden");
         }
     </script>
+    <div id="foodHealthToast" class="hidden fixed bottom-4 left-1/2 -translate-x-1/2 w-[94%] max-w-lg z-[90] rounded-2xl shadow-2xl border p-4 flex items-start justify-between gap-3">
+        <div class="text-xs leading-relaxed whitespace-pre-line">
+            <p class="font-black text-[10px] uppercase tracking-wider mb-1 text-amber-300">🩺 Evaluasi Asam Urat, Kolesterol & Olahraga</p>
+            <p id="foodHealthToastText"></p>
+        </div>
+        <button type="button" onclick="closeFoodHealthBanner()" class="text-white/70 hover:text-white font-bold text-sm px-1 shrink-0">✕</button>
+    </div>
 </body>
 </html>

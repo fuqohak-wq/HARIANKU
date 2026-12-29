@@ -1017,29 +1017,31 @@ document.getElementById("display-quote").innerText = `"${data["MOTIVASI"].value}
 
 globalTasks = data["LIST_TUGAS"] || [];
 
-const localCeramah = localStorage.getItem("fuqohak_ceramah_cache");
-if (localCeramah) {
-  try {
-    globalCeramah = JSON.parse(localCeramah);
-  } catch(e) {
-    globalCeramah = data["LIST_CERAMAH"] || [];
-  }
+const serverCeramah = Array.isArray(data["LIST_CERAMAH"]) ? data["LIST_CERAMAH"] : [];
+if (serverCeramah.length > 0) {
+  globalCeramah = serverCeramah;
 } else {
-  globalCeramah = data["LIST_CERAMAH"] || [];
+  const localCeramah = localStorage.getItem("fuqohak_ceramah_cache");
+  if (localCeramah) {
+    try { globalCeramah = JSON.parse(localCeramah); } catch(e) { globalCeramah = []; }
+  } else {
+    globalCeramah = [];
+  }
 }
 
-const localKampus = localStorage.getItem("fuqohak_kampus_cache");
-if (localKampus) {
-  try {
-    globalKampus = JSON.parse(localKampus);
-    if (!Array.isArray(globalKampus)) {
-      globalKampus = data["LIST_KAMPUS"] || [];
-    }
-  } catch(e) {
-    globalKampus = data["LIST_KAMPUS"] || [];
-  }
+const serverKampus = Array.isArray(data["LIST_KAMPUS"]) ? data["LIST_KAMPUS"] : [];
+if (serverKampus.length > 0) {
+  globalKampus = serverKampus;
 } else {
-  globalKampus = data["LIST_KAMPUS"] || [];
+  const localKampus = localStorage.getItem("fuqohak_kampus_cache");
+  if (localKampus) {
+    try {
+      const parsed = JSON.parse(localKampus);
+      globalKampus = Array.isArray(parsed) ? parsed : [];
+    } catch(e) { globalKampus = []; }
+  } else {
+    globalKampus = [];
+  }
 }
 
 globalRutinitas = data["RUTINITAS"] || [];
@@ -1149,7 +1151,6 @@ const sisaTugasAktif = globalTasks.filter(function(t) {
   const isLokalSelesai = hasValidId && locallyCompletedTasks.includes(rowIdVal);
   return isBelum && !isLokalSelesai;
 }).length;
-document.getElementById("badge-tugas").innerText = sisaTugasAktif;
 
 const sisaCeramahAktif = globalCeramah.filter(function(c) {
   const statusString = String(c.status || c.STATUS || c.Status || "BELUM").toUpperCase().trim();
@@ -1159,7 +1160,6 @@ const sisaCeramahAktif = globalCeramah.filter(function(c) {
   const isLokalSelesai = hasValidId && locallyCompletedCeramah.includes(rowIdVal);
   return isBelum && !isLokalSelesai;
 }).length;
-document.getElementById("badge-ceramah").innerText = sisaCeramahAktif;
 
 const sisaKampusAktif = globalKampus.filter(function(k) {
   const statusString = String(k.status || k.STATUS || k.Status || "BELUM").toUpperCase().trim();
@@ -1169,7 +1169,15 @@ const sisaKampusAktif = globalKampus.filter(function(k) {
   const isLokalSelesai = hasValidId && locallyCompletedKampus.includes(rowIdVal);
   return isBelum && !isLokalSelesai;
 }).length;
-document.getElementById("badge-kampus").innerText = sisaKampusAktif;
+
+// Hanya pakai hitungan legacy jika angka live dari /api/sheet belum berhasil dimuat
+if (!window.__liveSheetCounts || !window.__liveSheetCounts.loaded) {
+  document.getElementById("badge-tugas").innerText = sisaTugasAktif;
+  document.getElementById("badge-ceramah").innerText = sisaCeramahAktif;
+  document.getElementById("badge-kampus").innerText = sisaKampusAktif;
+} else {
+  terapkanBadgeSheetLive();
+}
 
 const rawKaloriMasuk = (data["KALORI MASUK"] && data["KALORI MASUK"].value) ? data["KALORI MASUK"].value : 0;
 const progressIn = (Number(rawKaloriMasuk) / 2000) * 100;
@@ -1717,6 +1725,18 @@ terapkanSistemTema();
 // ============================================================
 // SINKRON SATU PINTU (/api/sheet) — MOOD, WIRIDAN, PEMBATASAN HP
 // ============================================================
+window.__liveSheetCounts = { loaded: false, tugasCount: 0, ceramahCount: 0, kampusCount: 0 };
+
+function terapkanBadgeSheetLive() {
+  if (!window.__liveSheetCounts || !window.__liveSheetCounts.loaded) return;
+  const bT = document.getElementById("badge-tugas");
+  const bC = document.getElementById("badge-ceramah");
+  const bK = document.getElementById("badge-kampus");
+  if (bT) bT.innerText = window.__liveSheetCounts.tugasCount;
+  if (bC) bC.innerText = window.__liveSheetCounts.ceramahCount;
+  if (bK) bK.innerText = window.__liveSheetCounts.kampusCount;
+}
+
 async function muatStatusSheetTerpadu() {
   try {
     const res = await fetch("/api/sheet?action=status&_t=" + Date.now());
@@ -1769,18 +1789,16 @@ async function muatStatusSheetTerpadu() {
       }
     }
 
-    // 5. Sinkron badge Tugas, Ceramah, dan Kampus lintas semua perangkat!
-    if (typeof data.tugasCount === "number") {
-      const bT = document.getElementById("badge-tugas");
-      if (bT) bT.innerText = data.tugasCount;
-    }
-    if (typeof data.ceramahCount === "number") {
-      const bC = document.getElementById("badge-ceramah");
-      if (bC) bC.innerText = data.ceramahCount;
-    }
-    if (typeof data.kampusCount === "number") {
-      const bK = document.getElementById("badge-kampus");
-      if (bK) bK.innerText = data.kampusCount;
+    // 5. Sinkron badge Tugas, Ceramah, dan Kampus lintas semua perangkat (otoritatif — tidak tertimpa cache lama)!
+    if (typeof data.tugasCount === "number" || typeof data.ceramahCount === "number" || typeof data.kampusCount === "number") {
+      window.__liveSheetCounts = {
+        loaded: true,
+        tugasCount: typeof data.tugasCount === "number" ? data.tugasCount : window.__liveSheetCounts.tugasCount,
+        ceramahCount: typeof data.ceramahCount === "number" ? data.ceramahCount : window.__liveSheetCounts.ceramahCount,
+        kampusCount: typeof data.kampusCount === "number" ? data.kampusCount : window.__liveSheetCounts.kampusCount,
+      };
+      terapkanBadgeSheetLive();
+      if (typeof segarkanNasehatKontekstualLive === "function") segarkanNasehatKontekstualLive();
     }
   } catch {}
 }

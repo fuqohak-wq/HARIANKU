@@ -31,6 +31,7 @@ const SHEET_MINUM_LOG = "MINUM_LOG";
 const SHEET_MUROJAAH_LOG = "MUROJAAH_LOG";
 const SHEET_MEMBACA_LOG = "MEMBACA_LOG";
 const SHEET_OLAHRAGA_LOG = "OLAHRAGA_LOG";
+const SHEET_MENULIS_LOG = "MENULIS_LOG";
 const SHEET_HP_LOG = "HP_LOG";
 const SHEET_TUGAS = "TUGAS";
 const SHEET_CERAMAH = "CERAMAH";
@@ -110,9 +111,11 @@ function readDashboardSnapshot(ss) {
   let moodRow = null;
   let hpMinutes = 0;
   let wiridTotal = 0;
+  let kaloriMasuk = 0;
+  let kaloriKeluar = 0;
 
   if (!sh) {
-    return { map, moodScore, moodStatus, hpMinutes, wiridTotal };
+    return { map, moodScore, moodStatus, hpMinutes, wiridTotal, kaloriMasuk, kaloriKeluar };
   }
 
   const vals = sh.getDataRange().getValues();
@@ -141,6 +144,12 @@ function readDashboardSnapshot(ss) {
     if (key.indexOf("WIRID") !== -1 || key.indexOf("ZIKIR") !== -1) {
       wiridTotal = Number(bVal) || 0;
     }
+    if (key.indexOf("KALORI MASUK") !== -1) {
+      kaloriMasuk = Number(bVal) || 0;
+    }
+    if (key.indexOf("KALORI KELUAR") !== -1) {
+      kaloriKeluar = Number(bVal) || 0;
+    }
   }
 
   // Fallback jika user memakai cell khusus WIRID_CELL di Script Properties
@@ -151,7 +160,7 @@ function readDashboardSnapshot(ss) {
     } catch (e) {}
   }
 
-  return { map, moodScore, moodStatus, moodRow, hpMinutes, wiridTotal };
+  return { map, moodScore, moodStatus, moodRow, hpMinutes, wiridTotal, kaloriMasuk, kaloriKeluar };
 }
 
 function hitungMinumHariIni(ss) {
@@ -247,6 +256,7 @@ function readPendingCeramah(ss) {
   let colTempat = findHeaderCol(headers, ["tempat", "lokasi", "masjid", "alamat"]);
   let colStatus = findHeaderCol(headers, ["status"]);
 
+  const todayIso = fmtDate("yyyy-MM-dd");
   const list = [];
   for (let i = 1; i < vals.length; i++) {
     const tema = colTema !== -1 ? formatCellValue(vals[i][colTema]) : "";
@@ -254,7 +264,8 @@ function readPendingCeramah(ss) {
     const tanggal = colDate !== -1 ? formatCellValue(vals[i][colDate]) : "";
     if (!tema && !tempat && !tanggal) continue;
     const status = colStatus !== -1 ? formatCellValue(vals[i][colStatus]).toUpperCase() : "";
-    if (status === "SELESAI" || status === "DONE" || status === "BATAL") continue;
+    if (status === "SELESAI" || status === "DONE" || status === "BATAL" || status === "SUDAH") continue;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(tanggal) && tanggal < todayIso) continue;
     list.push({
       row: i + 1,
       tanggal: tanggal,
@@ -286,13 +297,15 @@ function readPendingKampus(ss) {
   let colTempat = findHeaderCol(headers, ["tempat", "lokasi", "ruang", "gedung"]);
   let colStatus = findHeaderCol(headers, ["status"]);
 
+  const todayIso = fmtDate("yyyy-MM-dd");
   const list = [];
   for (let i = 1; i < vals.length; i++) {
     const keg = colKeg !== -1 ? formatCellValue(vals[i][colKeg]) : "";
     const tanggal = colDate !== -1 ? formatCellValue(vals[i][colDate]) : "";
     if (!keg && !tanggal) continue;
     const status = colStatus !== -1 ? formatCellValue(vals[i][colStatus]).toUpperCase() : "";
-    if (status === "SELESAI" || status === "DONE" || status === "HADIR") continue;
+    if (status === "SELESAI" || status === "DONE" || status === "HADIR" || status === "SUDAH") continue;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(tanggal) && tanggal < todayIso) continue;
     list.push({
       row: i + 1,
       tanggal: tanggal,
@@ -398,6 +411,8 @@ function doGet(e) {
       moodStatus: dashboard.moodStatus,
       hpMinutes: dashboard.hpMinutes,
       wiridTotal: dashboard.wiridTotal,
+      kaloriMasuk: dashboard.kaloriMasuk,
+      kaloriKeluar: dashboard.kaloriKeluar,
       tugasCount: tugas.length,
       ceramahCount: ceramah.length,
       kampusCount: kampus.length,
@@ -462,6 +477,13 @@ function doPost(e) {
       const updated = markRowsByKeywords(ss, ["membaca", "baca", "tafsir", "literasi"], "HADIR");
       const log = ensureLogSheet(ss, SHEET_MEMBACA_LOG, ["Tanggal", "Jam", "Jenis", "Keterangan"]);
       log.appendRow([todayIso, jamNow, action === "sync_tafsir" ? "TAFSIR" : "MEMBACA", String(body.summary || "").slice(0, 240)]);
+      return jsonOut({ ok: true, action, updated });
+    }
+
+    if (action === "sync_menulis") {
+      const updated = markRowsByKeywords(ss, ["menulis", "tulis", "writing", "pidato", "naskah"], "HADIR");
+      const log = ensureLogSheet(ss, SHEET_MENULIS_LOG, ["Tanggal", "Jam", "Keterangan"]);
+      log.appendRow([todayIso, jamNow, String(body.summary || "Menulis").slice(0, 240)]);
       return jsonOut({ ok: true, action, updated });
     }
 
