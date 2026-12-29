@@ -223,7 +223,14 @@ export async function sendMsg(token, text, opts = {}) {
     parse_mode: opts.parseMode || 'Markdown',
   };
   if (opts.replyMarkup) body.reply_markup = opts.replyMarkup;
-  return tgCall(token, 'sendMessage', body);
+  const res = await tgCall(token, 'sendMessage', body);
+  // Fallback otomatis ke teks polos jika Telegram menolak format Markdown (mis. karakter "_")
+  if (!res?.ok && /parse entities|entity|markdown/i.test(String(res?.description || ''))) {
+    const plainBody = { chat_id: chatId, text: String(text || '').replace(/[*_`]/g, '') };
+    if (opts.replyMarkup) plainBody.reply_markup = opts.replyMarkup;
+    return tgCall(token, 'sendMessage', plainBody);
+  }
+  return res;
 }
 
 export async function removeButtonFromMessage(token, chatId, messageId, existingMarkup, clickedData) {

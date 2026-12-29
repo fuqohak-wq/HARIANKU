@@ -1,4 +1,4 @@
-import { isSheetBridgeConfigured, postSheetAction } from './_lib/sheets.js';
+import { fetchSheetStatus, isSheetBridgeConfigured, postSheetAction } from './_lib/sheets.js';
 import {
   answerCallback,
   askGeminiCoach,
@@ -233,6 +233,12 @@ async function handleBotOlahraga(update, token) {
 
 export default async function handler(req, res) {
   if (req.method === 'GET') {
+    const check = String(req.query?.check || new URL(req.url || '/', 'http://localhost').searchParams.get('check') || '') === '1';
+    let sheetStatus = undefined;
+    if (check && isSheetBridgeConfigured()) {
+      const s = await fetchSheetStatus();
+      sheetStatus = { ok: Boolean(s.ok), error: s.error || null, total: s.total ?? null, hadir: s.hadir ?? null, moodScore: s.moodScore ?? null };
+    }
     return res.status(200).json({
       ok: true,
       service: 'Telegram Webhook Vercel (Live Sheet Opsi B)',
@@ -244,6 +250,7 @@ export default async function handler(req, res) {
         sheetsBridge: isSheetBridgeConfigured(),
         redis: isRedisConfigured(),
       },
+      ...(sheetStatus ? { sheetStatus } : {}),
     });
   }
   if (req.method !== 'POST') {

@@ -3,23 +3,26 @@ name: Telegram Reminders & Setup
 on:
   schedule:
     # Semua jam dalam UTC (WIB = UTC + 7)
-    - cron: '30 21 * * *'  # 04:30 WIB - Target pagi (baca langsung dari RUTINITAS)
-    - cron: '0 2 * * *'    # 09:00 WIB - Pengingat minum
-    - cron: '0 6 * * *'    # 13:00 WIB - Pengingat minum
-    - cron: '0 9 * * *'    # 16:00 WIB - Pengingat olahraga
-    - cron: '30 12 * * *'  # 19:30 WIB - Pengingat murojaah
-    - cron: '30 14 * * *'  # 21:30 WIB - Rekap malam + Mood DASHBOARD
-    - cron: '0 17 * * *'   # 00:00 WIB - Arsip LOG_DAILY & reset STATUS RUTINITAS
+    - cron: '30 21 * * *'         # 04:30 WIB - Target pagi (baca langsung dari RUTINITAS)
+    - cron: '0 2 * * *'           # 09:00 WIB - Pengingat minum
+    - cron: '0 6 * * *'           # 13:00 WIB - Pengingat minum
+    - cron: '0 9 * * *'           # 16:00 WIB - Pengingat olahraga
+    - cron: '30 12 * * *'         # 19:30 WIB - Pengingat murojaah
+    - cron: '30 14 * * *'         # 21:30 WIB - Rekap malam + Mood DASHBOARD
+    - cron: '0 17 * * *'          # 00:00 WIB - Arsip LOG_DAILY & reset STATUS RUTINITAS
+    - cron: '0,30 22-23,0-13 * * *' # Cek jadwal RUTINITAS tiap 30 menit (05:00 - 20:30 WIB)
   workflow_dispatch:
     inputs:
       action:
         description: 'Pilih tugas manual'
         required: true
-        default: 'test'
+        default: 'diagnosa'
         type: choice
         options:
+          - diagnosa
           - test
           - setup_webhooks
+          - jadwal
           - pagi
           - minum
           - olahraga
@@ -52,11 +55,21 @@ jobs:
               "30 12 * * *") ACTION="murojaah" ;;
               "30 14 * * *") ACTION="rekap" ;;
               "0 17 * * *") ACTION="reset_harian" ;;
+              "0,30 22-23,0-13 * * *") ACTION="jadwal" ;;
               *) ACTION="test" ;;
             esac
           fi
           if [ "$ACTION" = "setup_webhooks" ]; then
-            curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" "$BASE/api/telegram-setup"
+            TARGET="$BASE/api/telegram-setup"
           else
-            curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" "$BASE/api/telegram-cron?job=$ACTION"
+            TARGET="$BASE/api/telegram-cron?job=$ACTION"
+          fi
+          echo "Memanggil: $TARGET"
+          RESP=$(curl -sS -w "\nHTTP_CODE:%{http_code}" -X POST -H "Authorization: Bearer $CRON_SECRET" "$TARGET")
+          BODY=$(echo "$RESP" | sed '$d')
+          CODE=$(echo "$RESP" | tail -n1 | sed 's/HTTP_CODE://')
+          echo "Respon server: $BODY"
+          echo "HTTP status: $CODE"
+          if [ "$CODE" -ge 400 ]; then
+            exit 1
           fi
