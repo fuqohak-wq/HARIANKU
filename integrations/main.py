@@ -26,11 +26,8 @@ GSCRIPT_URL = os.environ.get(
     "GSCRIPT_URL",
     "https://script.google.com/macros/s/AKfycbzFmHspd31V3Kh1W3dO9x4ncQ81v-2y_04UdUpnKqttF3xLE6tBpfVx1wTI2eO5-12y/exec",
 )
-# Opsional: URL Web App Code.gs untuk sinkron otomatis Murojaah -> MEMBACA di RUTINITAS
-ROUTINE_SYNC_URL = os.environ.get(
-    "ROUTINE_SYNC_URL",
-    "https://script.google.com/macros/s/AKfycbwAWs_1iOsvZRXkgBjGByMdT3RXdeGVckATZQuW8lIpl1eBFI_SKd3diDUltlLWUKBS2w/exec",
-)
+# Opsional: isi env var ROUTINE_SYNC_URL di Hugging Face Space ke https://<domain-vercel>/api/sync-murojaah
+ROUTINE_SYNC_URL = os.environ.get("ROUTINE_SYNC_URL", "").strip()
 CHUNKS_DIR = "temp_chunks"
 os.makedirs(CHUNKS_DIR, exist_ok=True)
 

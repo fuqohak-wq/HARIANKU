@@ -3,6 +3,10 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import nasehatHandler from './api/nasehat.js';
 import cekPerintahHandler from './api/cek-perintah.js';
+import telegramHandler from './api/telegram.js';
+import telegramCronHandler from './api/telegram-cron.js';
+import telegramSetupHandler from './api/telegram-setup.js';
+import syncMurojaahHandler from './api/sync-murojaah.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -25,6 +29,22 @@ app.get('/api/cek-perintah', async (req, res) => {
 
 app.post('/api/cek-perintah', express.json({ limit: '1mb' }), async (req, res) => {
   await cekPerintahHandler(req, res);
+});
+
+app.all('/api/telegram', express.json({ limit: '256kb' }), async (req, res) => {
+  await telegramHandler(req, res);
+});
+
+app.all('/api/telegram-cron', express.json({ limit: '64kb' }), async (req, res) => {
+  await telegramCronHandler(req, res);
+});
+
+app.all('/api/telegram-setup', express.json({ limit: '64kb' }), async (req, res) => {
+  await telegramSetupHandler(req, res);
+});
+
+app.all('/api/sync-murojaah', express.json({ limit: '64kb' }), async (req, res) => {
+  await syncMurojaahHandler(req, res);
 });
 
 app.use((req, res, next) => {

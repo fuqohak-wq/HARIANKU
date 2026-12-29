@@ -1,0 +1,59 @@
+name: Telegram Reminders & Setup
+
+on:
+  schedule:
+    # Semua jam dalam UTC (WIB = UTC + 7)
+    - cron: '30 21 * * *'  # 04:30 WIB - Target pagi
+    - cron: '0 2 * * *'    # 09:00 WIB - Pengingat minum
+    - cron: '0 6 * * *'    # 13:00 WIB - Pengingat minum
+    - cron: '0 9 * * *'    # 16:00 WIB - Pengingat olahraga
+    - cron: '30 12 * * *'  # 19:30 WIB - Pengingat murojaah
+    - cron: '30 14 * * *'  # 21:30 WIB - Rekap malam
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Pilih tugas manual'
+        required: true
+        default: 'test'
+        type: choice
+        options:
+          - test
+          - setup_webhooks
+          - pagi
+          - minum
+          - olahraga
+          - murojaah
+          - rekap
+
+jobs:
+  run-telegram:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Panggil endpoint Vercel
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          MANUAL_ACTION: ${{ github.event.inputs.action }}
+          EVENT_CRON: ${{ github.event.schedule }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "Set APP_URL dan CRON_SECRET di GitHub -> Settings -> Secrets and variables -> Actions"
+            exit 1
+          fi
+          BASE="${APP_URL%/}"
+          ACTION="$MANUAL_ACTION"
+          if [ -z "$ACTION" ]; then
+            case "$EVENT_CRON" in
+              "30 21 * * *") ACTION="pagi" ;;
+              "0 2 * * *"|"0 6 * * *") ACTION="minum" ;;
+              "0 9 * * *") ACTION="olahraga" ;;
+              "30 12 * * *") ACTION="murojaah" ;;
+              "30 14 * * *") ACTION="rekap" ;;
+              *) ACTION="test" ;;
+            esac
+          fi
+          if [ "$ACTION" = "setup_webhooks" ]; then
+            curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" "$BASE/api/telegram-setup"
+          else
+            curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" "$BASE/api/telegram-cron?job=$ACTION"
+          fi

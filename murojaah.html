@@ -224,7 +224,7 @@
           </button>
         </div>
         <p id="mainVoiceTranscript" class="text-[11px] text-emerald-800/90 leading-relaxed break-words">
-          <strong>Cerdas &amp; Peka:</strong> Filter noise masker/TWS + kunci sidik suara Anda • deteksi <strong>"BERHENTI"</strong> instan meski ada orang berbicara • <strong>"LANJUT"</strong> utk lanjut.
+          <strong>Neural Offline (STOP / GO):</strong> Benar-benar membaca kata <strong>"STOP"</strong> utk jeda &amp; <strong>"GO"</strong> utk lanjut — jalan 100% offline di Tablet Huawei &amp; ITEL 100.
         </p>
       </div>
 
@@ -479,7 +479,7 @@
 (() => {
   const BACKEND_URL = "https://fuqohak88-murojaah-backend.hf.space/upload";
   const GSCRIPT_GET_URL = "https://script.google.com/macros/s/AKfycbzFmHspd31V3Kh1W3dO9x4ncQ81v-2y_04UdUpnKqttF3xLE6tBpfVx1wTI2eO5-12y/exec";
-  const ROUTINE_SYNC_URL = "https://script.google.com/macros/s/AKfycbwAWs_1iOsvZRXkgBjGByMdT3RXdeGVckATZQuW8lIpl1eBFI_SKd3diDUltlLWUKBS2w/exec";
+  const ROUTINE_SYNC_URL = "/api/sync-murojaah";
 
   const SEGMENT_ROTATE_MS = 10 * 60 * 1000; // 10 menit per segmen (aman RAM HP & AI tidak terpotong)
   const MAX_BATCH_SOFT_MS = 12 * 60 * 1000; // maks 12 menit per file upload agar AI tidak timeout/drop ekor
@@ -764,6 +764,17 @@
   let pausedSlideHits = 0;
   let pausedSlideHitAt = 0;
   let sttUnavailableForResume = false;
+  // ---- Neural Keyword Spotting (TF.js Speech Commands: "STOP" & "GO", 100% Offline) ----
+  const KWS_TFJS_URL = 'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js';
+  const KWS_SC_URL = 'https://cdn.jsdelivr.net/npm/@tensorflow-models/speech-commands@0.5.4/dist/speech-commands.min.js';
+  let kwsRecognizer = null;
+  let kwsLoadingPromise = null;
+  let kwsLoaded = false;
+  let kwsListening = false;
+  let kwsFailed = false;
+  let kwsMode = 'pause'; // 'pause' -> "stop", 'resume' -> "go"
+  let kwsHitCount = 0;
+  let kwsHitAt = 0;
   let aiFilterNodes = [];
   let aiScriptNode = null;
   let aiMuteGain = null;
@@ -1799,8 +1810,171 @@
     }
   }
 
+  function loadExternalScriptOnce(src) {
+    return new Promise((resolve, reject) => {
+      const existing = document.querySelector(`script[data-kws-src="${src}"]`);
+      if (existing) {
+        if (existing.dataset.loaded === '1') { resolve(); return; }
+        existing.addEventListener('load', () => resolve(), { once: true });
+        existing.addEventListener('error', () => reject(new Error('Gagal memuat ' + src)), { once: true });
+        return;
+      }
+      const s = document.createElement('script');
+      s.src = src;
+      s.async = true;
+      s.crossOrigin = 'anonymous';
+      s.dataset.kwsSrc = src;
+      s.addEventListener('load', () => { s.dataset.loaded = '1'; resolve(); }, { once: true });
+      s.addEventListener('error', () => reject(new Error('Gagal memuat ' + src)), { once: true });
+      document.head.appendChild(s);
+    });
+  }
+
+  function getKwsThresholds() {
+    if (voiceSensitivity === 'ketat') return { stop: 0.93, go: 0.90, hits: 2 };
+    if (voiceSensitivity === 'peka') return { stop: 0.78, go: 0.74, hits: 1 };
+    return { stop: 0.87, go: 0.82, hits: 1 };
+  }
+
+  async function ensureKwsModelLoaded() {
+    if (kwsLoaded && kwsRecognizer) return true;
+    if (kwsLoadingPromise) return kwsLoadingPromise;
+    kwsLoadingPromise = (async () => {
+      try {
+        updatePocketVoiceUI(
+          'MEMUAT STOP/GO',
+          'bg-sky-900/90 text-sky-100 border-sky-400/60',
+          'Mengunduh model neural STOP/GO sekali saja (±5 MB, setelah itu 100% offline)...'
+        );
+        if (!window.tf) await loadExternalScriptOnce(KWS_TFJS_URL);
+        if (!window.speechCommands) await loadExternalScriptOnce(KWS_SC_URL);
+        if (!window.speechCommands || !window.speechCommands.create) {
+          throw new Error('SpeechCommands tidak tersedia');
+        }
+        const rec = window.speechCommands.create('BROWSER_FFT');
+        await rec.ensureModelLoaded();
+        kwsRecognizer = rec;
+        kwsLoaded = true;
+        kwsFailed = false;
+        return true;
+      } catch (err) {
+        kwsFailed = true;
+        console.warn('KWS neural fallback:', err && err.message ? err.message : err);
+        return false;
+      } finally {
+        kwsLoadingPromise = null;
+      }
+    })();
+    return kwsLoadingPromise;
+  }
+
+  async function stopKwsListener() {
+    kwsHitCount = 0;
+    if (!kwsRecognizer) { kwsListening = false; return; }
+    try {
+      if (kwsListening || (typeof kwsRecognizer.isListening === 'function' && kwsRecognizer.isListening())) {
+        await kwsRecognizer.stopListening();
+      }
+    } catch {}
+    kwsListening = false;
+  }
+
+  async function startKwsListener(mode) {
+    if (!pocketVoiceEnabled || isTrainingVp || isTestingAiCmd) return false;
+    kwsMode = mode;
+    const myEpoch = voiceStateEpoch;
+    const ok = await ensureKwsModelLoaded();
+    if (!ok || !kwsRecognizer) return false;
+    if (myEpoch !== voiceStateEpoch || !pocketVoiceEnabled || isTrainingVp || isTestingAiCmd) return false;
+
+    const wantPause = isRecording && !isPaused;
+    const wantResume = isPaused || (!isRecording && draftSegments.length > 0);
+    if (mode === 'pause' && !wantPause) return false;
+    if (mode === 'resume' && !wantResume) return false;
+
+    await stopKwsListener();
+    if (myEpoch !== voiceStateEpoch || !pocketVoiceEnabled) return false;
+
+    // Pastikan listener lokal lama tidak memegang mic ganda
+    stopPausedResumeListener();
+
+    try {
+      const labels = kwsRecognizer.wordLabels();
+      await kwsRecognizer.listen((result) => {
+        if (!pocketVoiceEnabled || myEpoch !== voiceStateEpoch) return;
+        const now = Date.now();
+        if (now < commandCooldownUntil) return;
+        if (!result || !result.scores) return;
+
+        let bestIdx = 0;
+        let bestProb = 0;
+        for (let i = 0; i < result.scores.length; i++) {
+          if (result.scores[i] > bestProb) { bestProb = result.scores[i]; bestIdx = i; }
+        }
+        const word = String(labels[bestIdx] || '').toLowerCase();
+        const pct = Math.round(bestProb * 100);
+        if (!word || word.startsWith('_')) return;
+
+        const thr = getKwsThresholds();
+        if (kwsMode === 'pause' && isRecording && !isPaused && now >= cueArmedAfterMs) {
+          if (word === 'stop' && bestProb >= 0.50) {
+            updatePocketVoiceUI(
+              bestProb >= thr.stop ? 'STOP DIPICU' : 'DETEKSI "STOP"',
+              bestProb >= thr.stop ? 'bg-amber-900/80 text-amber-200 border-amber-500/50' : 'bg-sky-900/80 text-sky-100 border-sky-400/50',
+              `🧠 Neural mendengar: "STOP" (${pct}% / target ${Math.round(thr.stop * 100)}%)`
+            );
+          }
+          if (word === 'stop' && bestProb >= thr.stop) {
+            if (now - kwsHitAt <= 1400) kwsHitCount++;
+            else kwsHitCount = 1;
+            kwsHitAt = now;
+            if (kwsHitCount >= thr.hits) {
+              kwsHitCount = 0;
+              eksekusiPerintahSuara('pause', `Neural "STOP" ${pct}%`);
+            }
+          }
+        } else if (kwsMode === 'resume' && (isPaused || (!isRecording && draftSegments.length > 0))) {
+          if (word === 'go' && bestProb >= 0.48) {
+            updatePocketVoiceUI(
+              bestProb >= thr.go ? 'GO DIPICU' : 'DETEKSI "GO"',
+              bestProb >= thr.go ? 'bg-emerald-950/80 text-emerald-200 border-emerald-500/50' : 'bg-sky-900/80 text-sky-100 border-sky-400/50',
+              `🧠 Neural mendengar: "GO" (${pct}% / target ${Math.round(thr.go * 100)}%)`
+            );
+          }
+          if (word === 'go' && bestProb >= thr.go) {
+            if (now - kwsHitAt <= 1400) kwsHitCount++;
+            else kwsHitCount = 1;
+            kwsHitAt = now;
+            if (kwsHitCount >= thr.hits) {
+              kwsHitCount = 0;
+              eksekusiPerintahSuara('resume', `Neural "GO" ${pct}%`);
+            }
+          }
+        }
+      }, {
+        includeSpectrogram: false,
+        probabilityThreshold: 0.48,
+        invokeCallbackOnNoiseAndUnknown: false,
+        overlapFactor: 0.5,
+      });
+      kwsListening = true;
+      updatePocketVoiceUI(
+        mode === 'resume' ? 'SIAP "GO"' : 'SIAP "STOP"',
+        mode === 'resume' ? 'bg-amber-950/80 text-amber-300 border-amber-500/40' : 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
+        mode === 'resume'
+          ? `🧠 Neural offline aktif • ucap "GO" sekali utk lanjut (${Math.round(getKwsThresholds().go * 100)}%).`
+          : `🧠 Neural offline aktif • ucap "STOP" sekali utk jeda (${Math.round(getKwsThresholds().stop * 100)}%).`
+      );
+      return true;
+    } catch {
+      kwsListening = false;
+      return false;
+    }
+  }
+
   function stopPocketVoiceRecognition(reasonText) {
     isVoiceRestartBlocked = true;
+    stopKwsListener();
     stopPausedResumeListener();
     if (voiceRestartTimer) {
       clearTimeout(voiceRestartTimer);
@@ -1845,30 +2019,42 @@
     }
     if (isTrainingVp || isTestingAiCmd) return;
     if (isRecording && !isPaused) {
-      if (voiceConflictWhileRecording) {
+      if (kwsListening) {
+        updatePocketVoiceUI(
+          'SIAP "STOP"',
+          'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
+          customMsg || `🧠 Neural offline aktif • ucap "STOP" sekali utk jeda (${Math.round(getKwsThresholds().stop * 100)}%).`
+        );
+      } else if (voiceConflictWhileRecording) {
         updatePocketVoiceUI(
           'LOKAL PEKA',
           'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
           customMsg || (mfccModel.pos.length > 0
             ? `Mode lokal (${Math.round(getEffectiveThreshold() * 100)}% • ${getMicProfileLabel()}) • Ucap "BERHENTI" kapan saja.`
-            : 'Latih "BERHENTI" (3x+5dtk) agar suara jalan offline saat merekam.')
+            : 'Online sebentar utk unduh model neural STOP/GO (setelah itu 100% offline).')
         );
       } else if (isVoiceListening) {
         updatePocketVoiceUI(
           'MENDENGARKAN',
           'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
-          customMsg || 'Aktif mendengar • Ucap "BERHENTI" utk jeda.'
+          customMsg || 'Aktif mendengar • Ucap "STOP" / "BERHENTI" utk jeda.'
         );
       }
       return;
     }
     if (isPaused || (!isRecording && draftSegments.length > 0)) {
+      if (kwsListening) {
+        updatePocketVoiceUI(
+          'SIAP "GO"',
+          'bg-amber-950/80 text-amber-300 border-amber-500/40',
+          customMsg || `🧠 Neural offline aktif • ucap "GO" sekali utk lanjut (${Math.round(getKwsThresholds().go * 100)}%).`
+        );
+        return;
+      }
       const hasResumeTpl = mfccResumeModel.pos.length > 0;
       const resumeHint = hasResumeTpl
         ? `Dijeda • ucap "LANJUT" (${Math.round(getEffectiveResumeThreshold() * 100)}%, 100% offline).`
-        : (navigator.onLine && serverAiConfigured
-            ? 'Dijeda • klik Latih LANJUT 3x agar 100% offline (backup online aktif).'
-            : 'Dijeda • klik Latih LANJUT 3x agar suara aktif offline.');
+        : 'Dijeda • ucap "GO" (model neural 100% offline sedang disiapkan).';
       updatePocketVoiceUI(
         'LANJUT LOKAL',
         'bg-amber-950/80 text-amber-300 border-amber-500/40',
@@ -2139,7 +2325,7 @@
     if (voiceWatchdogTimer) return;
     voiceWatchdogTimer = setInterval(() => {
       if (!shouldVoiceListenNow() || isVoiceRestartBlocked || isTrainingVp || isTestingAiCmd) return;
-      if (pausedMicListenerActive || isPaused || (!isRecording && draftSegments.length > 0)) return;
+      if (pausedMicListenerActive || kwsListening || kwsLoadingPromise || isPaused || (!isRecording && draftSegments.length > 0)) return;
       if (voiceConflictWhileRecording && isRecording && !isPaused) return;
       const maxStallMs = 12000;
       if (isVoiceListening && Date.now() - voiceLastEventAt > maxStallMs) {
@@ -2153,30 +2339,47 @@
     }, 3000);
   }
 
-  function startPocketVoiceRecognition() {
+  function startPocketVoiceRecognition(forceSttFallback = false) {
     if (!shouldVoiceListenNow()) {
       updatePocketVoiceUI(
         pocketVoiceEnabled ? 'STANDBY' : 'NONAKTIF',
         'bg-slate-800 text-slate-300 border-slate-700',
-        pocketVoiceEnabled ? 'Siap: ucap "BERHENTI" utk jeda, "LANJUT" utk lanjut.' : 'Kontrol suara dimatikan.'
+        pocketVoiceEnabled ? 'Siap: ucap "STOP" utk jeda, "GO" utk lanjut.' : 'Kontrol suara dimatikan.'
       );
       return;
     }
     if (isTrainingVp || isTestingAiCmd) return;
 
-    // Satukan mode jeda: SELALU pakai engine LANJUT LOKAL di semua perangkat (Huawei & ITEL 100)
-    // agar sekali ucap langsung jadi, konsisten, dan tidak bentrok dengan layanan suara browser!
+    // UTAMA: Neural Keyword Spotting 100% Offline ("STOP" utk jeda, "GO" utk lanjut)
+    // Bekerja sama persis di Tablet Huawei (mic kabel) & HP Android ITEL 100!
     if (isPaused || (!isRecording && draftSegments.length > 0)) {
-      startPausedResumeListener();
+      startKwsListener('resume').then((started) => {
+        if (!started && (isPaused || (!isRecording && draftSegments.length > 0))) {
+          startPausedResumeListener();
+        }
+      });
+      return;
+    }
+
+    if (isRecording && !isPaused && !forceSttFallback) {
+      const myEpochPause = voiceStateEpoch;
+      pastikanWatchdogVoice();
+      startKwsListener('pause').then((started) => {
+        if (!started && myEpochPause === voiceStateEpoch && pocketVoiceEnabled && isRecording && !isPaused && !isTrainingVp && !isTestingAiCmd) {
+          startPocketVoiceRecognition(true);
+        }
+      });
       return;
     }
 
     if (!SpeechRecognitionCtor) {
       sttUnavailableForResume = true;
-      updatePocketVoiceUI('LOKAL PEKA', 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40', 'Browser pakai engine lokal "BERHENTI" / "LANJUT".');
+      if (!kwsListening) {
+        updatePocketVoiceUI('LOKAL PEKA', 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40', 'Mode lokal aktif: ucap "STOP" utk jeda.');
+      }
       return;
     }
-    if (isVoiceListening) return;
+    if (isVoiceListening || kwsListening) return;
 
     const myEpoch = voiceStateEpoch;
     isVoiceRestartBlocked = false;
@@ -4755,6 +4958,7 @@
       testMicBtn.className = 'bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold py-3 px-4 rounded-xl transition flex justify-center items-center gap-2 text-sm w-full';
     }
 
+    await stopKwsListener();
     stopPausedResumeListener();
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -4887,10 +5091,11 @@
 
       const resumeEpoch = ++voiceStateEpoch;
       // Lepas sebentar listener suara (termasuk listener LANJUT lokal) agar MediaRecorder selalu mendapat prioritas mikrofon
-      const hadPausedMic = pausedMicListenerActive;
+      const hadPausedMic = pausedMicListenerActive || kwsListening;
+      await stopKwsListener();
       stopPausedResumeListener();
       if (isVoiceListening) stopPocketVoiceRecognition();
-      if (hadPausedMic) await new Promise((r) => setTimeout(r, 90));
+      if (hadPausedMic) await new Promise((r) => setTimeout(r, 110));
 
       mintaWakeLockPermanen();
       aktifkanAudioKeepAlivePermanen();
@@ -4958,6 +5163,7 @@
 
     if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
 
+    await stopKwsListener();
     stopPausedResumeListener();
     await stopRecorderSafely(recorder, 2500);
     releaseMicHardware();
@@ -5170,8 +5376,7 @@
     try {
       fetch(ROUTINE_SYNC_URL, {
         method: 'POST',
-        mode: 'no-cors',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'sync_murojaah', source: 'murojaah.html', summary: summary || 'Sesi Murojaah' }),
       }).catch(() => {});
     } catch {}

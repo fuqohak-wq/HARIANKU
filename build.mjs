@@ -8,7 +8,16 @@ const __dirname = path.dirname(__filename);
 const distDir = path.join(__dirname, 'dist');
 
 // 1. Validate server and serverless function syntax
-for (const file of ['server.js', 'api/nasehat.js', 'api/cek-perintah.js']) {
+for (const file of [
+  'server.js',
+  'api/nasehat.js',
+  'api/cek-perintah.js',
+  'api/_lib/telegram.js',
+  'api/telegram.js',
+  'api/telegram-cron.js',
+  'api/telegram-setup.js',
+  'api/sync-murojaah.js',
+]) {
   const fullPath = path.join(__dirname, file);
   if (fs.existsSync(fullPath)) {
     execFileSync(process.execPath, ['--check', fullPath], { stdio: 'inherit' });
