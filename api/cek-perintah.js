@@ -112,9 +112,9 @@ function withTimeout(promise, ms) {
 }
 
 async function transcribeWithPrimary(audioAi, mimeType, audioBase64, mode) {
-  const targetWords = mode === 'resume'
-    ? 'especially Indonesian resume commands like "lanjut", "lanjutkan", or "next next"'
-    : 'especially Indonesian pause commands like "berhenti", "jos jis", or "jeda rekaman"';
+  const hint = mode === 'resume'
+    ? 'If clearly spoken, transcribe short Indonesian command words verbatim.'
+    : 'Never guess a command word from Quran recitation, Arabic verses, or background chatter.';
   return withTimeout(
     audioAi.interactions.create({
       model: PRIMARY_MODEL,
@@ -126,7 +126,7 @@ async function transcribeWithPrimary(audioAi, mimeType, audioBase64, mode) {
         },
         {
           type: 'text',
-          text: `Transcribe the closest foreground speaker verbatim in Indonesian or Arabic (${targetWords}). The speaker may be wearing a mask or headset with background noise or chatter. Ignore distant background voices if possible. Output only the spoken words, or empty string if silent.`,
+          text: `Transcribe the closest foreground speaker verbatim in Indonesian or Arabic. ${hint} Ignore distant background voices. Output only words that are clearly audible, or empty string if silent/unclear.`,
         },
       ],
       store: false,
@@ -136,9 +136,9 @@ async function transcribeWithPrimary(audioAi, mimeType, audioBase64, mode) {
 }
 
 async function transcribeWithFallback(fallbackAi, mimeType, audioBase64, mode) {
-  const targetWords = mode === 'resume'
-    ? 'such as "lanjut" or "lanjutkan"'
-    : 'such as "berhenti", "jos jis", or "jeda rekaman"';
+  const hint = mode === 'resume'
+    ? 'Transcribe only clearly spoken words.'
+    : 'Never guess a command word from Quran recitation or noise.';
   return withTimeout(
     fallbackAi.interactions.create({
       model: FALLBACK_MODEL,
@@ -150,7 +150,7 @@ async function transcribeWithFallback(fallbackAi, mimeType, audioBase64, mode) {
         },
         {
           type: 'text',
-          text: `Transcribe only the words actually spoken by the closest foreground speaker (${targetWords}). Ignore faint background noise. If there is no clear speech, output nothing.`,
+          text: `Transcribe only the words actually spoken by the closest foreground speaker. ${hint} Ignore faint background noise. If there is no clear speech, output nothing.`,
         },
       ],
       generation_config: {
