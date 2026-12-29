@@ -28,6 +28,7 @@ function isAuthorizedPost(req) {
 
 const ALLOWED_POST_ACTIONS = new Set([
   'mark_row',
+  'complete_tugas',
   'sync_murojaah',
   'sync_tafsir',
   'sync_membaca',

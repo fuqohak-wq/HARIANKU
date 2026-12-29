@@ -87,6 +87,12 @@ async function redisCmd(commandArgs) {
   }
 }
 
+export async function claimDailySlot(slotKey) {
+  if (!hasRedis()) return true;
+  const res = await redisCmd(['SET', `tracker:sent:${todayWib()}:${slotKey}`, '1', 'EX', String(60 * 60 * 24), 'NX']);
+  return res === 'OK';
+}
+
 export async function getDailyState(dateKey = todayWib()) {
   const fallback = {
     tanggal: dateKey,
@@ -128,14 +134,29 @@ export function isRedisConfigured() {
   return hasRedis();
 }
 
+export function mainReplyKeyboard() {
+  return {
+    keyboard: [
+      [{ text: '📋 BELUM SELESAI' }, { text: '📊 REKAP' }],
+      [{ text: '🧠 NASEHAT AI' }, { text: '📌 AGENDA' }],
+      [{ text: '📱 CEK HP' }, { text: '📿 WIRID' }],
+    ],
+    resize_keyboard: true,
+    is_persistent: true,
+  };
+}
+
 /**
- * Ambil data live langsung dari Google Sheet (RUTINITAS, DASHBOARD, MINUM_LOG).
+ * Ambil data live langsung dari Google Sheet (RUTINITAS, DASHBOARD, MINUM_LOG, TUGAS, CERAMAH, KAMPUS).
  * Jika SHEETS_BRIDGE_URL belum diisi, otomatis fallback ke state Redis sementara.
  */
 export async function getLiveSnapshot() {
   if (isSheetBridgeConfigured()) {
     const live = await fetchSheetStatus();
     if (live && live.ok) {
+      const tugas = Array.isArray(live.tugas) ? live.tugas : [];
+      const ceramah = Array.isArray(live.ceramah) ? live.ceramah : [];
+      const kampus = Array.isArray(live.kampus) ? live.kampus : [];
       return {
         fromSheet: true,
         tanggal: live.tanggal || todayWib(),
@@ -148,6 +169,12 @@ export async function getLiveSnapshot() {
         moodStatus: String(live.moodStatus || 'STABIL'),
         hpMinutes: Number(live.hpMinutes || 0),
         wiridTotal: Number(live.wiridTotal || 0),
+        tugasCount: Number(live.tugasCount ?? tugas.length),
+        ceramahCount: Number(live.ceramahCount ?? ceramah.length),
+        kampusCount: Number(live.kampusCount ?? kampus.length),
+        tugas,
+        ceramah,
+        kampus,
       };
     }
   }
@@ -169,6 +196,12 @@ export async function getLiveSnapshot() {
     moodStatus: 'STABIL',
     hpMinutes: st.hpMinutes || 0,
     wiridTotal: st.zikir || 0,
+    tugasCount: 0,
+    ceramahCount: 0,
+    kampusCount: 0,
+    tugas: [],
+    ceramah: [],
+    kampus: [],
   };
 }
 
@@ -195,9 +228,110 @@ export function buildRekapFromSnapshot(snap) {
     `• Minum: *${snap.minum || 0}/10* gelas`,
     `• Wiridan: *${Number(snap.wiridTotal || 0).toLocaleString('id-ID')}* kali`,
     `• Pembatasan HP: *${snap.hpMinutes || 0} menit*`,
+    `• Tugas tertunda: *${snap.tugasCount || 0}*`,
+    `• Jadwal ceramah: *${snap.ceramahCount || 0}*`,
+    `• Agenda kampus: *${snap.kampusCount || 0}*`,
     moodLine,
-    snap.fromSheet ? '' : '\n_(Info: isi SHEETS_BRIDGE_URL di Vercel agar terhubung penuh ke Google Sheet.)_',
-  ].filter(Boolean).join('\n');
+  ].join('\n');
+}
+
+export function buildAgendaFromSnapshot(snap) {
+  const lines = [`📌 *AGENDA & TUGAS BELUM SELESAI (${snap.tanggal})*`];
+
+  lines.push('');
+  lines.push(`*📝 Tugas Tertunda (${snap.tugasCount || 0}):*`);
+  if ((snap.tugas || []).length === 0) {
+    lines.push('  ✅ Tidak ada tugas tertunda.');
+  } else {
+    for (const t of snap.tugas.slice(0, 8)) {
+      const dl = t.deadline ? ` (${escapeMd(t.deadline)})` : '';
+      lines.push(`  • ${escapeMd(t.tugas)}${dl}`);
+    }
+  }
+
+  lines.push('');
+  lines.push(`*🎤 Jadwal Ceramah (${snap.ceramahCount || 0}):*`);
+  if ((snap.ceramah || []).length === 0) {
+    lines.push('  ✅ Belum ada jadwal ceramah terdekat.');
+  } else {
+    for (const c of snap.ceramah.slice(0, 6)) {
+      const when = [c.tanggal, c.jam].filter(Boolean).join(' ');
+      const place = c.tempat ? ` — 📍 ${escapeMd(c.tempat)}` : '';
+      lines.push(`  • *${escapeMd(when || '-')}*: ${escapeMd(c.tema)}${place}`);
+    }
+  }
+
+  lines.push('');
+  lines.push(`*🎓 Tugas / Jadwal Kampus (${snap.kampusCount || 0}):*`);
+  if ((snap.kampus || []).length === 0) {
+    lines.push('  ✅ Tidak ada agenda kampus tertunda.');
+  } else {
+    for (const k of snap.kampus.slice(0, 6)) {
+      const when = [k.tanggal, k.jam].filter(Boolean).join(' ');
+      const place = k.tempat ? ` — 📍 ${escapeMd(k.tempat)}` : '';
+      lines.push(`  • *${escapeMd(when || '-')}*: ${escapeMd(k.kegiatan)}${place}`);
+    }
+  }
+
+  const inlineButtons = (snap.tugas || []).slice(0, 5).map((t) => ([{
+    text: `✅ Selesai: ${String(t.tugas || '').slice(0, 28)}`,
+    callback_data: `TUGAS_DONE_${t.row}`,
+  }]));
+
+  return { text: lines.join('\n'), inlineButtons };
+}
+
+export async function generateFullNasehatAI(snap, fokus = 'harian') {
+  const apiKey = getEnv('GEMINI_API_KEY');
+  const jam = timeWib();
+  const topTugas = (snap.tugas || []).slice(0, 5).map((t) => t.tugas + (t.deadline ? ` (${t.deadline})` : '')).join('; ') || 'tidak ada';
+  const topCeramah = (snap.ceramah || []).slice(0, 3).map((c) => `${c.tanggal || ''} ${c.jam || ''} ${c.tema} ${c.tempat || ''}`.trim()).join('; ') || 'tidak ada';
+  const topKampus = (snap.kampus || []).slice(0, 3).map((k) => `${k.tanggal || ''} ${k.jam || ''} ${k.kegiatan}`.trim()).join('; ') || 'tidak ada';
+
+  const fallback = [
+    `Pukul ${jam} WIB — Rutinitas ${snap.hadir}/${snap.total} HADIR, Mood ${snap.moodScore || '-'} (${snap.moodStatus}).`,
+    snap.hpMinutes >= 60
+      ? `Penggunaan HP sudah ${snap.hpMinutes} menit hari ini; kurangi scrolling dan fokuskan waktu ke prioritas utama.`
+      : `Minum ${snap.minum}/10 gelas, Wiridan ${Number(snap.wiridTotal || 0).toLocaleString('id-ID')} kali, HP ${snap.hpMinutes} menit.`,
+    snap.tugasCount > 0 ? `Masih ada ${snap.tugasCount} tugas tertunda — pilih 1 yang paling penting dan tuntaskan sekarang.` : '',
+    snap.ceramahCount > 0 ? `Jangan lupa ${snap.ceramahCount} jadwal ceramah yang menunggu persiapan materi.` : '',
+  ].filter(Boolean).join(' ');
+
+  if (!apiKey) return fallback;
+
+  const prompt = [
+    'Kamu adalah asisten dan mentor pribadi Mas Fuqohak yang hangat, cerdas, ringkas, dan tegas soal disiplin waktu, kesehatan, serta spiritualitas Islam.',
+    'Tulis dalam Bahasa Indonesia alami tanpa salam pembuka panjang, maksimal 4 kalimat pendek, langsung ke aksi nyata.',
+    `Fokus waktu: ${fokus} (pukul ${jam} WIB, tanggal ${snap.tanggal}).`,
+    `Data live hari ini:`,
+    `- Rutinitas HADIR: ${snap.hadir}/${snap.total}`,
+    `- Mood DASHBOARD: ${snap.moodScore} (${snap.moodStatus})`,
+    `- Minum air: ${snap.minum}/10 gelas`,
+    `- Wiridan: ${snap.wiridTotal} kali`,
+    `- Pemakaian HP hari ini: ${snap.hpMinutes} menit (batas ideal 120 menit)`,
+    `- Tugas tertunda (${snap.tugasCount}): ${topTugas}`,
+    `- Jadwal ceramah (${snap.ceramahCount}): ${topCeramah}`,
+    `- Agenda/tugas kampus (${snap.kampusCount}): ${topKampus}`,
+    'Singgung secara alami hal yang paling mendesak (terutama jika pemakaian HP mulai tinggi, ada ceramah dekat, tugas tertunda, atau minum/wiridan masih kurang).',
+  ].join('\n');
+
+  try {
+    const resp = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.8, maxOutputTokens: 280 },
+        }),
+      }
+    );
+    const json = await resp.json();
+    const out = json?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (out && typeof out === 'string') return out.trim();
+  } catch {}
+  return fallback;
 }
 
 export async function tgCall(token, method, payload = {}) {
@@ -242,7 +376,7 @@ export async function removeButtonFromMessage(token, chatId, messageId, existing
     await tgCall(token, 'editMessageText', {
       chat_id: chatId,
       message_id: messageId,
-      text: '🎉 *SEMUA KEGIATAN HARI INI SUDAH HADIR!*',
+      text: '🎉 *SEMUA SUDAH TERCENTANG!*',
       parse_mode: 'Markdown',
     });
   } else {

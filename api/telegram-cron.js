@@ -1,10 +1,14 @@
 import { fetchSheetStatus, isSheetBridgeConfigured, postSheetAction } from './_lib/sheets.js';
 import {
+  buildAgendaFromSnapshot,
   buildMenuKeyboardFromSnapshot,
   buildRekapFromSnapshot,
+  claimDailySlot,
   escapeMd,
+  generateFullNasehatAI,
   getBotToken,
   getLiveSnapshot,
+  mainReplyKeyboard,
   sendMsg,
   tgCall,
   timeWib,
@@ -12,7 +16,7 @@ import {
 } from './_lib/telegram.js';
 
 export const config = {
-  maxDuration: 20,
+  maxDuration: 25,
 };
 
 function parseStartMinutes(jamRange) {
@@ -82,6 +86,9 @@ export default async function handler(req, res) {
         totalRutinitas: sheetCheck.total ?? null,
         hadir: sheetCheck.hadir ?? null,
         moodScore: sheetCheck.moodScore ?? null,
+        tugasCount: sheetCheck.tugasCount ?? null,
+        ceramahCount: sheetCheck.ceramahCount ?? null,
+        kampusCount: sheetCheck.kampusCount ?? null,
       },
       bots: botChecks,
     });
@@ -92,19 +99,38 @@ export default async function handler(req, res) {
 
   if (job === 'pagi') {
     const rows = buildMenuKeyboardFromSnapshot(snap);
+    const advice = await generateFullNasehatAI(snap, 'pagi hari — pembuka semangat');
+    await sendMsg(
+      tokUtama,
+      `🌅 *ASSALAMU'ALAIKUM (${snap.tanggal})*\n\n🧠 *Nasehat AI Pagi:*\n${advice}`,
+      { replyMarkup: mainReplyKeyboard() }
+    );
+    const { text: agText } = buildAgendaFromSnapshot(snap);
+    await sendMsg(tokUtama, agText);
     result = await sendMsg(
       tokUtama,
-      `🌅 *ASSALAMU'ALAIKUM — TARGET HARI INI (${snap.tanggal})*\nDaftar live langsung dari tab RUTINITAS:`,
-      rows.length ? { replyMarkup: { inline_keyboard: rows } } : {}
+      `📋 *TARGET HARI INI (Live tab RUTINITAS):*`,
+      rows.length ? { replyMarkup: { inline_keyboard: rows } } : { replyMarkup: mainReplyKeyboard() }
+    );
+  } else if (job === 'nasehat' || job === 'siang') {
+    const advice = await generateFullNasehatAI(snap, job === 'siang' ? 'siang hari — evaluasi progres, tugas, ceramah & HP' : 'pengingat harian');
+    result = await sendMsg(
+      tokUtama,
+      `🧠 *NASEHAT AI (${timeWib()} WIB)*\n\n${advice}\n\n📊 Rutinitas: *${snap.hadir}/${snap.total}* • Tugas: *${snap.tugasCount}* • Ceramah: *${snap.ceramahCount}* • Kampus: *${snap.kampusCount}* • HP: *${snap.hpMinutes} mnt*`,
+      { replyMarkup: mainReplyKeyboard() }
     );
   } else if (job === 'jadwal') {
     const nowMin = currentWibMinutes();
-    const due = (snap.belum || []).filter((item) => {
+    const candidate = (snap.belum || []).filter((item) => {
       const startMin = parseStartMinutes(item.jam);
       if (startMin === null) return false;
       const diff = nowMin - startMin;
       return diff >= -10 && diff <= 25;
     });
+    const due = [];
+    for (const item of candidate) {
+      if (await claimDailySlot(`rutinitas_${item.row}`)) due.push(item);
+    }
     if (due.length > 0) {
       const buttons = due.map((item) => [{
         text: `✅ ${item.jam ? item.jam.split('-')[0].trim() + ' ' : ''}${String(item.kegiatan || '').slice(0, 30)}`,
@@ -116,8 +142,26 @@ export default async function handler(req, res) {
         `⏰ *JADWAL SEKARANG (${timeWib()} WIB)*\n${lines.join('\n')}\n\nTekan tombol jika sudah dikerjakan:`,
         { replyMarkup: { inline_keyboard: buttons } }
       );
+      // Ikut kirim ke Bot Khusus jika baris yang jatuh tempo adalah Olahraga atau Murojaah!
+      const hasGym = due.some((d) => /olahraga|fitness|fitnes|gym/i.test(d.kegiatan));
+      const hasMur = due.some((d) => /murojaah|murajaah/i.test(d.kegiatan));
+      if (hasGym && tokOlahraga && tokOlahraga !== tokUtama) {
+        await sendMsg(tokOlahraga, `🏋️ *Waktunya Olahraga (${timeWib()} WIB)*`, {
+          replyMarkup: {
+            inline_keyboard: [
+              [{ text: '🏋️ Sudah Gym / Fitness', callback_data: 'GYM_DONE' }],
+              [{ text: '🏃 Sudah Olahraga Ringan', callback_data: 'GYM_LIGHT' }],
+            ],
+          },
+        });
+      }
+      if (hasMur && tokMurojaah && tokMurojaah !== tokUtama) {
+        await sendMsg(tokMurojaah, `📖 *Waktunya Murojaah (${timeWib()} WIB)*`, {
+          replyMarkup: { inline_keyboard: [[{ text: '✅ Selesai Murojaah', callback_data: 'MUR_DONE' }]] },
+        });
+      }
     } else {
-      result = { ok: true, skipped: `Tidak ada jadwal belum selesai di sekitar ${timeWib()} WIB` };
+      result = { ok: true, skipped: `Tidak ada jadwal baru jatuh tempo di ${timeWib()} WIB` };
     }
   } else if (job === 'minum') {
     if ((snap.minum || 0) < 10) {
@@ -160,7 +204,27 @@ export default async function handler(req, res) {
       result = { ok: true, skipped: 'Semua baris MUROJAAH sudah HADIR' };
     }
   } else if (job === 'rekap') {
-    result = await sendMsg(tokUtama, buildRekapFromSnapshot(snap));
+    const advice = await generateFullNasehatAI(snap, 'malam hari — evaluasi & pengingat tidur');
+    result = await sendMsg(
+      tokUtama,
+      `${buildRekapFromSnapshot(snap)}\n\n🧠 *Evaluasi AI Malam:*\n${advice}`,
+      { replyMarkup: mainReplyKeyboard() }
+    );
+  } else if (job === 'test_semua') {
+    const reports = {};
+    reports.utama = await sendMsg(tokUtama, `✅ *Tes Bot Utama OK* (${timeWib()} WIB)`, { replyMarkup: mainReplyKeyboard() });
+    if (getBotToken('murojaah')) {
+      reports.murojaah = await sendMsg(tokMurojaah, `📖 *Tes Bot Murojaah OK* (${timeWib()} WIB)`, {
+        replyMarkup: { inline_keyboard: [[{ text: '✅ Selesai Murojaah', callback_data: 'MUR_DONE' }]] },
+      });
+    }
+    if (getBotToken('olahraga')) {
+      reports.olahraga = await sendMsg(tokOlahraga, `🏋️ *Tes Bot Fitness/Olahraga OK* (${timeWib()} WIB)`, {
+        replyMarkup: { inline_keyboard: [[{ text: '🏋️ Sudah Gym / Fitness', callback_data: 'GYM_DONE' }]] },
+      });
+    }
+    const allOk = Object.values(reports).every((r) => r?.ok);
+    return res.status(allOk ? 200 : 500).json({ ok: allOk, job, reports });
   } else if (job === 'reset_harian') {
     if (!isSheetBridgeConfigured()) {
       return res.status(200).json({ ok: true, job, skipped: 'SHEETS_BRIDGE_URL belum diatur' });
@@ -177,7 +241,8 @@ export default async function handler(req, res) {
   } else {
     result = await sendMsg(
       tokUtama,
-      `✅ *Tes Bot Telegram Vercel Berhasil!*\nWaktu: ${timeWib()} WIB (${snap.tanggal})\nSheet Bridge: *${snap.fromSheet ? 'TERHUBUNG' : 'Belum terhubung'}*`
+      `✅ *Tes Bot Telegram Vercel Berhasil!*\nWaktu: ${timeWib()} WIB (${snap.tanggal})\nSheet Bridge: *${snap.fromSheet ? 'TERHUBUNG' : 'Belum terhubung'}*\nTugas: *${snap.tugasCount}* • Ceramah: *${snap.ceramahCount}* • Kampus: *${snap.kampusCount}*`,
+      { replyMarkup: mainReplyKeyboard() }
     );
   }
 

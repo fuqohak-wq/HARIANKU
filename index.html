@@ -1748,6 +1748,40 @@ async function muatStatusSheetTerpadu() {
       const curAir = parseInt((airEl && airEl.innerText) || "0", 10) || 0;
       if (data.minum > curAir && airEl) airEl.innerText = data.minum;
     }
+
+    // 4. Sinkron total Wiridan lintas perangkat (jika ditambah dari HP lain / Telegram)
+    const serverWirid = Number(data.wiridTotal || 0);
+    if (serverWirid > 0) {
+      const stW = loadFullWiridState();
+      const tk = todayWiridKey();
+      if (!stW.daily[tk]) stW.daily[tk] = { total: 0, byId: {} };
+      if (serverWirid > Number(stW.daily[tk].total || 0)) {
+        const diff = serverWirid - Number(stW.daily[tk].total || 0);
+        stW.daily[tk].total = serverWirid;
+        const activeW = stW.wirids.find((x) => x.id === stW.activeId) || stW.wirids[0];
+        if (activeW) {
+          activeW.count = Number(activeW.count || 0) + diff;
+          stW.daily[tk].byId[activeW.id] = Number(stW.daily[tk].byId[activeW.id] || 0) + diff;
+        }
+        try { localStorage.setItem(WIRID_KEY, JSON.stringify(stW)); } catch {}
+        segarkanKartuWiridan();
+        renderInlineWiridBar();
+      }
+    }
+
+    // 5. Sinkron badge Tugas, Ceramah, dan Kampus lintas semua perangkat!
+    if (typeof data.tugasCount === "number") {
+      const bT = document.getElementById("badge-tugas");
+      if (bT) bT.innerText = data.tugasCount;
+    }
+    if (typeof data.ceramahCount === "number") {
+      const bC = document.getElementById("badge-ceramah");
+      if (bC) bC.innerText = data.ceramahCount;
+    }
+    if (typeof data.kampusCount === "number") {
+      const bK = document.getElementById("badge-kampus");
+      if (bK) bK.innerText = data.kampusCount;
+    }
   } catch {}
 }
 

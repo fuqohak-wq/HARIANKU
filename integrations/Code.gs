@@ -32,6 +32,9 @@ const SHEET_MUROJAAH_LOG = "MUROJAAH_LOG";
 const SHEET_MEMBACA_LOG = "MEMBACA_LOG";
 const SHEET_OLAHRAGA_LOG = "OLAHRAGA_LOG";
 const SHEET_HP_LOG = "HP_LOG";
+const SHEET_TUGAS = "TUGAS";
+const SHEET_CERAMAH = "CERAMAH";
+const KAMPUS_SHEET_CANDIDATES = ["KAMPUS", "JADWAL_KAMPUS", "LIST_KAMPUS", "AGENDA_KAMPUS"];
 
 function prop(key) {
   return String(PROPS.getProperty(key) || "").trim();
@@ -191,6 +194,120 @@ function readRoutineChart(ss, limit) {
   };
 }
 
+function findHeaderCol(headers, keywords) {
+  for (let i = 0; i < headers.length; i++) {
+    const h = String(headers[i] || "").trim().toLowerCase();
+    if (!h) continue;
+    if (keywords.some(function (kw) { return h.indexOf(kw) !== -1; })) return i;
+  }
+  return -1;
+}
+
+function formatCellValue(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, "Asia/Jakarta", "yyyy-MM-dd");
+  return String(v === null || v === undefined ? "" : v).trim();
+}
+
+function readPendingTugas(ss) {
+  const sh = ss.getSheetByName(SHEET_TUGAS);
+  if (!sh) return [];
+  const vals = sh.getDataRange().getValues();
+  if (vals.length < 2) return [];
+  const headers = vals[0];
+  let colTitle = findHeaderCol(headers, ["tugas", "judul", "nama", "kegiatan", "deskripsi", "pekerjaan"]);
+  let colStatus = findHeaderCol(headers, ["status"]);
+  let colDate = findHeaderCol(headers, ["deadline", "tanggal", "date", "batas"]);
+  if (colTitle === -1) colTitle = vals[0].length > 1 ? 1 : 0;
+
+  const list = [];
+  for (let i = 1; i < vals.length; i++) {
+    const title = formatCellValue(vals[i][colTitle]);
+    if (!title) continue;
+    const status = colStatus !== -1 ? formatCellValue(vals[i][colStatus]).toUpperCase() : "";
+    if (status === "SELESAI" || status === "DONE" || status === "HADIR") continue;
+    list.push({
+      row: i + 1,
+      tugas: title.slice(0, 120),
+      status: status || "BELUM",
+      deadline: colDate !== -1 ? formatCellValue(vals[i][colDate]) : "",
+    });
+  }
+  return list;
+}
+
+function readPendingCeramah(ss) {
+  const sh = ss.getSheetByName(SHEET_CERAMAH);
+  if (!sh) return [];
+  const vals = sh.getDataRange().getValues();
+  if (vals.length < 2) return [];
+  const headers = vals[0];
+  let colDate = findHeaderCol(headers, ["tanggal", "date", "tgl"]);
+  let colJam = findHeaderCol(headers, ["jam", "waktu", "time"]);
+  let colTema = findHeaderCol(headers, ["tema", "judul", "kegiatan", "acara", "nama", "materi"]);
+  let colTempat = findHeaderCol(headers, ["tempat", "lokasi", "masjid", "alamat"]);
+  let colStatus = findHeaderCol(headers, ["status"]);
+
+  const list = [];
+  for (let i = 1; i < vals.length; i++) {
+    const tema = colTema !== -1 ? formatCellValue(vals[i][colTema]) : "";
+    const tempat = colTempat !== -1 ? formatCellValue(vals[i][colTempat]) : "";
+    const tanggal = colDate !== -1 ? formatCellValue(vals[i][colDate]) : "";
+    if (!tema && !tempat && !tanggal) continue;
+    const status = colStatus !== -1 ? formatCellValue(vals[i][colStatus]).toUpperCase() : "";
+    if (status === "SELESAI" || status === "DONE" || status === "BATAL") continue;
+    list.push({
+      row: i + 1,
+      tanggal: tanggal,
+      jam: colJam !== -1 ? formatCellValue(vals[i][colJam]) : "",
+      tema: (tema || "Jadwal Ceramah").slice(0, 100),
+      tempat: tempat.slice(0, 80),
+      status: status || "BELUM",
+    });
+  }
+  list.sort(function (a, b) {
+    return String(a.tanggal || "9999").localeCompare(String(b.tanggal || "9999"));
+  });
+  return list;
+}
+
+function readPendingKampus(ss) {
+  let sh = null;
+  for (let k = 0; k < KAMPUS_SHEET_CANDIDATES.length; k++) {
+    sh = ss.getSheetByName(KAMPUS_SHEET_CANDIDATES[k]);
+    if (sh) break;
+  }
+  if (!sh) return [];
+  const vals = sh.getDataRange().getValues();
+  if (vals.length < 2) return [];
+  const headers = vals[0];
+  let colDate = findHeaderCol(headers, ["tanggal", "date", "tgl"]);
+  let colJam = findHeaderCol(headers, ["jam", "waktu", "time"]);
+  let colKeg = findHeaderCol(headers, ["kegiatan", "nama", "judul", "tugas", "mata", "kelas"]);
+  let colTempat = findHeaderCol(headers, ["tempat", "lokasi", "ruang", "gedung"]);
+  let colStatus = findHeaderCol(headers, ["status"]);
+
+  const list = [];
+  for (let i = 1; i < vals.length; i++) {
+    const keg = colKeg !== -1 ? formatCellValue(vals[i][colKeg]) : "";
+    const tanggal = colDate !== -1 ? formatCellValue(vals[i][colDate]) : "";
+    if (!keg && !tanggal) continue;
+    const status = colStatus !== -1 ? formatCellValue(vals[i][colStatus]).toUpperCase() : "";
+    if (status === "SELESAI" || status === "DONE" || status === "HADIR") continue;
+    list.push({
+      row: i + 1,
+      tanggal: tanggal,
+      jam: colJam !== -1 ? formatCellValue(vals[i][colJam]) : "",
+      kegiatan: (keg || "Agenda Kampus").slice(0, 100),
+      tempat: colTempat !== -1 ? formatCellValue(vals[i][colTempat]).slice(0, 80) : "",
+      status: status || "BELUM",
+    });
+  }
+  list.sort(function (a, b) {
+    return String(a.tanggal || "9999").localeCompare(String(b.tanggal || "9999"));
+  });
+  return list;
+}
+
 /**
  * Tandai baris RUTINITAS berdasarkan kata kunci.
  * TIDAK PERNAH menyentuh rumus kolom D (JUMLAH) & E (JAMAAH)!
@@ -263,6 +380,9 @@ function doGet(e) {
     const dashboard = readDashboardSnapshot(ss);
     const minum = hitungMinumHariIni(ss);
     const chart = readRoutineChart(ss, 30);
+    const tugas = readPendingTugas(ss);
+    const ceramah = readPendingCeramah(ss);
+    const kampus = readPendingKampus(ss);
 
     return jsonOut({
       ok: true,
@@ -278,6 +398,12 @@ function doGet(e) {
       moodStatus: dashboard.moodStatus,
       hpMinutes: dashboard.hpMinutes,
       wiridTotal: dashboard.wiridTotal,
+      tugasCount: tugas.length,
+      ceramahCount: ceramah.length,
+      kampusCount: kampus.length,
+      tugas: tugas.slice(0, 20),
+      ceramah: ceramah.slice(0, 20),
+      kampus: kampus.slice(0, 20),
       dashboard: dashboard.map,
       chart: chart,
     });
@@ -308,6 +434,20 @@ function doPost(e) {
       const nama = String(sh.getRange(rowIndex, 2).getValue() || "").trim();
       sh.getRange(rowIndex, 3).setValue(statusValue);
       return jsonOut({ ok: true, action, rowIndex, nama, status: statusValue });
+    }
+
+    if (action === "complete_tugas") {
+      const rowIndex = parseInt(body.rowIndex, 10);
+      const sh = ss.getSheetByName(SHEET_TUGAS);
+      if (!sh || !rowIndex || rowIndex < 2) return jsonOut({ ok: false, error: "Row tugas tidak valid" });
+      const headers = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+      let colStatus = findHeaderCol(headers, ["status"]);
+      let colTitle = findHeaderCol(headers, ["tugas", "judul", "nama", "kegiatan", "deskripsi"]);
+      if (colStatus === -1) colStatus = sh.getLastColumn() >= 3 ? 2 : 1;
+      if (colTitle === -1) colTitle = sh.getLastColumn() >= 2 ? 1 : 0;
+      const nama = formatCellValue(sh.getRange(rowIndex, colTitle + 1).getValue());
+      sh.getRange(rowIndex, colStatus + 1).setValue("SELESAI");
+      return jsonOut({ ok: true, action, rowIndex, nama, status: "SELESAI" });
     }
 
     // Aturan pengguna: semua baris mengandung MUROJAAH ditandai HADIR; MEMBACA terpisah!

@@ -2,14 +2,17 @@ import { fetchSheetStatus, isSheetBridgeConfigured, postSheetAction } from './_l
 import {
   answerCallback,
   askGeminiCoach,
+  buildAgendaFromSnapshot,
   buildMenuKeyboardFromSnapshot,
   buildRekapFromSnapshot,
   escapeMd,
+  generateFullNasehatAI,
   getBotToken,
   getDailyState,
   getEnv,
   getLiveSnapshot,
   isRedisConfigured,
+  mainReplyKeyboard,
   removeButtonFromMessage,
   safeEqual,
   saveDailyState,
@@ -28,7 +31,11 @@ async function sendMenuUtama(token, prefixText = '') {
   const moodBadge = snap.moodScore > 0 ? `\n✨ Mood: *${snap.moodScore}* (${escapeMd(snap.moodStatus)})` : '';
 
   if (rows.length === 0) {
-    return sendMsg(token, `${prefixText ? prefixText + '\n\n' : ''}🎉 *Semua rutinitas hari ini sudah HADIR!*\n${buildRekapFromSnapshot(snap)}${note}`);
+    return sendMsg(
+      token,
+      `${prefixText ? prefixText + '\n\n' : ''}🎉 *Semua rutinitas hari ini sudah HADIR!*\n${buildRekapFromSnapshot(snap)}${note}`,
+      { replyMarkup: mainReplyKeyboard() }
+    );
   }
   return sendMsg(
     token,
@@ -60,7 +67,19 @@ async function handleBotUtama(update, token) {
         await removeButtonFromMessage(token, chatId, msgId, cb.message?.reply_markup, data);
       }
       const msg = await askGeminiCoach('Minum Air Putih', 'HADIR', `Total hari ini ${total}/10 gelas.`);
-      await sendMsg(token, `🚰 *Minum Tercatat:* *${total}/10* gelas.\n\n${msg}`);
+      await sendMsg(token, `🚰 *Minum Tercatat:* *${total}/10* gelas.\n\n${msg}`, { replyMarkup: mainReplyKeyboard() });
+      return;
+    }
+
+    if (data.startsWith('TUGAS_DONE_')) {
+      const rowIndex = parseInt(data.replace('TUGAS_DONE_', ''), 10);
+      if (chatId && msgId) {
+        await removeButtonFromMessage(token, chatId, msgId, cb.message?.reply_markup, data);
+      }
+      const res = isSheetBridgeConfigured() ? await postSheetAction('complete_tugas', { rowIndex }) : null;
+      const nama = res?.nama || `Tugas baris ${rowIndex}`;
+      const ai = await askGeminiCoach(nama, 'HADIR', 'Satu beban tugas berkurang hari ini.');
+      await sendMsg(token, `✅ *TUGAS SELESAI:* ${escapeMd(nama)}\n\n${ai}`, { replyMarkup: mainReplyKeyboard() });
       return;
     }
 
@@ -79,7 +98,7 @@ async function handleBotUtama(update, token) {
         await saveDailyState(st);
       }
       const ai = await askGeminiCoach(namaKegiatan, 'HADIR');
-      await sendMsg(token, `✅ *${escapeMd(namaKegiatan)}* ➔ *HADIR*\n\n${ai}`);
+      await sendMsg(token, `✅ *${escapeMd(namaKegiatan)}* ➔ *HADIR*\n\n${ai}`, { replyMarkup: mainReplyKeyboard() });
     }
     return;
   }
@@ -89,12 +108,42 @@ async function handleBotUtama(update, token) {
   if (!text) return;
 
   if (low === '/start' || low === '/menu' || low === 'cek' || text === '📋 BELUM SELESAI') {
+    await sendMsg(token, 'Menu utama siap — pilih tombol cepat di bawah kapan saja:', { replyMarkup: mainReplyKeyboard() });
     await sendMenuUtama(token);
     return;
   }
   if (low === 'rekap' || low === '/rekap' || text === '📊 REKAP') {
     const snap = await getLiveSnapshot();
-    await sendMsg(token, buildRekapFromSnapshot(snap));
+    await sendMsg(token, buildRekapFromSnapshot(snap), { replyMarkup: mainReplyKeyboard() });
+    return;
+  }
+  if (low === '/nasehat' || low === 'nasehat' || low === 'ai' || text === '🧠 NASEHAT AI') {
+    const snap = await getLiveSnapshot();
+    const advice = await generateFullNasehatAI(snap, 'cek langsung dari Telegram');
+    await sendMsg(token, `🧠 *NASEHAT AI (${timeWib()} WIB)*\n\n${advice}`, { replyMarkup: mainReplyKeyboard() });
+    return;
+  }
+  if (low === '/agenda' || low === 'agenda' || low === 'tugas' || low === 'ceramah' || low === 'kampus' || text === '📌 AGENDA') {
+    const snap = await getLiveSnapshot();
+    const { text: agText, inlineButtons } = buildAgendaFromSnapshot(snap);
+    await sendMsg(token, agText, inlineButtons.length ? { replyMarkup: { inline_keyboard: inlineButtons } } : { replyMarkup: mainReplyKeyboard() });
+    return;
+  }
+  if (low === '/hp' || low === 'hp' || low === 'gadget' || text === '📱 CEK HP') {
+    const snap = await getLiveSnapshot();
+    const mins = snap.hpMinutes || 0;
+    const statusLabel = mins >= 120 ? '🔴 OVERLIMIT' : (mins >= 60 ? '🟠 WASPADA' : '🟢 AMAN');
+    const advice = await askGeminiCoach('Pembatasan HP', 'HP_WARN', `${mins} menit`);
+    await sendMsg(token, `📱 *PEMBATASAN HP (${snap.tanggal})*\nPemakaian: *${mins} / 120 menit* (${statusLabel})\n\n${advice}`, { replyMarkup: mainReplyKeyboard() });
+    return;
+  }
+  if (low === '/wirid' || low === 'wirid' || low === 'wiridan' || text === '📿 WIRID') {
+    const snap = await getLiveSnapshot();
+    await sendMsg(
+      token,
+      `📿 *WIRIDAN HARI INI*\nTotal tercatat di Sheet: *${Number(snap.wiridTotal || 0).toLocaleString('id-ID')} / 1.000*\n\nKirim angka (mis. \`100\`) untuk menambah langsung ke Sheet.`,
+      { replyMarkup: mainReplyKeyboard() }
+    );
     return;
   }
   if (low.includes('minum') || low === 'air') {
@@ -108,7 +157,7 @@ async function handleBotUtama(update, token) {
       total = st.minum;
       await saveDailyState(st);
     }
-    await sendMsg(token, `🚰 *Minum Tercatat:* *${total}/10* gelas.`);
+    await sendMsg(token, `🚰 *Minum Tercatat:* *${total}/10* gelas.`, { replyMarkup: mainReplyKeyboard() });
     return;
   }
   if (low.includes('tafsir') || low.includes('baca')) {
@@ -119,17 +168,19 @@ async function handleBotUtama(update, token) {
   }
   if (/^\d{1,5}$/.test(text)) {
     const n = parseInt(text, 10);
+    const snap = await getLiveSnapshot();
+    const base = snap.fromSheet ? (snap.wiridTotal || 0) : ((await getDailyState()).zikir || 0);
+    const nextTotal = base + n;
     const st = await getDailyState();
-    const nextTotal = (st.zikir || 0) + n;
     st.zikir = nextTotal;
     await saveDailyState(st);
     if (isSheetBridgeConfigured()) {
       await postSheetAction('sync_wiridan', { total: nextTotal, label: 'Telegram' });
     }
-    await sendMsg(token, `📿 Wiridan/Zikir tercatat: *${nextTotal.toLocaleString('id-ID')}/1.000*${nextTotal >= 1000 ? ' ✅ Tuntas!' : ''}`);
+    await sendMsg(token, `📿 Wiridan/Zikir tercatat: *${nextTotal.toLocaleString('id-ID')}/1.000*${nextTotal >= 1000 ? ' ✅ Tuntas!' : ''}`, { replyMarkup: mainReplyKeyboard() });
     return;
   }
-  await sendMenuUtama(token, 'Perintah aktif: `/menu`, `/rekap`, `minum`, `tafsir ...`, atau kirim angka wirid.');
+  await sendMenuUtama(token, 'Perintah aktif: `/menu`, `/rekap`, `/nasehat`, `/agenda`, `/hp`, `/wirid`, `minum`, `tafsir ...`, atau kirim angka wirid.');
 }
 
 async function handleBotMurojaah(update, token) {
@@ -237,7 +288,16 @@ export default async function handler(req, res) {
     let sheetStatus = undefined;
     if (check && isSheetBridgeConfigured()) {
       const s = await fetchSheetStatus();
-      sheetStatus = { ok: Boolean(s.ok), error: s.error || null, total: s.total ?? null, hadir: s.hadir ?? null, moodScore: s.moodScore ?? null };
+      sheetStatus = {
+        ok: Boolean(s.ok),
+        error: s.error || null,
+        total: s.total ?? null,
+        hadir: s.hadir ?? null,
+        moodScore: s.moodScore ?? null,
+        tugasCount: s.tugasCount ?? null,
+        ceramahCount: s.ceramahCount ?? null,
+        kampusCount: s.kampusCount ?? null,
+      };
     }
     return res.status(200).json({
       ok: true,

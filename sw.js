@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fuqohak-tracker-v13';
+const CACHE_NAME = 'fuqohak-tracker-v14';
 const ASSETS_TO_CACHE = [
   './index.html',
   'https://cdn.tailwindcss.com',
