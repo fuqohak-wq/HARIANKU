@@ -63,12 +63,12 @@ SYSTEM_INSTRUCTION = (
     "Tugas Anda: Memverifikasi akurasi hafalan audio pengguna terhadap Mushaf Utsmani (Riwayat Hafs 'an 'Asim) "
     "dari DETIK PERTAMA hingga DETIK TERAKHIR rekaman.\n\n"
     "ATURAN ANTI-HALUSINASI & PRESISI CAKUPAN (WAJIB):\n"
-    "1. JANGAN MENEBAK / MENGARANG! Dengarkan dulu kata demi kata di awal audio dan akhir audio.\n"
-    "2. Tulis transkrip mentah apa adanya dari 6-12 kata pertama (`transkrip_awal_arab`), beberapa kata di tengah "
-    "(`transkrip_tengah_arab`), dan 1 ayat terakhir (`transkrip_akhir_arab`) SEBELUM menentukan surah/ayat.\n"
+    "1. JANGAN MENEBAK / MENGARANG! Dengarkan dulu kata demi kata di 20 detik PERTAMA dan 20 detik TERAKHIR audio.\n"
+    "2. Tulis transkrip mentah apa adanya dari 8-14 kata pertama di detik 00:00-00:20 (`transkrip_awal_arab`), beberapa kata "
+    "di tengah (`transkrip_tengah_arab`), dan 1 ayat terakhir di akhir rekaman (`transkrip_akhir_arab`) SEBELUM menentukan surah/ayat.\n"
     "3. Nama surah & nomor ayat AWAL (`mulai_surah_nomor`, `mulai_ayat`) dan AKHIR (`akhir_surah_nomor`, `akhir_ayat`) "
-    "WAJIB 100% cocok secara berurutan dengan Mushaf (urutan awal tidak boleh melampaui akhir, dan jangan lompat "
-    "ke surah jauh yang tidak dibaca!).\n"
+    "WAJIB 100% cocok secara berurutan dengan Mushaf (urutan awal TIDAK BOLEH melampaui akhir, dan dalam satu rekaman "
+    "tidak mungkin melompat lebih dari 2 surah!).\n"
     "4. Sertakan `mulai_ayat_arab_mushaf` dan `akhir_ayat_arab_mushaf` secara utuh sesuai Mushaf Utsmani.\n"
     "5. Jika audio terlalu pendek, hening, bising, terpotong, atau tidak yakin 100%, isi `audio_clear: false`.\n\n"
     "PRINSIP PENILAIAN HAFALAN:\n"
@@ -196,51 +196,121 @@ def ambil_ayat_mushaf(surah_no: int, ayah_no: int):
         return None
 
 
-def cari_ayat_dari_transkrip(transkrip_arab: str, target_surah_hint: int = None):
+def is_rentang_mushaf_valid(m_s: int, m_a: int, a_s: int, a_a: int, max_surah_jump: int = 2) -> bool:
+    """Pastikan urutan (mulai -> akhir) benar dan tidak melompat surah secara tidak masuk akal."""
+    try:
+        ms, ma, as_, aa = int(m_s), int(m_a), int(a_s), int(a_a)
+    except (TypeError, ValueError):
+        return False
+    if ms < 1 or ms > 114 or as_ < 1 or as_ > 114 or ma < 1 or aa < 1:
+        return False
+    if ms > as_:
+        return False
+    if ms == as_ and ma > aa:
+        return False
+    if (as_ - ms) > max_surah_jump:
+        return False
+    return True
+
+
+def kemiripan_pencarian_ketat(query_norm: str, ayah_text: str) -> float:
+    """Skor ketat anti-mutasyabihat: cegah ayat panjang surah lain lolos hanya karena 3-4 kata mirip."""
+    nq = buang_bismillah_awal(normalisasi_arab(query_norm))
+    na = buang_bismillah_awal(normalisasi_arab(ayah_text))
+    if not nq or not na:
+        return 0.0
+    if nq == na:
+        return 1.0
+    q_words = nq.split()
+    a_words = na.split()
+    if not q_words or not a_words:
+        return 0.0
+    # Jika frasa berurutan panjang (>= 24 karakter & >= 4 kata) muncul utuh di ayat
+    if len(nq) >= 24 and len(q_words) >= 4 and nq in na:
+        return 0.96
+    seq_ratio = difflib.SequenceMatcher(None, nq, na).ratio()
+    # Hitung irisan token terhadap kedua sisi (mencegah frasa pendek menang di ayat raksasa)
+    q_set = set(q_words)
+    a_set = set(a_words)
+    common = len(q_set & a_set)
+    prec = common / len(q_set)
+    rec = common / len(a_set)
+    # Jika panjang mirip, SequenceMatcher + F1; jika ayat jauh lebih panjang, tuntut prec tinggi
+    f1 = (2 * prec * rec / (prec + rec)) if (prec + rec) > 0 else 0.0
+    if len(a_words) > len(q_words) * 2.5:
+        return min(0.88, prec * 0.72 + seq_ratio * 0.28)
+    return max(seq_ratio, f1 * 0.95)
+
+
+def cari_ayat_dari_transkrip(
+    transkrip_arab: str,
+    target_surah_hint: int = None,
+    min_surah: int = None,
+    max_surah: int = None,
+    max_ayah_in_max_surah: int = None,
+):
     """
     Mencari posisi surah & ayat asli dari transkrip Arab mentah lewat api.alquran.cloud/v1/search.
-    Sangat ampuh memperbaiki salah tebak surah/ayat (mis. Muhammad vs Al-Anfal atau geser ayat awal).
+    Dibatasi rentang surah [min_surah .. max_surah] & urutan ayat agar TIDAK PERNAH lompat
+    ke surah mutasyabihat yang salah (seperti Al-Qasas 43 s/d An-Nahl 64).
     """
     norm = buang_bismillah_awal(normalisasi_arab(transkrip_arab))
     words = norm.split()
-    if len(words) < 3:
+    if len(words) < 4:
         return None
 
-    # Coba frasa 6 kata lalu 4 kata agar toleran terhadap sedikit beda ejaan transkripsi
     queries = []
-    if len(words) >= 6:
-        queries.append(" ".join(words[:6]))
-    if len(words) >= 4:
+    if len(words) >= 7:
+        queries.append(" ".join(words[:7]))
+    if len(words) >= 5:
+        queries.append(" ".join(words[:5]))
+        queries.append(" ".join(words[-5:]))
+    if len(words) >= 4 and len(queries) == 0:
         queries.append(" ".join(words[:4]))
-        queries.append(" ".join(words[-4:]))
+
+    # Hanya izinkan scope "all" jika memang tidak ada batas rentang sama sekali (mis. mencari ayat akhir pertama kali)
+    if target_surah_hint and 1 <= int(target_surah_hint) <= 114:
+        surah_scope = str(int(target_surah_hint))
+    elif min_surah is not None or max_surah is not None:
+        return None
+    else:
+        surah_scope = "all"
 
     best = None
     best_score = 0.0
+    min_req = 0.64 if surah_scope != "all" else 0.78
+
     for q in queries:
         try:
             enc = urllib.parse.quote(q)
-            surah_scope = str(target_surah_hint) if (target_surah_hint and 1 <= int(target_surah_hint) <= 114) else "all"
             url = f"https://api.alquran.cloud/v1/search/{enc}/{surah_scope}/quran-simple-clean"
             resp = requests.get(url, timeout=8)
             if resp.status_code != 200:
                 continue
             matches = (resp.json().get("data") or {}).get("matches") or []
-            for m in matches[:8]:
+            for m in matches[:10]:
                 s = (m.get("surah") or {}).get("number")
                 a = m.get("numberInSurah")
                 txt = m.get("text", "")
                 if not s or not a:
                     continue
-                sc = kemiripan_teks_arab(norm, txt)
+                si, ai = int(s), int(a)
+                if min_surah is not None and si < int(min_surah):
+                    continue
+                if max_surah is not None and si > int(max_surah):
+                    continue
+                if max_surah is not None and max_ayah_in_max_surah is not None and si == int(max_surah) and ai > int(max_ayah_in_max_surah):
+                    continue
+                sc = kemiripan_pencarian_ketat(norm, txt)
                 if sc > best_score:
                     best_score = sc
-                    best = (int(s), int(a), sc)
-            if best_score >= 0.78:
+                    best = (si, ai, sc)
+            if best_score >= 0.85:
                 break
         except Exception as e:
             print(f"⚠️ Gagal cari Mushaf '{q}': {e}")
 
-    if best and best[2] >= 0.60:
+    if best and best[2] >= min_req:
         return ambil_ayat_mushaf(best[0], best[1])
     return None
 
@@ -340,7 +410,7 @@ def verifikasi_dan_format_hasil(data: dict):
             pass
         akhir_arab_final = akhir_arab_ai or transkrip_akhir
 
-    # 2. VERIFIKASI KETAT AYAT AWAL (ini yang mencegah halusinasi sperti Muhammad -> Al-Anfal!)
+    # 2. VERIFIKASI KETAT AYAT AWAL (WAJIB <= akhir & selisih <= 2 surah!)
     mushaf_mulai = ambil_ayat_mushaf(mulai_no, mulai_ayat)
     perlu_cari_awal = False
     if mushaf_mulai is False:
@@ -348,29 +418,37 @@ def verifikasi_dan_format_hasil(data: dict):
     elif mushaf_mulai:
         skor_mulai_ai = kemiripan_teks_arab(mulai_arab_ai, mushaf_mulai["simple_clean"]) if mulai_arab_ai else 0.70
         skor_mulai_audio = kemiripan_teks_arab(transkrip_awal, mushaf_mulai["simple_clean"]) if transkrip_awal else 0.70
-        urutan_terbalik = (
-            mushaf_akhir
-            and (
-                mushaf_mulai["surah_no"] > mushaf_akhir["surah_no"]
-                or (mushaf_mulai["surah_no"] == mushaf_akhir["surah_no"] and mushaf_mulai["ayah_no"] > mushaf_akhir["ayah_no"])
-            )
+        rentang_ok = (
+            is_rentang_mushaf_valid(mushaf_mulai["surah_no"], mushaf_mulai["ayah_no"], mushaf_akhir["surah_no"], mushaf_akhir["ayah_no"], max_surah_jump=2)
+            if mushaf_akhir
+            else True
         )
-        lompat_jauh = (
-            mushaf_akhir
-            and (mushaf_akhir["surah_no"] - mushaf_mulai["surah_no"] > 3)
-        )
-        if urutan_terbalik or lompat_jauh or skor_mulai_ai < 0.55 or (len(normalisasi_arab(transkrip_awal)) >= 10 and skor_mulai_audio < 0.45):
+        if not rentang_ok or skor_mulai_ai < 0.55 or (len(normalisasi_arab(transkrip_awal)) >= 10 and skor_mulai_audio < 0.45):
             perlu_cari_awal = True
+    elif mushaf_akhir and not is_rentang_mushaf_valid(mulai_no, mulai_ayat, mushaf_akhir["surah_no"], mushaf_akhir["ayah_no"], max_surah_jump=2):
+        perlu_cari_awal = True
 
     if perlu_cari_awal:
-        hint_surah = mushaf_akhir["surah_no"] if mushaf_akhir else None
-        rescued_start = cari_ayat_dari_transkrip(transkrip_awal, target_surah_hint=hint_surah)
-        if not rescued_start and hint_surah and hint_surah > 1:
-            rescued_start = cari_ayat_dari_transkrip(transkrip_awal, target_surah_hint=hint_surah - 1)
-        if not rescued_start:
-            rescued_start = cari_ayat_dari_transkrip(transkrip_awal, target_surah_hint=None)
-
-        if rescued_start:
+        rescued_start = None
+        if mushaf_akhir:
+            akhir_s = mushaf_akhir["surah_no"]
+            akhir_a = mushaf_akhir["ayah_no"]
+            min_s = max(1, akhir_s - 2)
+            # HANYA cari mundur di [akhir_s, akhir_s-1, akhir_s-2], DILARANG cari global 114 surah!
+            for cand_s in range(akhir_s, min_s - 1, -1):
+                rescued_start = cari_ayat_dari_transkrip(
+                    transkrip_awal,
+                    target_surah_hint=cand_s,
+                    min_surah=min_s,
+                    max_surah=akhir_s,
+                    max_ayah_in_max_surah=akhir_a,
+                )
+                if rescued_start:
+                    break
+        if rescued_start and (
+            not mushaf_akhir
+            or is_rentang_mushaf_valid(rescued_start["surah_no"], rescued_start["ayah_no"], mushaf_akhir["surah_no"], mushaf_akhir["ayah_no"], max_surah_jump=2)
+        ):
             print(f"🔧 Auto-koreksi awal: {mulai_no}:{mulai_ayat} -> {rescued_start['surah_no']}:{rescued_start['ayah_no']}")
             mushaf_mulai = rescued_start
             mulai_no = rescued_start["surah_no"]
@@ -380,8 +458,8 @@ def verifikasi_dan_format_hasil(data: dict):
                 None,
                 True,
                 (
-                    f"Klaim awal ({mulai_no}:{mulai_ayat}) tidak cocok dengan urutan/teks akhir "
-                    f"({akhir_nama} Ayat {akhir_ayat}). Periksa ulang awal rekaman."
+                    f"Klaim awal ({mulai_no}:{mulai_ayat}) tidak valid atau terbalik terhadap akhir "
+                    f"({akhir_nama} Ayat {akhir_ayat}). Dengarkan ulang detik 00:00-00:20."
                 ),
             )
 
@@ -395,7 +473,17 @@ def verifikasi_dan_format_hasil(data: dict):
         except Exception:
             mulai_nama = mulai_nama or akhir_nama
 
-    # 3. VALIDASI SETIAP ITEM KOREKSI TERHADAP MUSHAF
+    # 2b. HARD INVARIANT TERAKHIR: dilarang keras mengeluarkan rentang terbalik / lompat surah!
+    cakupan_label = f"{mulai_nama} Ayat {mulai_ayat} s/d {akhir_nama} Ayat {akhir_ayat}"
+    rentang_terverifikasi = is_rentang_mushaf_valid(mulai_no, mulai_ayat, akhir_no, akhir_ayat, max_surah_jump=2)
+    if not rentang_terverifikasi:
+        return (
+            None,
+            True,
+            f"Rentang {cakupan_label} tidak valid (urutan surah/ayat terbalik atau lompat >2 surah).",
+        )
+
+    # 3. VALIDASI SETIAP ITEM KOREKSI TERHADAP MUSHAF & RENTANG CAKUPAN
     item_koreksi_valid = []
     for item in (data.get("koreksi") or []):
         if not isinstance(item, dict):
@@ -414,6 +502,19 @@ def verifikasi_dan_format_hasil(data: dict):
         mushaf_k = ambil_ayat_mushaf(k_s, k_a)
         if mushaf_k is False:
             continue
+
+        # Buang koreksi nyasar yang surah/ayatnya di luar cakupan [mulai - 2 .. akhir + 2]
+        if rentang_terverifikasi:
+            try:
+                ks_i, ka_i = int(mushaf_k["surah_no"] if mushaf_k else k_s), int(mushaf_k["ayah_no"] if mushaf_k else k_a)
+                ms_i, ma_i, as_i, aa_i = int(mulai_no), int(mulai_ayat), int(akhir_no), int(akhir_ayat)
+                before_start = ks_i < ms_i or (ks_i == ms_i and ka_i < max(1, ma_i - 2))
+                after_end = ks_i > as_i or (ks_i == as_i and ka_i > aa_i + 2)
+                if before_start or after_end:
+                    print(f"🚫 Koreksi di luar cakupan dibuang: {ks_i}:{ka_i} (rentang {ms_i}:{ma_i}-{as_i}:{aa_i})")
+                    continue
+            except Exception:
+                pass
 
         if mushaf_k:
             if k_benar_ai and kemiripan_teks_arab(k_benar_ai, mushaf_k["simple_clean"]) < 0.55:
@@ -450,7 +551,7 @@ def verifikasi_dan_format_hasil(data: dict):
         f"{akhir_arab_final}\n\n"
         "=========================================\n"
         "📖 CAKUPAN BACAAN:\n"
-        f"{mulai_nama} Ayat {mulai_ayat} s/d {akhir_nama} Ayat {akhir_ayat}\n\n"
+        f"{cakupan_label}\n\n"
         "=========================================\n"
         "⚠️ DETAIL KOREKSI (TEKS ARAB):\n"
         "=========================================\n"
