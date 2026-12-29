@@ -1864,18 +1864,13 @@
     }
     if (isPaused || (!isRecording && draftSegments.length > 0)) {
       const hasResumeTpl = mfccResumeModel.pos.length > 0;
-      const resumeLabel = pausedMicListenerActive
-        ? (hasResumeTpl ? 'LANJUT LOKAL' : 'LANJUT AI')
-        : 'SIAP "LANJUT"';
-      const resumeHint = pausedMicListenerActive
-        ? (hasResumeTpl
-            ? `Dijeda • mode lokal (${Math.round(getEffectiveResumeThreshold() * 100)}%) • ucap "LANJUT" utk lanjut.`
-            : 'Dijeda • cadangan online aktif • latih "LANJUT" 3x agar 100% offline.')
-        : (hasResumeTpl
-            ? 'Dijeda • ucap "LANJUT" utk melanjutkan.'
-            : 'Dijeda • ucap "LANJUT" (di Huawei klik Latih LANJUT 3x).');
+      const resumeHint = hasResumeTpl
+        ? `Dijeda • ucap "LANJUT" (${Math.round(getEffectiveResumeThreshold() * 100)}%, 100% offline).`
+        : (navigator.onLine && serverAiConfigured
+            ? 'Dijeda • klik Latih LANJUT 3x agar 100% offline (backup online aktif).'
+            : 'Dijeda • klik Latih LANJUT 3x agar suara aktif offline.');
       updatePocketVoiceUI(
-        resumeLabel,
+        'LANJUT LOKAL',
         'bg-amber-950/80 text-amber-300 border-amber-500/40',
         customMsg || resumeHint
       );
@@ -2134,7 +2129,7 @@
     }
 
     updatePocketVoiceUI(
-      allowResume ? 'SIAP "LANJUT"' : 'MENDENGARKAN',
+      allowResume ? 'LANJUT LOKAL' : 'MENDENGARKAN',
       allowResume ? 'bg-amber-950/80 text-amber-300 border-amber-500/40' : 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
       preview ? `Mendengar: "${preview.slice(-26)}"` : (allowResume ? 'Ucap "LANJUT" utk lanjut.' : 'Ucap "BERHENTI" utk jeda.')
     );
@@ -2144,8 +2139,9 @@
     if (voiceWatchdogTimer) return;
     voiceWatchdogTimer = setInterval(() => {
       if (!shouldVoiceListenNow() || isVoiceRestartBlocked || isTrainingVp || isTestingAiCmd) return;
+      if (pausedMicListenerActive || isPaused || (!isRecording && draftSegments.length > 0)) return;
       if (voiceConflictWhileRecording && isRecording && !isPaused) return;
-      const maxStallMs = (isPaused || (!isRecording && draftSegments.length > 0)) ? 7500 : 12000;
+      const maxStallMs = 12000;
       if (isVoiceListening && Date.now() - voiceLastEventAt > maxStallMs) {
         try {
           if (voiceRecognition) voiceRecognition.abort ? voiceRecognition.abort() : voiceRecognition.stop();
@@ -2166,23 +2162,21 @@
       );
       return;
     }
-    if (!SpeechRecognitionCtor) {
-      sttUnavailableForResume = true;
-      if ((isPaused || (!isRecording && draftSegments.length > 0)) && !isTrainingVp && !isTestingAiCmd) {
-        startPausedResumeListener();
-      } else {
-        updatePocketVoiceUI('LOKAL PEKA', 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40', 'Browser pakai engine lokal "BERHENTI" / "LANJUT".');
-      }
-      return;
-    }
-    if (isVoiceListening || isTrainingVp || isTestingAiCmd) return;
+    if (isTrainingVp || isTestingAiCmd) return;
 
-    // Saat dijeda & user sudah melatih LANJUT offline (mis. Tablet Huawei + mic kabel),
-    // jalankan engine lokal LANJUT langsung tanpa tergantung Google Speech Services!
-    if ((isPaused || (!isRecording && draftSegments.length > 0)) && mfccResumeModel.pos.length > 0) {
+    // Satukan mode jeda: SELALU pakai engine LANJUT LOKAL di semua perangkat (Huawei & ITEL 100)
+    // agar sekali ucap langsung jadi, konsisten, dan tidak bentrok dengan layanan suara browser!
+    if (isPaused || (!isRecording && draftSegments.length > 0)) {
       startPausedResumeListener();
       return;
     }
+
+    if (!SpeechRecognitionCtor) {
+      sttUnavailableForResume = true;
+      updatePocketVoiceUI('LOKAL PEKA', 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40', 'Browser pakai engine lokal "BERHENTI" / "LANJUT".');
+      return;
+    }
+    if (isVoiceListening) return;
 
     const myEpoch = voiceStateEpoch;
     isVoiceRestartBlocked = false;
@@ -3131,19 +3125,10 @@
           : { ok: true, reason: '' };
         const pct = Math.round(bestScore * 100);
         if (bestScore >= effThr && spk.ok) {
-          if (bestScore >= effThr + sens.instantBonus * 0.75) {
-            pausedSlideHits = 0;
-            eksekusiPerintahSuara('resume', `Lokal LANJUT ${pct}%`);
-            return;
-          }
-          if (now - pausedSlideHitAt <= 900) pausedSlideHits++;
-          else pausedSlideHits = 1;
-          pausedSlideHitAt = now;
-          if (pausedSlideHits >= Math.max(1, sens.slideHits - 1)) {
-            pausedSlideHits = 0;
-            eksekusiPerintahSuara('resume', `Lokal LANJUT ${pct}%`);
-            return;
-          }
+          // Sekali ucap jelas langsung lanjut (tidak perlu mengulang)
+          pausedSlideHits = 0;
+          eksekusiPerintahSuara('resume', `Lokal LANJUT ${pct}%`);
+          return;
         } else if (bestScore >= effThr - 0.07 && spk.ok && bestClip) {
           konfirmasiBorderlineKeServerAi(bestClip.samples, bestClip.sampleRate, 'resume');
         }
@@ -3165,9 +3150,22 @@
         const fp = extractMfccSequence(clip.samples, clip.sampleRate, false);
         if (!fp) return;
         const sc = scoreMfccCandidate(fp, mfccResumeModel.pos, false);
-        if (sc >= effThr) {
+        const spkFinal = mfccResumeModel.speaker && voiceSpeakerLock
+          ? (() => {
+              const micPx = getMicProfileParams();
+              const pitchTol = sens.pitchTolSt + micPx.pitchTolBonus + 1.0;
+              const timbreMin = sens.timbreMin + micPx.timbreBonus - 0.05;
+              const timbreSim = fp.rawMean && mfccResumeModel.speaker.rawMean ? cosineSimilarity(fp.rawMean, mfccResumeModel.speaker.rawMean) : 1;
+              const hasPitch = fp.pitchHz > 70 && mfccResumeModel.speaker.pitchHz > 70;
+              const pitchDiffSt = hasPitch ? 12 * Math.abs(Math.log2(fp.pitchHz / mfccResumeModel.speaker.pitchHz)) : 0;
+              if (hasPitch && pitchDiffSt > pitchTol) return { ok: false };
+              if (timbreSim < timbreMin) return { ok: false };
+              return { ok: true };
+            })()
+          : { ok: true };
+        if (sc >= effThr && spkFinal.ok) {
           eksekusiPerintahSuara('resume', `Lokal LANJUT ${Math.round(sc * 100)}%`);
-        } else if (sc >= effThr - 0.07) {
+        } else if (sc >= effThr - 0.07 && spkFinal.ok) {
           konfirmasiBorderlineKeServerAi(clip.samples, clip.sampleRate, 'resume');
         }
       } else if (uMs >= 220 && uMs <= 1900 && serverAiConfigured && navigator.onLine) {
@@ -3180,8 +3178,6 @@
     if (pausedMicListenerActive || isTrainingVp || isTestingAiCmd || !pocketVoiceEnabled) return;
     if (!(isPaused || (!isRecording && draftSegments.length > 0))) return;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
-    // Hanya aktifkan listener mic saat jeda jika LANJUT sudah dikalibrasi ATAU Google STT tidak tersedia!
-    if (mfccResumeModel.pos.length === 0 && !sttUnavailableForResume && SpeechRecognitionCtor) return;
 
     const myEpoch = voiceStateEpoch;
     try {
@@ -4263,7 +4259,7 @@
         schedulePocketVoiceRestart(120, voiceStateEpoch);
       }
       updatePocketVoiceUI(
-        isPaused ? 'SIAP "LANJUT"' : 'MENDENGARKAN',
+        isPaused ? 'LANJUT LOKAL' : 'MENDENGARKAN',
         isPaused ? 'bg-amber-950/80 text-amber-300 border-amber-500/40' : 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
         `Bahasa suara diubah ke ${pocketVoiceLang === 'id-ID' ? 'ID ("BERHENTI" / "LANJUT")' : 'EN ("NEXT NEXT")'}.`
       );
