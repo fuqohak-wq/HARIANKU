@@ -204,6 +204,9 @@
           <button id="mainTrainVpBtn" type="button" class="bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition whitespace-nowrap" title="Latih 3x BERHENTI + 5 detik contoh ngaji/obrolan (otomatis simpan sidik suara Anda)">
             🎯 Latih 3+1 (0/3)
           </button>
+          <button id="mainTrainResumeBtn" type="button" class="bg-indigo-100 hover:bg-indigo-200 text-indigo-900 border border-indigo-300 text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition whitespace-nowrap" title="Latih 3x LANJUT offline (wajib untuk Tablet Huawei / browser tanpa Google Speech)">
+            ▶️ Latih LANJUT (0/3)
+          </button>
           <button id="mainResetVpBtn" type="button" class="hidden bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold px-2 py-1.5 rounded-lg transition whitespace-nowrap" title="Hapus kalibrasi suara">
             ↺
           </button>
@@ -562,6 +565,7 @@
   const mainVoiceStatusBadge = document.getElementById('mainVoiceStatusBadge');
   const mainVoiceTranscript = document.getElementById('mainVoiceTranscript');
   const mainTrainVpBtn = document.getElementById('mainTrainVpBtn');
+  const mainTrainResumeBtn = document.getElementById('mainTrainResumeBtn');
   const mainResetVpBtn = document.getElementById('mainResetVpBtn');
   const mainTestAiBtn = document.getElementById('mainTestAiBtn');
   const mainMicProfileBtn = document.getElementById('mainMicProfileBtn');
@@ -702,6 +706,7 @@
   const AI_TARGET_SR = 16000;
   const AI_RING_SECONDS = 3.6;
   const MFCC_STORAGE_KEY = 'murojaah_berhenti_mfcc_v4';
+  const MFCC_RESUME_STORAGE_KEY = 'murojaah_lanjut_mfcc_v1';
   try {
     localStorage.removeItem('murojaah_pocket_knock_v1');
   } catch {}
@@ -725,11 +730,40 @@
     speaker: null,   // { rawMean: number[], pitchHz: number }
     schemaVer: 5,
   };
+  let mfccResumeModel = {
+    pos: [],         // [{ seq, deltaSeq?, durSec, rawMean?, pitchHz?, schemaVer? }]
+    threshold: 0.56,
+    posMin: 0,
+    calibrated: false,
+    speaker: null,
+    schemaVer: 5,
+  };
   let isTrainingVp = false;
+  let trainingVpMode = 'pause'; // 'pause' | 'resume'
   let vpTrainCleanup = null;
   let vpResetArmedUntil = 0;
   let isTestingAiCmd = false;
   let aiTestCleanup = null;
+  let pausedMicListenerActive = false;
+  let pausedMicStream = null;
+  let pausedMicCtx = null;
+  let pausedMicProc = null;
+  let pausedMicGain = null;
+  let pausedMicFilterNodes = [];
+  let pausedRingBuf = null;
+  let pausedRingWriteIdx = 0;
+  let pausedRingFilled = 0;
+  let pausedRingSr = 48000;
+  let pausedNoiseDb = -58;
+  let pausedHasNoiseDb = false;
+  let pausedUttActive = false;
+  let pausedUttMs = 0;
+  let pausedSilenceMs = 0;
+  let pausedLastScanAt = 0;
+  let pausedLastPeakAt = 0;
+  let pausedSlideHits = 0;
+  let pausedSlideHitAt = 0;
+  let sttUnavailableForResume = false;
   let aiFilterNodes = [];
   let aiScriptNode = null;
   let aiMuteGain = null;
@@ -1767,6 +1801,7 @@
 
   function stopPocketVoiceRecognition(reasonText) {
     isVoiceRestartBlocked = true;
+    stopPausedResumeListener();
     if (voiceRestartTimer) {
       clearTimeout(voiceRestartTimer);
       voiceRestartTimer = null;
@@ -1828,10 +1863,21 @@
       return;
     }
     if (isPaused || (!isRecording && draftSegments.length > 0)) {
+      const hasResumeTpl = mfccResumeModel.pos.length > 0;
+      const resumeLabel = pausedMicListenerActive
+        ? (hasResumeTpl ? 'LANJUT LOKAL' : 'LANJUT AI')
+        : 'SIAP "LANJUT"';
+      const resumeHint = pausedMicListenerActive
+        ? (hasResumeTpl
+            ? `Dijeda • mode lokal (${Math.round(getEffectiveResumeThreshold() * 100)}%) • ucap "LANJUT" utk lanjut.`
+            : 'Dijeda • cadangan online aktif • latih "LANJUT" 3x agar 100% offline.')
+        : (hasResumeTpl
+            ? 'Dijeda • ucap "LANJUT" utk melanjutkan.'
+            : 'Dijeda • ucap "LANJUT" (di Huawei klik Latih LANJUT 3x).');
       updatePocketVoiceUI(
-        'SIAP "LANJUT"',
+        resumeLabel,
         'bg-amber-950/80 text-amber-300 border-amber-500/40',
-        customMsg || 'Dijeda • ucap "LANJUT" utk melanjutkan.'
+        customMsg || resumeHint
       );
       return;
     }
@@ -1871,7 +1917,10 @@
   }
 
   const PAUSE_STRICT_WORDS = ['berhenti', 'hentikan'];
-  const PAUSE_ALT_WORDS = ['berenti', 'brenti', 'branti', 'berhent', 'berhenty', 'perhenti', 'berhanti', 'behenti', 'barenti', 'berente', 'henti'];
+  const PAUSE_ALT_WORDS = [
+    'berenti', 'brenti', 'branti', 'berhent', 'berhenty', 'perhenti', 'berhanti', 'behenti', 'barenti', 'berente', 'henti',
+    'benti', 'berti', 'bhenti', 'berinti', 'perenti', 'berhentik', 'merhenti', 'berent', 'berhnti', 'brnti', 'beranti',
+  ];
   const PAUSE_PHRASES = [
     'jos jis', 'josjis', 'joss jiss', 'jos gis', 'jos dis', 'jus jis', 'yos jis',
     'joz jiz', 'jos jiz', 'joz jis', 'jos jes', 'jos cis', 'jos chiz',
@@ -2007,8 +2056,8 @@
 
     const allowResume = isPaused || (!isRecording && draftSegments.length > 0);
     const pauseArmed = isRecording && !isPaused && now >= cueArmedAfterMs;
-    const altConfMin = voiceSensitivity === 'peka' ? 0.25 : (voiceSensitivity === 'ketat' ? 0.55 : 0.35);
-    const strictConfMin = voiceSensitivity === 'ketat' ? 0.45 : (voiceSensitivity === 'peka' ? 0.18 : 0.26);
+    const altConfMin = voiceSensitivity === 'peka' ? 0.18 : (voiceSensitivity === 'ketat' ? 0.48 : 0.26);
+    const strictConfMin = voiceSensitivity === 'ketat' ? 0.35 : (voiceSensitivity === 'peka' ? 0.10 : 0.15);
     let preview = '';
 
     for (let i = 0; i < altList.length; i++) {
@@ -2018,23 +2067,26 @@
       if (!norm) continue;
       if (!preview) preview = norm.split(' ').slice(-4).join(' ');
       const toks = norm.split(' ').filter(Boolean);
+      const tailNorm = toks.slice(-3).join(' ');
 
       const hit = deteksiFrasaAman(norm, allowResume);
-      if (hit === 'pause_strict' && pauseArmed) {
-        const okTiming = isFinal || toks.length <= 4;
-        if (okTiming && (conf === 0 || conf >= strictConfMin)) {
-          if (eksekusiPerintahSuara('pause', `Terdeteksi: "${norm.slice(-26)}"`)) return;
+      const tailHit = deteksiFrasaAman(tailNorm, allowResume);
+      if ((hit === 'pause_strict' || tailHit === 'pause_strict') && pauseArmed) {
+        // Selalu tangkap "BERHENTI" di ujung ayat panjang tanpa menunggu isFinal!
+        const okTiming = isFinal || tailHit === 'pause_strict' || toks.length <= 4;
+        if (okTiming && (conf === 0 || conf >= strictConfMin || tailHit === 'pause_strict')) {
+          if (eksekusiPerintahSuara('pause', `Terdeteksi: "${tailNorm.slice(-26)}"`)) return;
         }
       }
-      if (hit === 'pause_alt' && pauseArmed) {
+      if ((hit === 'pause_alt' || tailHit === 'pause_alt') && pauseArmed) {
         const confidentEnough = isFinal
           ? (conf === 0 || conf >= altConfMin)
-          : (toks.length <= 2 && (conf === 0 || conf >= altConfMin + 0.1));
-        if (confidentEnough && eksekusiPerintahSuara('pause', `Terdeteksi: "${norm.slice(-26)}"`)) return;
+          : (tailHit === 'pause_alt' && (conf === 0 || conf >= altConfMin));
+        if (confidentEnough && eksekusiPerintahSuara('pause', `Terdeteksi: "${tailNorm.slice(-26)}"`)) return;
       }
-      if (hit === 'resume' && allowResume) {
+      if ((hit === 'resume' || tailHit === 'resume') && allowResume) {
         if (conf === 0 || conf >= (voiceSensitivity === 'ketat' ? 0.22 : 0.10)) {
-          if (eksekusiPerintahSuara('resume', `Terdeteksi: "${norm.slice(-26)}"`)) return;
+          if (eksekusiPerintahSuara('resume', `Terdeteksi: "${tailNorm.slice(-26)}"`)) return;
         }
       }
     }
@@ -2115,10 +2167,22 @@
       return;
     }
     if (!SpeechRecognitionCtor) {
-      updatePocketVoiceUI('LOKAL PEKA', 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40', 'Browser pakai engine lokal "BERHENTI".');
+      sttUnavailableForResume = true;
+      if ((isPaused || (!isRecording && draftSegments.length > 0)) && !isTrainingVp && !isTestingAiCmd) {
+        startPausedResumeListener();
+      } else {
+        updatePocketVoiceUI('LOKAL PEKA', 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40', 'Browser pakai engine lokal "BERHENTI" / "LANJUT".');
+      }
       return;
     }
     if (isVoiceListening || isTrainingVp || isTestingAiCmd) return;
+
+    // Saat dijeda & user sudah melatih LANJUT offline (mis. Tablet Huawei + mic kabel),
+    // jalankan engine lokal LANJUT langsung tanpa tergantung Google Speech Services!
+    if ((isPaused || (!isRecording && draftSegments.length > 0)) && mfccResumeModel.pos.length > 0) {
+      startPausedResumeListener();
+      return;
+    }
 
     const myEpoch = voiceStateEpoch;
     isVoiceRestartBlocked = false;
@@ -2145,7 +2209,7 @@
 
       recog.onaudiostart = () => { voiceLastEventAt = Date.now(); };
       recog.onsoundstart = () => { voiceLastEventAt = Date.now(); };
-      recog.onspeechstart = () => { voiceLastEventAt = Date.now(); };
+      recog.onspeechstart = () => { voiceLastEventAt = Date.now(); voiceGotRealSignal = true; };
 
       recog.onresult = (event) => {
         if (myEpoch !== voiceStateEpoch) return;
@@ -2153,6 +2217,7 @@
         voiceGotRealSignal = true;
         voiceRecAudioSeenMs = 0;
         voiceConflictWhileRecording = false;
+        sttUnavailableForResume = false;
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const res = event.results[i];
           if (!res) continue;
@@ -2176,16 +2241,31 @@
         if (err === 'no-speech' || err === 'aborted') return;
         if (err === 'not-allowed' || err === 'service-not-allowed') {
           isVoiceRestartBlocked = true;
-          updatePocketVoiceUI('IZIN DITOLAK', 'bg-rose-950/80 text-rose-300 border-rose-500/40', 'Izinkan mikrofon di browser untuk perintah suara.');
+          sttUnavailableForResume = true;
+          if (isPaused || (!isRecording && draftSegments.length > 0)) {
+            startPausedResumeListener();
+          } else {
+            updatePocketVoiceUI('IZIN DITOLAK', 'bg-rose-950/80 text-rose-300 border-rose-500/40', 'Izinkan mikrofon di browser untuk perintah suara.');
+          }
           return;
         }
-        if (err === 'audio-capture' && isRecording && !isPaused) {
-          voiceConflictWhileRecording = true;
-          syncVoiceEngineState();
+        if (err === 'audio-capture') {
+          if (isRecording && !isPaused) {
+            voiceConflictWhileRecording = true;
+            syncVoiceEngineState();
+          } else if (isPaused || (!isRecording && draftSegments.length > 0)) {
+            sttUnavailableForResume = true;
+            startPausedResumeListener();
+          }
           return;
         }
         if (err === 'network') {
-          updatePocketVoiceUI('OFFLINE', 'bg-slate-800 text-amber-300 border-amber-500/30', 'Mode offline aktif: gunakan "BERHENTI" lokal.');
+          sttUnavailableForResume = true;
+          if (isPaused || (!isRecording && draftSegments.length > 0)) {
+            startPausedResumeListener();
+          } else {
+            updatePocketVoiceUI('OFFLINE', 'bg-slate-800 text-amber-300 border-amber-500/30', 'Mode offline aktif: gunakan "BERHENTI" lokal.');
+          }
         }
       };
 
@@ -2197,6 +2277,7 @@
         if (myEpoch !== voiceStateEpoch) return;
         if (!shouldVoiceListenNow() || isVoiceRestartBlocked || isTrainingVp || isTestingAiCmd) return;
         if (voiceConflictWhileRecording && isRecording && !isPaused) return;
+        if (pausedMicListenerActive) return;
         schedulePocketVoiceRestart(isPaused ? 60 : 100, myEpoch);
       };
 
@@ -2207,6 +2288,9 @@
       if (isRecording && !isPaused) {
         voiceConflictWhileRecording = true;
         syncVoiceEngineState();
+      } else if (isPaused || (!isRecording && draftSegments.length > 0)) {
+        sttUnavailableForResume = true;
+        startPausedResumeListener();
       } else {
         schedulePocketVoiceRestart(300, myEpoch);
       }
@@ -2887,11 +2971,297 @@
     } catch {}
   }
 
+  function getEffectiveResumeThreshold() {
+    const sens = getSensitivityParams();
+    return Math.max(0.48, Math.min(0.80, (mfccResumeModel.threshold || 0.56) + sens.thrOffset));
+  }
+
+  function loadResumeMfccModel() {
+    try {
+      const raw = localStorage.getItem(MFCC_RESUME_STORAGE_KEY);
+      if (!raw) return;
+      const obj = JSON.parse(raw);
+      if (!obj || !Array.isArray(obj.pos)) return;
+      const validPos = obj.pos.filter((p) =>
+        p && Array.isArray(p.seq) && p.seq.length >= 4 && Array.isArray(p.seq[0]) && p.seq[0].length === MFCC_DIM && typeof p.durSec === 'number'
+      ).slice(0, VP_MAX_TEMPLATES);
+      if (!validPos.length) return;
+      const validSpeaker = (obj.speaker && Array.isArray(obj.speaker.rawMean) && obj.speaker.rawMean.length === MFCC_DIM)
+        ? { rawMean: obj.speaker.rawMean, pitchHz: typeof obj.speaker.pitchHz === 'number' ? obj.speaker.pitchHz : 0 }
+        : buildSpeakerProfile(validPos, null, AI_TARGET_SR);
+      mfccResumeModel = {
+        pos: validPos,
+        threshold: typeof obj.threshold === 'number' ? Math.max(0.48, Math.min(0.80, obj.threshold)) : 0.56,
+        posMin: typeof obj.posMin === 'number' ? obj.posMin : 0,
+        calibrated: Boolean(obj.calibrated),
+        speaker: validSpeaker,
+        schemaVer: typeof obj.schemaVer === 'number' ? obj.schemaVer : 5,
+      };
+    } catch {}
+  }
+
+  function persistResumeMfccModel() {
+    try {
+      localStorage.setItem(MFCC_RESUME_STORAGE_KEY, JSON.stringify(mfccResumeModel));
+    } catch {}
+  }
+
+  function stopPausedResumeListener() {
+    pausedMicListenerActive = false;
+    if (pausedMicFilterNodes && pausedMicFilterNodes.length) {
+      for (let i = 0; i < pausedMicFilterNodes.length; i++) {
+        try { pausedMicFilterNodes[i].disconnect(); } catch {}
+      }
+      pausedMicFilterNodes = [];
+    }
+    try { if (pausedMicProc) { pausedMicProc.onaudioprocess = null; pausedMicProc.disconnect(); } } catch {}
+    try { if (pausedMicGain) pausedMicGain.disconnect(); } catch {}
+    try { if (pausedMicStream) pausedMicStream.getTracks().forEach((t) => t.stop()); } catch {}
+    try { if (pausedMicCtx) pausedMicCtx.close(); } catch {}
+    pausedMicProc = null; pausedMicGain = null; pausedMicStream = null; pausedMicCtx = null;
+    pausedRingBuf = null; pausedRingWriteIdx = 0; pausedRingFilled = 0;
+    pausedHasNoiseDb = false; pausedUttActive = false; pausedUttMs = 0; pausedSilenceMs = 0;
+    pausedSlideHits = 0; pausedSlideHitAt = 0;
+  }
+
+  function appendPausedRingSamples(inputFloat32, sampleRate) {
+    if (!inputFloat32 || !inputFloat32.length) return;
+    if (!pausedRingBuf || pausedRingSr !== sampleRate) {
+      pausedRingSr = sampleRate;
+      pausedRingBuf = new Float32Array(Math.round(sampleRate * 3.0));
+      pausedRingWriteIdx = 0;
+      pausedRingFilled = 0;
+    }
+    const cap = pausedRingBuf.length;
+    for (let i = 0; i < inputFloat32.length; i++) {
+      pausedRingBuf[pausedRingWriteIdx] = inputFloat32[i];
+      pausedRingWriteIdx = (pausedRingWriteIdx + 1) % cap;
+      if (pausedRingFilled < cap) pausedRingFilled++;
+    }
+  }
+
+  function readPausedRingWindow(endOffsetSec, windowSec) {
+    if (!pausedRingBuf || pausedRingFilled <= 0) return null;
+    const cap = pausedRingBuf.length;
+    const sr = pausedRingSr;
+    const endBack = Math.max(0, Math.round(sr * endOffsetSec));
+    const winLen = Math.max(1, Math.round(sr * windowSec));
+    if (endBack + winLen > pausedRingFilled) return null;
+    const out = new Float32Array(winLen);
+    let idx = (pausedRingWriteIdx - endBack - winLen + cap) % cap;
+    for (let i = 0; i < winLen; i++) {
+      out[i] = pausedRingBuf[idx];
+      idx = (idx + 1) % cap;
+    }
+    return { samples: out, sampleRate: sr };
+  }
+
+  function processPausedResumeChunk(samples, sampleRate) {
+    if (!pausedMicListenerActive || !samples || !samples.length) return;
+    const allowResume = isPaused || (!isRecording && draftSegments.length > 0);
+    if (!allowResume || !pocketVoiceEnabled || isTrainingVp || isTestingAiCmd || isResumingMic) return;
+    appendPausedRingSamples(samples, sampleRate);
+
+    let sumSq = 0;
+    for (let i = 0; i < samples.length; i++) sumSq += samples[i] * samples[i];
+    const rms = Math.sqrt(sumSq / samples.length);
+    const db = 20 * Math.log10(Math.max(rms, 1e-5));
+    if (!pausedHasNoiseDb) {
+      pausedNoiseDb = Math.min(-30, Math.max(-75, db));
+      pausedHasNoiseDb = true;
+    } else if (db < pausedNoiseDb) {
+      pausedNoiseDb = pausedNoiseDb * 0.78 + db * 0.22;
+    } else if (!pausedUttActive && db < pausedNoiseDb + 5) {
+      pausedNoiseDb = pausedNoiseDb * 0.992 + db * 0.008;
+    }
+    pausedNoiseDb = Math.min(-26, Math.max(-75, pausedNoiseDb));
+
+    const sens = getSensitivityParams();
+    const micP = getMicProfileParams();
+    const gateDb = Math.max(4.0, sens.gateDb + micP.gateOffset - 0.5);
+    const relDb = Math.max(0, db - pausedNoiseDb);
+    const now = Date.now();
+    const chunkMs = (samples.length / Math.max(8000, sampleRate)) * 1000;
+
+    if (relDb >= gateDb) {
+      pausedLastPeakAt = now;
+      pausedUttActive = true;
+      pausedUttMs += chunkMs;
+      pausedSilenceMs = 0;
+    } else if (pausedUttActive) {
+      pausedSilenceMs += chunkMs;
+    }
+
+    if (now < commandCooldownUntil) {
+      pausedSlideHits = 0;
+      return;
+    }
+
+    const hasTpl = mfccResumeModel.pos.length > 0;
+    const effThr = getEffectiveResumeThreshold();
+
+    // Cek lokal 100% offline dengan sliding window lebih pendek (LANJUT = 2 suku kata)
+    if (hasTpl && (now - pausedLastScanAt) >= 200 && (now - pausedLastPeakAt) <= 450 && pausedUttMs >= 160 && pausedRingFilled >= Math.round(sampleRate * 0.65)) {
+      pausedLastScanAt = now;
+      const winDurs = [0.58, 0.82, 1.08, 1.32];
+      let bestScore = 0;
+      let bestCand = null;
+      let bestClip = null;
+      for (let w = 0; w < winDurs.length; w++) {
+        const clip = readPausedRingWindow(0.06, winDurs[w]);
+        if (!clip) continue;
+        const fp = extractMfccSequence(clip.samples, clip.sampleRate, false);
+        if (!fp || fp.durSec < 0.18 || fp.durSec > 1.75) continue;
+        const sc = scoreMfccCandidate(fp, mfccResumeModel.pos, false);
+        if (sc > bestScore) { bestScore = sc; bestCand = fp; bestClip = clip; }
+      }
+      if (bestCand) {
+        const spk = mfccResumeModel.speaker && voiceSpeakerLock
+          ? (() => {
+              const micPx = getMicProfileParams();
+              const pitchTol = sens.pitchTolSt + micPx.pitchTolBonus + 1.0;
+              const timbreMin = sens.timbreMin + micPx.timbreBonus - 0.05;
+              const timbreSim = bestCand.rawMean && mfccResumeModel.speaker.rawMean ? cosineSimilarity(bestCand.rawMean, mfccResumeModel.speaker.rawMean) : 1;
+              const hasPitch = bestCand.pitchHz > 70 && mfccResumeModel.speaker.pitchHz > 70;
+              const pitchDiffSt = hasPitch ? 12 * Math.abs(Math.log2(bestCand.pitchHz / mfccResumeModel.speaker.pitchHz)) : 0;
+              if (hasPitch && pitchDiffSt > pitchTol) return { ok: false, reason: 'nada berbeda' };
+              if (timbreSim < timbreMin) return { ok: false, reason: 'suara berbeda' };
+              return { ok: true, reason: '' };
+            })()
+          : { ok: true, reason: '' };
+        const pct = Math.round(bestScore * 100);
+        if (bestScore >= effThr && spk.ok) {
+          if (bestScore >= effThr + sens.instantBonus * 0.75) {
+            pausedSlideHits = 0;
+            eksekusiPerintahSuara('resume', `Lokal LANJUT ${pct}%`);
+            return;
+          }
+          if (now - pausedSlideHitAt <= 900) pausedSlideHits++;
+          else pausedSlideHits = 1;
+          pausedSlideHitAt = now;
+          if (pausedSlideHits >= Math.max(1, sens.slideHits - 1)) {
+            pausedSlideHits = 0;
+            eksekusiPerintahSuara('resume', `Lokal LANJUT ${pct}%`);
+            return;
+          }
+        } else if (bestScore >= effThr - 0.07 && spk.ok && bestClip) {
+          konfirmasiBorderlineKeServerAi(bestClip.samples, bestClip.sampleRate, 'resume');
+        }
+      }
+    }
+
+    // Setelah jeda bicara singkat: final check lokal atau fallback AI server (bila belum kalibrasi)
+    if (pausedUttActive && pausedSilenceMs >= 220) {
+      const uMs = pausedUttMs;
+      const sMs = pausedSilenceMs;
+      pausedUttActive = false;
+      pausedUttMs = 0;
+      pausedSilenceMs = 0;
+      if (uMs < 180) return;
+      const sendSec = Math.min(1.8, Math.max(0.85, (Math.min(uMs, 1600) + sMs + 160) / 1000));
+      const clip = readPausedRingWindow(0.0, sendSec);
+      if (!clip) return;
+      if (hasTpl) {
+        const fp = extractMfccSequence(clip.samples, clip.sampleRate, false);
+        if (!fp) return;
+        const sc = scoreMfccCandidate(fp, mfccResumeModel.pos, false);
+        if (sc >= effThr) {
+          eksekusiPerintahSuara('resume', `Lokal LANJUT ${Math.round(sc * 100)}%`);
+        } else if (sc >= effThr - 0.07) {
+          konfirmasiBorderlineKeServerAi(clip.samples, clip.sampleRate, 'resume');
+        }
+      } else if (uMs >= 220 && uMs <= 1900 && serverAiConfigured && navigator.onLine) {
+        konfirmasiBorderlineKeServerAi(clip.samples, clip.sampleRate, 'resume');
+      }
+    }
+  }
+
+  async function startPausedResumeListener() {
+    if (pausedMicListenerActive || isTrainingVp || isTestingAiCmd || !pocketVoiceEnabled) return;
+    if (!(isPaused || (!isRecording && draftSegments.length > 0))) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    // Hanya aktifkan listener mic saat jeda jika LANJUT sudah dikalibrasi ATAU Google STT tidak tersedia!
+    if (mfccResumeModel.pos.length === 0 && !sttUnavailableForResume && SpeechRecognitionCtor) return;
+
+    const myEpoch = voiceStateEpoch;
+    try {
+      let stream = null;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        });
+      } catch {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
+      if (myEpoch !== voiceStateEpoch || !pocketVoiceEnabled || !(isPaused || (!isRecording && draftSegments.length > 0)) || isTrainingVp || isTestingAiCmd) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      // Lepas SpeechRecognition jika masih berjalan agar mic kabel tidak rebutan
+      if (voiceRecognition) {
+        try {
+          voiceRecognition.onend = null;
+          voiceRecognition.abort ? voiceRecognition.abort() : voiceRecognition.stop();
+        } catch {}
+        voiceRecognition = null;
+      }
+      isVoiceListening = false;
+
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioCtx();
+      if (ctx.state === 'suspended') { try { await ctx.resume(); } catch {} }
+      if (myEpoch !== voiceStateEpoch) {
+        stream.getTracks().forEach((t) => t.stop());
+        try { ctx.close(); } catch {}
+        return;
+      }
+      const src = ctx.createMediaStreamSource(stream);
+      const filterChain = buildVoiceFilterChain(ctx, src);
+      const bufSize = ctx.sampleRate <= 22050 ? 1024 : 2048;
+      const proc = ctx.createScriptProcessor(bufSize, 1, 1);
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      proc.onaudioprocess = (ev) => {
+        if (!pausedMicListenerActive) return;
+        processPausedResumeChunk(ev.inputBuffer.getChannelData(0), ctx.sampleRate);
+      };
+      filterChain.outputNode.connect(proc);
+      proc.connect(gain);
+      gain.connect(ctx.destination);
+
+      pausedMicStream = stream;
+      pausedMicCtx = ctx;
+      pausedMicProc = proc;
+      pausedMicGain = gain;
+      pausedMicFilterNodes = filterChain.nodes;
+      pausedRingBuf = null;
+      pausedRingWriteIdx = 0;
+      pausedRingFilled = 0;
+      pausedHasNoiseDb = false;
+      pausedMicListenerActive = true;
+
+      const track = stream.getAudioTracks && stream.getAudioTracks()[0];
+      if (track) {
+        track.onended = () => {
+          if (pausedMicStream === stream) stopPausedResumeListener();
+        };
+      }
+      syncVoiceEngineState();
+    } catch {
+      pausedMicListenerActive = false;
+      updatePocketVoiceUI(
+        'KLIK LANJUT',
+        'bg-amber-950/80 text-amber-300 border-amber-500/40',
+        'Mic jeda diblokir browser. Tekan Latih LANJUT atau tombol Lanjut.'
+      );
+    }
+  }
+
   function renderVpButtonsUI() {
     const cnt = mfccModel.pos.length;
     const thrPct = Math.round(mfccModel.threshold * 100);
     if (mainTrainVpBtn) {
-      if (isTrainingVp) {
+      if (isTrainingVp && trainingVpMode === 'pause') {
         mainTrainVpBtn.textContent = '🛑 Batal Latih';
         mainTrainVpBtn.className = 'bg-rose-600 text-white border border-rose-700 text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition whitespace-nowrap animate-pulse';
       } else if (cnt >= VP_USER_TARGET) {
@@ -2902,8 +3272,22 @@
         mainTrainVpBtn.className = 'bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition whitespace-nowrap';
       }
     }
+    if (mainTrainResumeBtn) {
+      const rCnt = mfccResumeModel.pos.length;
+      const rPct = Math.round(mfccResumeModel.threshold * 100);
+      if (isTrainingVp && trainingVpMode === 'resume') {
+        mainTrainResumeBtn.textContent = '🛑 Batal';
+        mainTrainResumeBtn.className = 'bg-rose-600 text-white border border-rose-700 text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition whitespace-nowrap animate-pulse';
+      } else if (rCnt >= VP_USER_TARGET) {
+        mainTrainResumeBtn.textContent = `✅ LANJUT (${rPct}%)`;
+        mainTrainResumeBtn.className = 'bg-indigo-100 hover:bg-indigo-200 text-indigo-900 border border-indigo-300 text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition whitespace-nowrap';
+      } else {
+        mainTrainResumeBtn.textContent = `▶️ Latih LANJUT (${rCnt}/${VP_USER_TARGET})`;
+        mainTrainResumeBtn.className = 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-300 text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition whitespace-nowrap';
+      }
+    }
     if (pocketTrainVpBtn) {
-      if (isTrainingVp) {
+      if (isTrainingVp && trainingVpMode === 'pause') {
         pocketTrainVpBtn.textContent = '🛑 Batal';
         pocketTrainVpBtn.className = 'px-2 py-0.5 rounded-md bg-rose-600/90 text-white border border-rose-300 font-bold transition animate-pulse';
       } else if (cnt >= VP_USER_TARGET) {
@@ -3006,6 +3390,7 @@
     }
 
     stopPocketVoiceRecognition();
+    trainingVpMode = 'pause';
     isTrainingVp = true;
     renderVpButtonsUI();
     updatePocketVoiceUI('SIAPKAN MIC...', 'bg-sky-900/90 text-sky-100 border-sky-400/60', 'Membuka mikrofon untuk kalibrasi 3+1 (100% offline)...');
@@ -3182,6 +3567,187 @@
     }
   }
 
+  // Latihan 3x "LANJUT" offline (khusus Tablet Huawei / mic kabel / browser tanpa Google Speech)
+  async function mulaiLatihLanjut() {
+    if (isTrainingVp) {
+      finishVpTrainingCleanup();
+      resetMainMicMeterAfterAiTest();
+      updatePocketVoiceUI('DIBATALKAN', 'bg-slate-800 text-slate-300 border-slate-700', 'Latihan LANJUT dibatalkan.');
+      return;
+    }
+    if (isTestingAiCmd) finishAiTestCleanup();
+    if (isRecording && !isPaused) {
+      updatePocketVoiceUI('JEDA DULU', 'bg-amber-950/80 text-amber-300 border-amber-500/40', 'Jeda rekaman dulu sebelum melatih LANJUT.');
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      updatePocketVoiceUI('MIC TDK ADA', 'bg-rose-950/80 text-rose-300 border-rose-500/40', 'Browser tidak mendukung akses mikrofon.');
+      return;
+    }
+
+    stopPocketVoiceRecognition();
+    trainingVpMode = 'resume';
+    isTrainingVp = true;
+    renderVpButtonsUI();
+    updatePocketVoiceUI('SIAPKAN MIC...', 'bg-indigo-900/90 text-indigo-100 border-indigo-400/60', 'Membuka mikrofon untuk latihan 3x "LANJUT" offline...');
+
+    let tempStream = null;
+    let tempCtx = null;
+    let tempProc = null;
+    let tempGain = null;
+    let aborted = false;
+    let capturing = false;
+    let capChunks = [];
+    let capLen = 0;
+    let phaseLabel = '⏳ Bersiap...';
+
+    const releaseMic = () => {
+      try { if (tempProc) { tempProc.onaudioprocess = null; tempProc.disconnect(); } } catch {}
+      try { if (tempGain) tempGain.disconnect(); } catch {}
+      try { if (tempStream) tempStream.getTracks().forEach((t) => t.stop()); } catch {}
+      try { if (tempCtx) tempCtx.close(); } catch {}
+      tempProc = null; tempGain = null; tempStream = null; tempCtx = null;
+    };
+
+    vpTrainCleanup = () => {
+      aborted = true;
+      capturing = false;
+      releaseMic();
+      resetMainMicMeterAfterAiTest();
+    };
+
+    const waitMs = (ms) => new Promise((r) => setTimeout(r, ms));
+    const mergeChunks = (list, total) => {
+      const merged = new Float32Array(total);
+      let pos = 0;
+      for (let i = 0; i < list.length; i++) { merged.set(list[i], pos); pos += list[i].length; }
+      return merged;
+    };
+
+    try {
+      await waitMs(250);
+      if (aborted || !isTrainingVp) return;
+      try {
+        tempStream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        });
+      } catch {
+        tempStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
+      if (aborted || !isTrainingVp) { releaseMic(); return; }
+
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      tempCtx = new AudioCtx();
+      if (tempCtx.state === 'suspended') { try { await tempCtx.resume(); } catch {} }
+      if (aborted || !isTrainingVp) { releaseMic(); return; }
+
+      const src = tempCtx.createMediaStreamSource(tempStream);
+      const filterChain = buildVoiceFilterChain(tempCtx, src);
+      const bufSize = tempCtx.sampleRate <= 22050 ? 1024 : 2048;
+      tempProc = tempCtx.createScriptProcessor(bufSize, 1, 1);
+      tempGain = tempCtx.createGain();
+      tempGain.gain.value = 0;
+      const sr = tempCtx.sampleRate;
+
+      tempProc.onaudioprocess = (ev) => {
+        if (aborted || !isTrainingVp) return;
+        const inp = ev.inputBuffer.getChannelData(0);
+        const copy = new Float32Array(inp.length);
+        copy.set(inp);
+        let peak = 0; let sumSq = 0;
+        for (let i = 0; i < copy.length; i++) {
+          const a = Math.abs(copy[i]);
+          if (a > peak) peak = a;
+          sumSq += copy[i] * copy[i];
+        }
+        const rms = Math.sqrt(sumSq / copy.length);
+        const pct = Math.min(100, Math.round(Math.max(rms * 420, peak * 100)));
+        if (volumeBar) {
+          volumeBar.style.width = `${pct}%`;
+          volumeBar.className = pct >= 8 ? 'bg-indigo-500 h-full transition-all duration-75' : 'bg-gray-300 h-full transition-all duration-75';
+        }
+        if (volumeLabel) volumeLabel.textContent = `${phaseLabel} (${pct}%)`;
+        if (capturing) { capChunks.push(copy); capLen += copy.length; }
+      };
+
+      filterChain.outputNode.connect(tempProc);
+      tempProc.connect(tempGain);
+      tempGain.connect(tempCtx.destination);
+      await waitMs(350);
+      if (aborted || !isTrainingVp) return;
+
+      const collected = [];
+      let retries = 0;
+      while (collected.length < VP_USER_TARGET && !aborted && isTrainingVp) {
+        const idx = collected.length + 1;
+        capChunks = []; capLen = 0;
+        phaseLabel = `▶️ Ucap #${idx} "LANJUT"`;
+        updatePocketVoiceUI(
+          `LANJUT ${idx}/3`,
+          'bg-indigo-900/90 text-indigo-100 border-indigo-400/60',
+          `🎤 UCAP #${idx}: "LANJUT" (${getMicProfileLabel()}) dengan gaya natural...`
+        );
+        if (navigator.vibrate) navigator.vibrate(35);
+        capturing = true;
+        await waitMs(1900);
+        capturing = false;
+        if (aborted || !isTrainingVp) return;
+
+        const merged = mergeChunks(capChunks, capLen);
+        const fp = extractMfccSequence(merged, sr, false);
+        if (!fp) {
+          retries++;
+          if (retries >= 4) {
+            finishVpTrainingCleanup();
+            updatePocketVoiceUI('COBA LAGI', 'bg-amber-950/80 text-amber-300 border-amber-500/40', 'Suara belum cukup jelas (cek mic lalu ulangi LANJUT).');
+            return;
+          }
+          updatePocketVoiceUI(`ULANG #${idx}`, 'bg-amber-950/80 text-amber-300 border-amber-500/40', `Suara #${idx} terlalu pelan/pendek, ulangi "LANJUT"...`);
+          await waitMs(800);
+          continue;
+        }
+        collected.push(fp);
+        if (navigator.vibrate) navigator.vibrate([25, 40]);
+        if (collected.length < VP_USER_TARGET) {
+          phaseLabel = '⏳ Siapkan sampel berikutnya';
+          updatePocketVoiceUI(`OK ${collected.length}/3`, 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40', `✅ Sampel #${collected.length} masuk! Siap ucap "LANJUT" #${collected.length + 1}...`);
+          await waitMs(750);
+        }
+      }
+      if (aborted || !isTrainingVp) return;
+
+      const speaker = buildSpeakerProfile(collected, null, sr);
+      let posMin = 0.68;
+      if (collected.length >= 2) {
+        const loo = [];
+        for (let i = 0; i < collected.length; i++) {
+          loo.push(scoreMfccCandidate(collected[i], collected.filter((_, j) => j !== i), false));
+        }
+        posMin = Math.min(...loo);
+      }
+      const thr = Math.max(0.50, Math.min(0.76, posMin * 0.84));
+      mfccResumeModel = {
+        pos: collected.slice(0, VP_MAX_TEMPLATES),
+        threshold: Number(thr.toFixed(3)),
+        posMin: Number(posMin.toFixed(3)),
+        calibrated: true,
+        speaker,
+        schemaVer: 5,
+      };
+      persistResumeMfccModel();
+      finishVpTrainingCleanup();
+      if (navigator.vibrate) navigator.vibrate([45, 40, 80]);
+      updatePocketVoiceUI(
+        'LANJUT SIAP',
+        'bg-emerald-950/80 text-emerald-300 border-emerald-500/40',
+        `✅ Latihan "LANJUT" offline selesai! Ambang ${Math.round(thr * 100)}% (cocok untuk Tablet Huawei / mic kabel).`
+      );
+    } catch {
+      finishVpTrainingCleanup();
+      updatePocketVoiceUI('IZIN DITOLAK', 'bg-rose-950/80 text-rose-300 border-rose-500/40', 'Izinkan mikrofon untuk melatih LANJUT.');
+    }
+  }
+
   function handleResetVpClick() {
     const now = Date.now();
     if (now >= vpResetArmedUntil) {
@@ -3329,18 +3895,18 @@
     const effThr = getEffectiveThreshold();
     const thrPct = Math.round(effThr * 100);
 
-    // 1) REAL-TIME SLIDING WINDOW SEIMBANG (responsif utk "BERHENTI" tanpa melambungkan skor bacaan)
-    if ((now - aiLastSlideScanAt) >= 220 && (now - aiLastSpeechPeakAt) <= 400 && aiUtteranceMs >= 200 && aiRingFilled >= Math.round(sampleRate * 0.78)) {
+    // 1) REAL-TIME SLIDING WINDOW SEIMBANG (responsif utk "BERHENTI" di berbagai mic Android)
+    if ((now - aiLastSlideScanAt) >= 220 && (now - aiLastSpeechPeakAt) <= 450 && aiUtteranceMs >= 200 && aiRingFilled >= Math.round(sampleRate * 0.72)) {
       aiLastSlideScanAt = now;
-      const winDurs = [0.70, 0.96, 1.24];
+      const winDurs = [0.66, 0.92, 1.22, 1.48];
       let bestScore = 0;
       let bestCand = null;
       let bestClip = null;
       for (let w = 0; w < winDurs.length; w++) {
-        const clip = readAiRingWindow(0.08, winDurs[w]);
+        const clip = readAiRingWindow(0.06, winDurs[w]);
         if (!clip) continue;
         const fp = extractMfccSequence(clip.samples, clip.sampleRate, false);
-        if (!fp || fp.durSec < 0.24 || fp.durSec > 1.85) continue;
+        if (!fp || fp.durSec < 0.24 || fp.durSec > 1.95) continue;
         const sc = scoreMfccCandidate(fp, mfccModel.pos, false);
         if (sc > bestScore) {
           bestScore = sc;
@@ -3364,7 +3930,7 @@
             eksekusiPerintahSuara('pause', `Lokal Yakin ${pct}% ≥ ${thrPct}%`);
             return;
           } else {
-            if (now - aiSlideHitAt <= 800) aiSlideHits++;
+            if (now - aiSlideHitAt <= 900) aiSlideHits++;
             else aiSlideHits = 1;
             aiSlideHitAt = now;
             if (aiSlideHits >= sens.slideHits) {
@@ -3374,23 +3940,25 @@
             }
           }
         } else {
-          if (now - aiSlideHitAt > 800) aiSlideHits = 0;
-          if (bestScore >= effThr - 0.05 && spk.ok && bestClip) {
+          if (now - aiSlideHitAt > 900) aiSlideHits = 0;
+          if (bestScore >= effThr - 0.06 && spk.ok && bestClip) {
             konfirmasiBorderlineKeServerAi(bestClip.samples, bestClip.sampleRate, 'pause');
           }
         }
       }
     }
 
-    // 2) Deteksi utama berbasis jeda singkat (juga menangkap ucapan cepat saat jeda sebentar)
+    // 2) Deteksi utama berbasis jeda singkat (juga menangkap "BERHENTI" di ujung ayat panjang >2,4 dtk!)
     if (aiUtteranceActive && aiSilenceMs >= 220) {
       const uMs = aiUtteranceMs;
       const sMs = aiSilenceMs;
       aiUtteranceActive = false;
       aiUtteranceMs = 0;
       aiSilenceMs = 0;
-      if (uMs < 200 || uMs > 2400) return;
-      const sendSec = Math.min(2.3, Math.max(0.95, (uMs + sMs + 220) / 1000));
+      if (uMs < 200) return;
+      const sendSec = uMs > 2400
+        ? 1.40
+        : Math.min(2.3, Math.max(0.95, (uMs + sMs + 220) / 1000));
       const clip = readAiRingTail(sendSec);
       if (!clip) return;
       const fp = extractMfccSequence(clip.samples, clip.sampleRate, false);
@@ -3406,7 +3974,7 @@
           'bg-slate-800 text-slate-300 border-slate-600',
           `Suara luar disaring (${spk.reason}, ${pct}%)`
         );
-      } else if (score >= effThr - 0.05 && spk.ok) {
+      } else if (score >= effThr - 0.06 && spk.ok) {
         konfirmasiBorderlineKeServerAi(clip.samples, clip.sampleRate, 'pause');
       }
     }
@@ -3653,11 +4221,13 @@
   }
 
   loadMfccModel();
+  loadResumeMfccModel();
   renderVpButtonsUI();
   renderTestAiUI();
   renderVoiceTuneButtonsUI();
   if (pocketTrainVpBtn) pocketTrainVpBtn.addEventListener('click', (e) => { e.stopPropagation(); mulaiLatihBerhenti(); });
   if (mainTrainVpBtn) mainTrainVpBtn.addEventListener('click', (e) => { e.stopPropagation(); mulaiLatihBerhenti(); });
+  if (mainTrainResumeBtn) mainTrainResumeBtn.addEventListener('click', (e) => { e.stopPropagation(); mulaiLatihLanjut(); });
   if (mainResetVpBtn) mainResetVpBtn.addEventListener('click', (e) => { e.stopPropagation(); handleResetVpClick(); });
   if (pocketTestAiBtn) pocketTestAiBtn.addEventListener('click', (e) => { e.stopPropagation(); mulaiTesJedaAi(); });
   if (mainTestAiBtn) mainTestAiBtn.addEventListener('click', (e) => { e.stopPropagation(); mulaiTesJedaAi(); });
@@ -3982,10 +4552,11 @@
           }
         }
 
-        // Deteksi cepat jika Android Chrome membisukan SpeechRecognition saat MediaRecorder aktif
+        // Deteksi konflik Android Chrome jika benar-benar membisukan SpeechRecognition saat MediaRecorder aktif
+        // (beri waktu 8.5 detik agar Google STT cold-start di HP RAM kecil seperti ITEL tidak mati prematur!)
         if (pocketVoiceEnabled && isRecording && !isPaused && isVoiceListening && !voiceGotRealSignal && !voiceConflictWhileRecording) {
           if (relDb >= 3) voiceRecAudioSeenMs += dt;
-          if (voiceRecAudioSeenMs >= 3000) {
+          if (voiceRecAudioSeenMs >= 8500) {
             voiceConflictWhileRecording = true;
             try {
               if (voiceRecognition) {
@@ -4188,6 +4759,7 @@
       testMicBtn.className = 'bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold py-3 px-4 rounded-xl transition flex justify-center items-center gap-2 text-sm w-full';
     }
 
+    stopPausedResumeListener();
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
@@ -4318,8 +4890,11 @@
       if (!isRecording || !isPaused) return;
 
       const resumeEpoch = ++voiceStateEpoch;
-      // Lepas sebentar listener suara agar MediaRecorder selalu mendapat prioritas mikrofon
+      // Lepas sebentar listener suara (termasuk listener LANJUT lokal) agar MediaRecorder selalu mendapat prioritas mikrofon
+      const hadPausedMic = pausedMicListenerActive;
+      stopPausedResumeListener();
       if (isVoiceListening) stopPocketVoiceRecognition();
+      if (hadPausedMic) await new Promise((r) => setTimeout(r, 90));
 
       mintaWakeLockPermanen();
       aktifkanAudioKeepAlivePermanen();
@@ -4387,6 +4962,7 @@
 
     if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
 
+    stopPausedResumeListener();
     await stopRecorderSafely(recorder, 2500);
     releaseMicHardware();
     mediaRecorder = null;
