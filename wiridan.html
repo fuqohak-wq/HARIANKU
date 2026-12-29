@@ -156,9 +156,6 @@
         <button id="themeToggleBtn" type="button" class="btn-outline w-9 h-9 rounded-xl flex items-center justify-center text-sm transition" title="Ganti Tema">
           🌙
         </button>
-        <a href="https://murojaah-quran-ten.vercel.app/" target="_blank" rel="noopener noreferrer" class="btn-outline px-2.5 h-9 rounded-xl flex items-center gap-1 text-[11px] font-bold transition" title="Buka versi web eksternal">
-          🌐 <span class="hidden md:inline">Web</span>
-        </a>
       </div>
     </header>
 
@@ -483,10 +480,26 @@
     // DOM refs
     const $ = (id) => document.getElementById(id);
 
-    function saveState() {
+    let wiridSyncTimer = null;
+    function scheduleWiridSheetSync() {
+      if (wiridSyncTimer) clearTimeout(wiridSyncTimer);
+      wiridSyncTimer = setTimeout(() => {
+        const tk = todayKey();
+        const total = (state.daily[tk] && Number(state.daily[tk].total)) || 0;
+        const w = getActiveWirid();
+        fetch('/api/sync-murojaah', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'sync_wiridan', total, label: w ? w.label : 'Wiridan' }),
+        }).catch(() => {});
+      }, 2800);
+    }
+
+    function saveState(shouldSync = false) {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       } catch {}
+      if (shouldSync) scheduleWiridSheetSync();
     }
 
     function getActiveWirid() {
@@ -572,7 +585,7 @@
       if (!state.daily[tk]) state.daily[tk] = { total: 0, byId: {} };
       state.daily[tk].total = Math.max(0, (state.daily[tk].total || 0) + actualDelta);
       state.daily[tk].byId[w.id] = Math.max(0, (state.daily[tk].byId[w.id] || 0) + actualDelta);
-      saveState();
+      saveState(true);
       renderAll();
 
       if (actualDelta > 0) {

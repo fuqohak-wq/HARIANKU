@@ -1,12 +1,13 @@
 import crypto from 'crypto';
+import { fetchSheetStatus, isSheetBridgeConfigured } from './sheets.js';
 
-const DEFAULT_ROUTINE_ITEMS = [
-  { id: 'subuh', jam: '04:30', nama: 'Shalat Subuh & Dzikir Pagi' },
-  { id: 'murojaah', jam: '05:15', nama: 'Murojaah Al-Qur\'an' },
-  { id: 'olahraga', jam: '16:00', nama: 'Olahraga / Gym / Fitness' },
-  { id: 'membaca', jam: '19:30', nama: 'Membaca Kitab / Tafsir' },
-  { id: 'zikir', jam: '20:30', nama: 'Zikir / Sholawat (1000x)' },
-  { id: 'sedekah', jam: '12:00', nama: 'Sedekah Harian' },
+const FALLBACK_ROUTINE_ITEMS = [
+  { row: 1, jam: '04:30', kegiatan: 'Shalat Subuh & Murojaah', status: 'BELUM' },
+  { row: 2, jam: '05:00', kegiatan: 'Olahraga Pagi & Fitnes', status: 'BELUM' },
+  { row: 3, jam: '06:40', kegiatan: 'Murojaah Al-Qur\'an', status: 'BELUM' },
+  { row: 4, jam: '18:30', kegiatan: 'Membaca & Menulis', status: 'BELUM' },
+  { row: 5, jam: '', kegiatan: 'Zikir Harian', status: 'BELUM' },
+  { row: 6, jam: '', kegiatan: 'Sedekah', status: 'BELUM' },
 ];
 
 export function todayWib() {
@@ -92,6 +93,8 @@ export async function getDailyState(dateKey = todayWib()) {
     done: {},
     minum: 0,
     zikir: 0,
+    hpMinutes: 0,
+    hpWarnedLevels: [],
     murojaahLog: [],
     olahragaDetail: '',
     membacaDetail: '',
@@ -102,7 +105,13 @@ export async function getDailyState(dateKey = todayWib()) {
   try {
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return fallback;
-    return { ...fallback, ...parsed, done: parsed.done || {}, murojaahLog: Array.isArray(parsed.murojaahLog) ? parsed.murojaahLog : [] };
+    return {
+      ...fallback,
+      ...parsed,
+      done: parsed.done || {},
+      hpWarnedLevels: Array.isArray(parsed.hpWarnedLevels) ? parsed.hpWarnedLevels : [],
+      murojaahLog: Array.isArray(parsed.murojaahLog) ? parsed.murojaahLog : [],
+    };
   } catch {
     return fallback;
   }
@@ -115,12 +124,80 @@ export async function saveDailyState(state) {
   return state;
 }
 
-export function getRoutineItems() {
-  return DEFAULT_ROUTINE_ITEMS;
-}
-
 export function isRedisConfigured() {
   return hasRedis();
+}
+
+/**
+ * Ambil data live langsung dari Google Sheet (RUTINITAS, DASHBOARD, MINUM_LOG).
+ * Jika SHEETS_BRIDGE_URL belum diisi, otomatis fallback ke state Redis sementara.
+ */
+export async function getLiveSnapshot() {
+  if (isSheetBridgeConfigured()) {
+    const live = await fetchSheetStatus();
+    if (live && live.ok) {
+      return {
+        fromSheet: true,
+        tanggal: live.tanggal || todayWib(),
+        total: Number(live.total || 0),
+        hadir: Number(live.hadir || 0),
+        rows: Array.isArray(live.rows) ? live.rows : [],
+        belum: Array.isArray(live.belum) ? live.belum : [],
+        minum: Number(live.minum || 0),
+        moodScore: Number(live.moodScore || 0),
+        moodStatus: String(live.moodStatus || 'STABIL'),
+        hpMinutes: Number(live.hpMinutes || 0),
+        wiridTotal: Number(live.wiridTotal || 0),
+      };
+    }
+  }
+  const st = await getDailyState();
+  const rows = FALLBACK_ROUTINE_ITEMS.map((it) => ({
+    ...it,
+    status: st.done[`row_${it.row}`] ? 'HADIR' : 'BELUM',
+  }));
+  const belum = rows.filter((r) => r.status !== 'HADIR');
+  return {
+    fromSheet: false,
+    tanggal: st.tanggal,
+    total: rows.length,
+    hadir: rows.length - belum.length,
+    rows,
+    belum,
+    minum: st.minum || 0,
+    moodScore: 0,
+    moodStatus: 'STABIL',
+    hpMinutes: st.hpMinutes || 0,
+    wiridTotal: st.zikir || 0,
+  };
+}
+
+export function buildMenuKeyboardFromSnapshot(snap) {
+  const rows = [];
+  for (const item of snap.belum || []) {
+    const jamPrefix = item.jam ? `${item.jam.split('-')[0].trim()} ` : '';
+    const label = `${jamPrefix}${String(item.kegiatan || '').slice(0, 30)}`.trim();
+    rows.push([{ text: `✅ ${label}`, callback_data: `DONE_ROW_${item.row}` }]);
+  }
+  if ((snap.minum || 0) < 10) {
+    rows.push([{ text: `🚰 +1 Gelas Minum (${snap.minum || 0}/10)`, callback_data: 'DONE_MINUM' }]);
+  }
+  return rows;
+}
+
+export function buildRekapFromSnapshot(snap) {
+  const moodLine = snap.moodScore > 0
+    ? `• Mood (DASHBOARD): *${snap.moodScore}* (${escapeMd(snap.moodStatus)})`
+    : `• Mood: *${escapeMd(snap.moodStatus)}*`;
+  return [
+    `📊 *REKAP HARIAN (${snap.tanggal})*`,
+    `• Rutinitas: *${snap.hadir}/${snap.total}* HADIR`,
+    `• Minum: *${snap.minum || 0}/10* gelas`,
+    `• Wiridan: *${Number(snap.wiridTotal || 0).toLocaleString('id-ID')}* kali`,
+    `• Pembatasan HP: *${snap.hpMinutes || 0} menit*`,
+    moodLine,
+    snap.fromSheet ? '' : '\n_(Info: isi SHEETS_BRIDGE_URL di Vercel agar terhubung penuh ke Google Sheet.)_',
+  ].filter(Boolean).join('\n');
 }
 
 export async function tgCall(token, method, payload = {}) {
@@ -149,6 +226,27 @@ export async function sendMsg(token, text, opts = {}) {
   return tgCall(token, 'sendMessage', body);
 }
 
+export async function removeButtonFromMessage(token, chatId, messageId, existingMarkup, clickedData) {
+  if (!existingMarkup || !Array.isArray(existingMarkup.inline_keyboard)) return;
+  const remaining = existingMarkup.inline_keyboard.filter(
+    (row) => row?.[0]?.callback_data !== clickedData
+  );
+  if (remaining.length === 0) {
+    await tgCall(token, 'editMessageText', {
+      chat_id: chatId,
+      message_id: messageId,
+      text: '🎉 *SEMUA KEGIATAN HARI INI SUDAH HADIR!*',
+      parse_mode: 'Markdown',
+    });
+  } else {
+    await tgCall(token, 'editMessageReplyMarkup', {
+      chat_id: chatId,
+      message_id: messageId,
+      reply_markup: { inline_keyboard: remaining },
+    });
+  }
+}
+
 export async function answerCallback(token, callbackQueryId, text = 'Tercatat!') {
   if (!token || !callbackQueryId) return { ok: false };
   return tgCall(token, 'answerCallbackQuery', {
@@ -161,16 +259,24 @@ export async function askGeminiCoach(namaKegiatan, status, infoTambahan = '') {
   const apiKey = getEnv('GEMINI_API_KEY');
   const jam = timeWib();
   if (!apiKey) {
+    if (status === 'HP_WARN') {
+      return `Penggunaan gadget sudah ${infoTambahan}. Letakkan HP sejenak, istirahatkan mata, dan kembali ke prioritas utamamu.`;
+    }
     return status === 'HADIR'
       ? `Mantap! Menuntaskan "${namaKegiatan}" pada ${jam} WIB adalah bukti disiplin kuat.`
       : `Ayo segera tuntaskan "${namaKegiatan}" agar ritme hari ini tetap terjaga.`;
   }
 
-  const prompt =
-    `Kamu adalah mentor pribadi yang hangat, ringkas, dan tegas soal disiplin waktu serta spiritualitas Islam. Bahasa Indonesia alami, tanpa salam pembuka, maksimal 2 kalimat.\n\n` +
-    (status === 'HADIR'
-      ? `Pengguna baru menyelesaikan: "${namaKegiatan}" pukul ${jam} WIB. ${infoTambahan}`
-      : `Pengguna menunda/belum mengerjakan: "${namaKegiatan}" pukul ${jam} WIB. ${infoTambahan}`);
+  let kondisi = '';
+  if (status === 'HP_WARN') {
+    kondisi = `Pengguna sudah memakai HP/gadget selama ${infoTambahan} hari ini (pukul ${jam} WIB). Berikan nasehat singkat, tegas tapi penuh kasih agar segera berhenti scrolling dan kembali fokus ke ibadah/karya.`;
+  } else if (status === 'HADIR') {
+    kondisi = `Pengguna baru menyelesaikan: "${namaKegiatan}" pukul ${jam} WIB. ${infoTambahan}`;
+  } else {
+    kondisi = `Pengguna menunda/belum mengerjakan: "${namaKegiatan}" pukul ${jam} WIB. ${infoTambahan}`;
+  }
+
+  const prompt = `Kamu adalah mentor pribadi yang hangat, ringkas, dan tegas soal disiplin waktu serta spiritualitas Islam. Bahasa Indonesia alami, tanpa salam pembuka, maksimal 2 kalimat.\n\n${kondisi}`;
 
   try {
     const resp = await fetch(
@@ -189,38 +295,9 @@ export async function askGeminiCoach(namaKegiatan, status, infoTambahan = '') {
     if (out && typeof out === 'string') return out.trim();
   } catch {}
 
-  return status === 'HADIR'
-    ? `Luar biasa! Disiplin menuntaskan "${namaKegiatan}" tepat waktu.`
-    : `Segera tuntaskan "${namaKegiatan}" sekarang agar target harian tetap terjaga.`;
-}
-
-export function buildMenuKeyboard(state) {
-  const rows = [];
-  for (const item of DEFAULT_ROUTINE_ITEMS) {
-    if (!state.done[item.id]) {
-      rows.push([{ text: `✅ ${item.jam} • ${item.nama}`, callback_data: `DONE_${item.id.toUpperCase()}` }]);
-    }
-  }
-  if ((state.minum || 0) < 10) {
-    rows.push([{ text: `🚰 +1 Minum (${state.minum || 0}/10 gelas)`, callback_data: 'DONE_MINUM' }]);
-  }
-  return rows;
-}
-
-export function buildRekapText(state) {
-  const items = getRoutineItems();
-  let selesai = 0;
-  const lines = items.map((it) => {
-    const ok = Boolean(state.done[it.id]);
-    if (ok) selesai++;
-    return `${ok ? '✅' : '⬜'} ${it.jam} — ${escapeMd(it.nama)}`;
-  });
-  return [
-    `📊 *REKAP HARIAN (${state.tanggal})*`,
-    `Progres: *${selesai}/${items.length}* kegiatan selesai`,
-    `🚰 Minum: *${state.minum || 0}/10* gelas`,
-    `📿 Zikir: *${state.zikir || 0}/1000*`,
-    '',
-    ...lines,
-  ].join('\n');
+  return status === 'HP_WARN'
+    ? `Penggunaan HP sudah ${infoTambahan}. Tarik napas, letakkan gadget, dan alihkan ke aktivitas yang lebih menenangkan.`
+    : status === 'HADIR'
+      ? `Luar biasa! Disiplin menuntaskan "${namaKegiatan}" tepat waktu.`
+      : `Segera tuntaskan "${namaKegiatan}" sekarang agar target harian tetap terjaga.`;
 }

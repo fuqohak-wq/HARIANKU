@@ -1,14 +1,16 @@
+import { isSheetBridgeConfigured, postSheetAction } from './_lib/sheets.js';
 import {
   answerCallback,
   askGeminiCoach,
-  buildMenuKeyboard,
-  buildRekapText,
+  buildMenuKeyboardFromSnapshot,
+  buildRekapFromSnapshot,
   escapeMd,
   getBotToken,
   getDailyState,
   getEnv,
-  getRoutineItems,
+  getLiveSnapshot,
   isRedisConfigured,
+  removeButtonFromMessage,
   safeEqual,
   saveDailyState,
   sendMsg,
@@ -19,45 +21,65 @@ export const config = {
   maxDuration: 20,
 };
 
-async function sendMenuUtama(token, state, prefixText = '') {
-  const rows = buildMenuKeyboard(state);
-  const note = isRedisConfigured() ? '' : '\n_(Info: tambahkan Upstash Redis di Vercel agar status centang tersimpan antar pesan.)_';
+async function sendMenuUtama(token, prefixText = '') {
+  const snap = await getLiveSnapshot();
+  const rows = buildMenuKeyboardFromSnapshot(snap);
+  const note = snap.fromSheet ? '' : '\n_(Info: isi SHEETS_BRIDGE_URL di Vercel agar daftar diambil langsung dari tab RUTINITAS.)_';
+  const moodBadge = snap.moodScore > 0 ? `\n✨ Mood: *${snap.moodScore}* (${escapeMd(snap.moodStatus)})` : '';
+
   if (rows.length === 0) {
-    return sendMsg(token, `${prefixText ? prefixText + '\n\n' : ''}🎉 *Semua rutinitas hari ini sudah tuntas!*\n${buildRekapText(state)}${note}`);
+    return sendMsg(token, `${prefixText ? prefixText + '\n\n' : ''}🎉 *Semua rutinitas hari ini sudah HADIR!*\n${buildRekapFromSnapshot(snap)}${note}`);
   }
   return sendMsg(
     token,
-    `${prefixText ? prefixText + '\n\n' : ''}📋 *DAFTAR BELUM SELESAI (${state.tanggal})*\nTekan tombol di bawah saat sudah dikerjakan:${note}`,
+    `${prefixText ? prefixText + '\n\n' : ''}📋 *BELUM SELESAI (${snap.tanggal})* — ${snap.hadir}/${snap.total} HADIR${moodBadge}\nTekan tombol untuk menulis *HADIR* di tab RUTINITAS:${note}`,
     { replyMarkup: { inline_keyboard: rows } }
   );
 }
 
 async function handleBotUtama(update, token) {
-  const state = await getDailyState();
-  const items = getRoutineItems();
-
   if (update.callback_query) {
     const cb = update.callback_query;
     const data = String(cb.data || '');
-    await answerCallback(token, cb.id, '⚡ Tercatat!');
+    const chatId = cb.message?.chat?.id;
+    const msgId = cb.message?.message_id;
+    await answerCallback(token, cb.id, '⚡ Tercatat di Sheet!');
 
     if (data === 'DONE_MINUM') {
-      state.minum = (state.minum || 0) + 1;
-      await saveDailyState(state);
-      const msg = await askGeminiCoach('Minum Air Putih', 'HADIR', `Total hari ini ${state.minum}/10 gelas.`);
-      await sendMsg(token, `🚰 *Minum Tercatat:* *${state.minum}/10* gelas.\n\n${msg}`);
+      let total = 0;
+      if (isSheetBridgeConfigured()) {
+        const res = await postSheetAction('sync_minum', { amount: 1 });
+        total = Number(res?.minum || 0);
+      } else {
+        const st = await getDailyState();
+        st.minum = (st.minum || 0) + 1;
+        total = st.minum;
+        await saveDailyState(st);
+      }
+      if (total >= 10 && chatId && msgId) {
+        await removeButtonFromMessage(token, chatId, msgId, cb.message?.reply_markup, data);
+      }
+      const msg = await askGeminiCoach('Minum Air Putih', 'HADIR', `Total hari ini ${total}/10 gelas.`);
+      await sendMsg(token, `🚰 *Minum Tercatat:* *${total}/10* gelas.\n\n${msg}`);
       return;
     }
-    if (data.startsWith('DONE_')) {
-      const id = data.slice(5).toLowerCase();
-      const found = items.find((x) => x.id === id);
-      if (found) {
-        state.done[id] = true;
-        if (id === 'zikir') state.zikir = Math.max(state.zikir || 0, 1000);
-        await saveDailyState(state);
-        const ai = await askGeminiCoach(found.nama, 'HADIR');
-        await sendMenuUtama(token, state, `✅ *${escapeMd(found.nama)}* ➔ *HADIR*\n\n${ai}`);
+
+    if (data.startsWith('DONE_ROW_')) {
+      const rowIndex = parseInt(data.replace('DONE_ROW_', ''), 10);
+      if (chatId && msgId) {
+        await removeButtonFromMessage(token, chatId, msgId, cb.message?.reply_markup, data);
       }
+      let namaKegiatan = `Baris ${rowIndex}`;
+      if (isSheetBridgeConfigured()) {
+        const res = await postSheetAction('mark_row', { rowIndex, status: 'HADIR' });
+        if (res?.nama) namaKegiatan = res.nama;
+      } else {
+        const st = await getDailyState();
+        st.done[`row_${rowIndex}`] = true;
+        await saveDailyState(st);
+      }
+      const ai = await askGeminiCoach(namaKegiatan, 'HADIR');
+      await sendMsg(token, `✅ *${escapeMd(namaKegiatan)}* ➔ *HADIR*\n\n${ai}`);
     }
     return;
   }
@@ -67,52 +89,63 @@ async function handleBotUtama(update, token) {
   if (!text) return;
 
   if (low === '/start' || low === '/menu' || low === 'cek' || text === '📋 BELUM SELESAI') {
-    await sendMenuUtama(token, state);
+    await sendMenuUtama(token);
     return;
   }
   if (low === 'rekap' || low === '/rekap' || text === '📊 REKAP') {
-    await sendMsg(token, buildRekapText(state));
+    const snap = await getLiveSnapshot();
+    await sendMsg(token, buildRekapFromSnapshot(snap));
     return;
   }
   if (low.includes('minum') || low === 'air') {
-    state.minum = (state.minum || 0) + 1;
-    await saveDailyState(state);
-    await sendMsg(token, `🚰 *Minum Tercatat:* *${state.minum}/10* gelas.`);
+    let total = 0;
+    if (isSheetBridgeConfigured()) {
+      const res = await postSheetAction('sync_minum', { amount: 1 });
+      total = Number(res?.minum || 0);
+    } else {
+      const st = await getDailyState();
+      st.minum = (st.minum || 0) + 1;
+      total = st.minum;
+      await saveDailyState(st);
+    }
+    await sendMsg(token, `🚰 *Minum Tercatat:* *${total}/10* gelas.`);
     return;
   }
   if (low.includes('tafsir') || low.includes('baca')) {
-    state.done.membaca = true;
-    state.membacaDetail = text.slice(0, 120);
-    await saveDailyState(state);
-    await sendMenuUtama(token, state, `📚 *Membaca / Tafsir ➔ HADIR*`);
+    const res = isSheetBridgeConfigured() ? await postSheetAction('sync_tafsir', { summary: text.slice(0, 120) }) : null;
+    const names = Array.isArray(res?.updated) && res.updated.length ? res.updated.map((u) => u.nama).join(', ') : 'MEMBACA';
+    await sendMenuUtama(token, `📚 *Membaca / Tafsir ➔ HADIR* (${escapeMd(names)})`);
     return;
   }
   if (/^\d{1,5}$/.test(text)) {
     const n = parseInt(text, 10);
-    state.zikir = (state.zikir || 0) + n;
-    if (state.zikir >= 1000) state.done.zikir = true;
-    await saveDailyState(state);
-    await sendMsg(token, `📿 Zikir tercatat: *${state.zikir}/1000*${state.done.zikir ? ' ✅ Tuntas!' : ''}`);
+    const st = await getDailyState();
+    const nextTotal = (st.zikir || 0) + n;
+    st.zikir = nextTotal;
+    await saveDailyState(st);
+    if (isSheetBridgeConfigured()) {
+      await postSheetAction('sync_wiridan', { total: nextTotal, label: 'Telegram' });
+    }
+    await sendMsg(token, `📿 Wiridan/Zikir tercatat: *${nextTotal.toLocaleString('id-ID')}/1.000*${nextTotal >= 1000 ? ' ✅ Tuntas!' : ''}`);
     return;
   }
-  await sendMenuUtama(token, state, `Perintah aktif: \`/menu\`, \`/rekap\`, \`minum\`, \`tafsir ...\`, atau kirim angka zikir.`);
+  await sendMenuUtama(token, 'Perintah aktif: `/menu`, `/rekap`, `minum`, `tafsir ...`, atau kirim angka wirid.');
 }
 
 async function handleBotMurojaah(update, token) {
-  const state = await getDailyState();
   const utamaTok = getBotToken('utama');
 
   if (update.callback_query) {
     const cb = update.callback_query;
-    const data = String(cb.data || '');
     await answerCallback(token, cb.id, '📖 Tercatat!');
-    if (data === 'MUR_DONE') {
-      state.done.murojaah = true;
-      state.done.membaca = true;
-      await saveDailyState(state);
+    if (String(cb.data || '') === 'MUR_DONE') {
+      const res = isSheetBridgeConfigured() ? await postSheetAction('sync_murojaah', { summary: 'Selesai dari Bot Murojaah' }) : null;
+      const names = Array.isArray(res?.updated) && res.updated.length ? res.updated.map((u) => u.nama).join(', ') : 'semua baris MUROJAAH';
       const ai = await askGeminiCoach('Murojaah Al-Qur\'an', 'HADIR');
-      await sendMsg(token, `📖 *Murojaah Tercatat ➔ HADIR*\nOtomatis sinkron ke /menu Bot Utama.\n\n${ai}`);
-      if (utamaTok) await sendMsg(utamaTok, `📖 *Sinkron Murojaah (${timeWib()} WIB)*\nStatus Murojaah & Membaca otomatis *HADIR*.`);
+      await sendMsg(token, `📖 *Murojaah Tercatat ➔ HADIR*\nBaris tercentang: *${escapeMd(names)}*\n\n${ai}`);
+      if (utamaTok && utamaTok !== token) {
+        await sendMsg(utamaTok, `📖 *Sinkron Murojaah (${timeWib()} WIB)*\nHADIR: *${escapeMd(names)}*`);
+      }
     }
     return;
   }
@@ -121,7 +154,7 @@ async function handleBotMurojaah(update, token) {
   if (!text) return;
   const low = text.toLowerCase();
   if (low === '/start' || low === '/menu') {
-    await sendMsg(token, '📖 *Bot Murojaah Aktif!*\nKirim catatan surah/ayat/juz atau tekan tombol di bawah:', {
+    await sendMsg(token, '📖 *Bot Murojaah Aktif!*\nKirim catatan surah/juz atau tekan tombol (mencentang *semua baris MUROJAAH* di RUTINITAS):', {
       replyMarkup: {
         inline_keyboard: [[{ text: '✅ Selesai Murojaah Hari Ini', callback_data: 'MUR_DONE' }]],
       },
@@ -129,19 +162,24 @@ async function handleBotMurojaah(update, token) {
     return;
   }
 
-  state.done.murojaah = true;
-  state.done.membaca = true;
-  state.murojaahLog.push({ jam: timeWib(), note: text.slice(0, 140) });
-  await saveDailyState(state);
+  // Jika pengguna menyebut "tafsir", masuk ke baris MEMBACA (terpisah dari MUROJAAH)
+  if (low.includes('tafsir')) {
+    const res = isSheetBridgeConfigured() ? await postSheetAction('sync_tafsir', { summary: text.slice(0, 140) }) : null;
+    const names = Array.isArray(res?.updated) && res.updated.length ? res.updated.map((u) => u.nama).join(', ') : 'MEMBACA';
+    await sendMsg(token, `📚 *Tafsir Tercatat ➔ HADIR* (${escapeMd(names)})`);
+    return;
+  }
+
+  const res = isSheetBridgeConfigured() ? await postSheetAction('sync_murojaah', { summary: text.slice(0, 140) }) : null;
+  const names = Array.isArray(res?.updated) && res.updated.length ? res.updated.map((u) => u.nama).join(', ') : 'semua baris MUROJAAH';
   const ai = await askGeminiCoach('Murojaah Al-Qur\'an', 'HADIR', `Catatan: ${text.slice(0, 120)}`);
-  await sendMsg(token, `📖 *Tercatat:* ${escapeMd(text.slice(0, 120))}\n✅ Sinkron ke /menu Bot Utama.\n\n${ai}`);
+  await sendMsg(token, `📖 *Tercatat:* ${escapeMd(text.slice(0, 120))}\n✅ Baris *HADIR*: *${escapeMd(names)}*\n\n${ai}`);
   if (utamaTok && utamaTok !== token) {
-    await sendMsg(utamaTok, `📖 *Sinkron Murojaah:* ${escapeMd(text.slice(0, 120))}`);
+    await sendMsg(utamaTok, `📖 *Sinkron Murojaah:* ${escapeMd(text.slice(0, 120))} ➔ *${escapeMd(names)}*`);
   }
 }
 
 async function handleBotOlahraga(update, token) {
-  const state = await getDailyState();
   const utamaTok = getBotToken('utama');
 
   if (update.callback_query) {
@@ -150,13 +188,12 @@ async function handleBotOlahraga(update, token) {
     await answerCallback(token, cb.id, '🏋️ Tercatat!');
     if (data === 'GYM_DONE' || data === 'GYM_LIGHT') {
       const label = data === 'GYM_DONE' ? 'Gym / Fitness' : 'Olahraga Ringan';
-      state.done.olahraga = true;
-      state.olahragaDetail = label;
-      await saveDailyState(state);
+      const res = isSheetBridgeConfigured() ? await postSheetAction('sync_olahraga', { detail: label }) : null;
+      const names = Array.isArray(res?.updated) && res.updated.length ? res.updated.map((u) => u.nama).join(', ') : 'Olahraga';
       const ai = await askGeminiCoach(label, 'HADIR', 'Otomatis hilang dari /menu Bot Utama.');
-      await sendMsg(token, `🏋️ *${label} ➔ HADIR*\n✅ Otomatis hilang dari /menu Bot Utama.\n\n${ai}`);
+      await sendMsg(token, `🏋️ *${label} ➔ HADIR*\n✅ Baris: *${escapeMd(names)}*\n\n${ai}`);
       if (utamaTok && utamaTok !== token) {
-        await sendMsg(utamaTok, `🏋️ *Sinkron Olahraga:* ${label} ➔ *HADIR*`);
+        await sendMsg(utamaTok, `🏋️ *Sinkron Olahraga:* ${label} ➔ *${escapeMd(names)}*`);
       }
     } else if (data === 'GYM_SKIP') {
       const ai = await askGeminiCoach('Gym / Fitness', 'GHOIB', 'Pengguna menunda latihan hari ini.');
@@ -169,7 +206,7 @@ async function handleBotOlahraga(update, token) {
   const low = text.toLowerCase();
   if (!text) return;
   if (low === '/start' || low === '/menu') {
-    await sendMsg(token, '🏋️ *Bot Olahraga Aktif!*\nPilih status latihan hari ini (otomatis sinkron ke `/menu` utama):', {
+    await sendMsg(token, '🏋️ *Bot Olahraga Aktif!*\nPilih status latihan hari ini (otomatis sinkron ke tab RUTINITAS):', {
       replyMarkup: {
         inline_keyboard: [
           [{ text: '🏋️ Sudah Gym / Fitness', callback_data: 'GYM_DONE' }],
@@ -180,14 +217,13 @@ async function handleBotOlahraga(update, token) {
     });
     return;
   }
-  if (/^(1|sudah|done)$/.test(low) || /(gym|fitnes|workout|lari|senam)/.test(low)) {
-    state.done.olahraga = true;
-    state.olahragaDetail = text.slice(0, 80);
-    await saveDailyState(state);
+  if (/^(1|sudah|done)$/.test(low) || /(gym|fitnes|fitness|workout|lari|senam)/.test(low)) {
+    const res = isSheetBridgeConfigured() ? await postSheetAction('sync_olahraga', { detail: text.slice(0, 80) }) : null;
+    const names = Array.isArray(res?.updated) && res.updated.length ? res.updated.map((u) => u.nama).join(', ') : 'Olahraga';
     const ai = await askGeminiCoach('Olahraga / Gym', 'HADIR');
-    await sendMsg(token, `🏋️ *Olahraga ➔ HADIR*\n✅ Sinkron ke /menu Bot Utama.\n\n${ai}`);
+    await sendMsg(token, `🏋️ *Olahraga ➔ HADIR*\n✅ Baris: *${escapeMd(names)}*\n\n${ai}`);
     if (utamaTok && utamaTok !== token) {
-      await sendMsg(utamaTok, `🏋️ *Sinkron Olahraga:* ${escapeMd(text.slice(0, 80))} ➔ *HADIR*`);
+      await sendMsg(utamaTok, `🏋️ *Sinkron Olahraga:* ${escapeMd(text.slice(0, 80))} ➔ *${escapeMd(names)}*`);
     }
   } else {
     const ai = await askGeminiCoach('Olahraga / Gym', 'GHOIB');
@@ -199,12 +235,13 @@ export default async function handler(req, res) {
   if (req.method === 'GET') {
     return res.status(200).json({
       ok: true,
-      service: 'Telegram Webhook Vercel',
+      service: 'Telegram Webhook Vercel (Live Sheet Opsi B)',
       configured: {
         utama: Boolean(getBotToken('utama')),
         murojaah: Boolean(getBotToken('murojaah')),
         olahraga: Boolean(getBotToken('olahraga')),
         chatId: Boolean(getEnv('TELEGRAM_CHAT_ID')),
+        sheetsBridge: isSheetBridgeConfigured(),
         redis: isRedisConfigured(),
       },
     });
@@ -213,7 +250,6 @@ export default async function handler(req, res) {
     return res.status(405).json({ ok: false, error: 'Method not allowed' });
   }
 
-  // Optional webhook secret header validation (recommended!)
   const webhookSecret = getEnv('TELEGRAM_WEBHOOK_SECRET');
   if (webhookSecret) {
     const provided = String(req.headers['x-telegram-bot-api-secret-token'] || '');
@@ -232,6 +268,7 @@ export default async function handler(req, res) {
   } else if (req.body && typeof req.body === 'object') {
     update = req.body;
   }
+
   const allowedChatId = getEnv('TELEGRAM_CHAT_ID');
   const incomingChatId = String(
     update.message?.chat?.id ?? update.callback_query?.message?.chat?.id ?? ''

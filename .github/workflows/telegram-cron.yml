@@ -3,12 +3,13 @@ name: Telegram Reminders & Setup
 on:
   schedule:
     # Semua jam dalam UTC (WIB = UTC + 7)
-    - cron: '30 21 * * *'  # 04:30 WIB - Target pagi
+    - cron: '30 21 * * *'  # 04:30 WIB - Target pagi (baca langsung dari RUTINITAS)
     - cron: '0 2 * * *'    # 09:00 WIB - Pengingat minum
     - cron: '0 6 * * *'    # 13:00 WIB - Pengingat minum
     - cron: '0 9 * * *'    # 16:00 WIB - Pengingat olahraga
     - cron: '30 12 * * *'  # 19:30 WIB - Pengingat murojaah
-    - cron: '30 14 * * *'  # 21:30 WIB - Rekap malam
+    - cron: '30 14 * * *'  # 21:30 WIB - Rekap malam + Mood DASHBOARD
+    - cron: '0 17 * * *'   # 00:00 WIB - Arsip LOG_DAILY & reset STATUS RUTINITAS
   workflow_dispatch:
     inputs:
       action:
@@ -24,6 +25,7 @@ on:
           - olahraga
           - murojaah
           - rekap
+          - reset_harian
 
 jobs:
   run-telegram:
@@ -49,6 +51,7 @@ jobs:
               "0 9 * * *") ACTION="olahraga" ;;
               "30 12 * * *") ACTION="murojaah" ;;
               "30 14 * * *") ACTION="rekap" ;;
+              "0 17 * * *") ACTION="reset_harian" ;;
               *) ACTION="test" ;;
             esac
           fi
