@@ -53,11 +53,9 @@
       user-select: none;
       -webkit-user-select: none;
       pointer-events: auto;
-      background:
-        radial-gradient(circle at 50% 30%, rgba(16, 185, 129, 0.12), transparent 55%),
-        #030712;
+      background: #000000;
     }
-    [data-pocket-btn="true"], #unlockPocketBtn {
+    [data-pocket-btn="true"] {
       touch-action: manipulation;
     }
     #keepAliveMedia {
@@ -398,99 +396,27 @@
     </div>
   </div>
 
-  <!-- POCKET MODE OVERLAY (SELESAI, JEDA, REKAM ULANG + KONTROL SUARA) -->
-  <div id="pocketLockScreen" class="hidden fixed inset-0 z-[9999] text-white flex flex-col justify-between items-center p-5 sm:p-8 select-none">
-    <div class="w-full max-w-sm flex justify-between items-center pt-1 gap-2">
-      <div class="flex items-center gap-2 flex-wrap">
-        <span class="text-[10px] sm:text-xs tracking-widest font-mono text-slate-300">🔒 MODE SAKU</span>
-        <span id="pocketRecStatus" class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300">⚪ STANDBY</span>
-      </div>
-      <span id="pocketTimer" class="text-sm sm:text-base font-mono font-bold tabular-nums text-emerald-400">00:00:00</span>
+  <!-- POCKET MODE OVERLAY (ULTRA HEMAT BATERAI OLED HITAM) -->
+  <div id="pocketLockScreen" class="hidden fixed inset-0 z-[9999] bg-black text-slate-400 flex flex-col justify-between items-center p-6 sm:p-8 select-none">
+    <div class="w-full max-w-xs flex justify-between items-center pt-2 text-[11px] font-mono text-slate-600">
+      <span id="pocketRecStatus" class="font-semibold tracking-wide text-slate-600">STANDBY</span>
+      <span id="pocketTimer" class="tabular-nums text-slate-600">00:00:00</span>
     </div>
 
-    <div class="text-center space-y-3 my-auto px-2 w-full max-w-sm">
-      <div class="mx-auto w-16 h-16 rounded-2xl bg-emerald-500/10 border border-emerald-400/25 flex items-center justify-center text-3xl shadow-inner">🛡️</div>
-      <div>
-        <p class="text-sm font-bold text-slate-200">Layar Terkunci Aman Saku</p>
-        <p class="text-[11px] text-slate-400 mt-0.5">Tombol memakai <strong>ketuk 2x cepat</strong> • Bisa juga lewat suara</p>
-      </div>
-
-      <!-- KARTU KONTROL SUARA (STOP / NEXT) -->
-      <div id="pocketVoiceCard" class="rounded-2xl border border-emerald-500/25 bg-slate-900/80 p-3.5 text-left space-y-2 shadow-lg">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-[11px] font-bold text-emerald-300 flex items-center gap-1.5">
-            🎙️ Perintah Suara
-          </span>
-          <div class="flex items-center gap-1.5">
-            <button id="pocketVoiceLangBtn" data-pocket-btn="true" type="button" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 hover:bg-slate-700 text-sky-300 border border-sky-500/40 transition" title="Ganti bahasa pengenalan suara">
-              🌐 ID
-            </button>
-            <span id="pocketVoiceStatusBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
-              STANDBY
-            </span>
-          </div>
-        </div>
-        <div class="flex items-center justify-between gap-1.5 flex-wrap text-[10px] font-semibold">
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <span class="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30">"BERHENTI" → Jeda</span>
-            <span class="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">"LANJUT" → Lanjut</span>
-          </div>
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <button id="pocketTrainVpBtn" data-pocket-btn="true" type="button" class="px-2 py-0.5 rounded-md bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/40 font-bold transition">
-              🎯 Latih (0/3)
-            </button>
-            <button id="pocketTestAiBtn" data-pocket-btn="true" type="button" class="px-2 py-0.5 rounded-md bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/40 font-bold transition">
-              🧪 Tes
-            </button>
-            <button id="pocketMicProfileBtn" data-pocket-btn="true" type="button" class="px-2 py-0.5 rounded-md bg-teal-500/20 hover:bg-teal-500/30 text-teal-200 border border-teal-400/40 font-bold transition">
-              🎧 Auto
-            </button>
-            <button id="pocketSensitivityBtn" data-pocket-btn="true" type="button" class="px-2 py-0.5 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-400/40 font-bold transition">
-              ⚡ Peka
-            </button>
-            <button id="pocketSpeakerLockBtn" data-pocket-btn="true" type="button" class="px-2 py-0.5 rounded-md bg-purple-500/20 hover:bg-purple-500/30 text-purple-200 border border-purple-400/40 font-bold transition">
-              👤 ON
-            </button>
-          </div>
-        </div>
-        <div class="text-[10px] text-emerald-300/90 bg-emerald-500/10 border border-emerald-500/20 rounded-lg px-2.5 py-1 font-medium">
-          ⚡ Filter noise masker/TWS • Sliding-window cepat + kunci sidik suara Anda • Sentuhan TWS diabaikan
-        </div>
-        <div class="space-y-1 pt-0.5">
-          <div class="flex items-center justify-between text-[10px] font-mono text-slate-400">
-            <span id="pocketMicMeterText">Mic standby</span>
-            <span id="pocketMicDbText">+0 dB</span>
-          </div>
-          <div class="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
-            <div id="pocketMicMeterFill" class="h-full bg-emerald-400 transition-all duration-75" style="width: 0%;"></div>
-          </div>
-        </div>
-        <p id="pocketVoiceTranscript" class="text-[10px] text-slate-300 font-mono leading-snug">
-          Siap: latih "BERHENTI" (3x+5dtk) utk kunci suara Anda.
-        </p>
-      </div>
-
-      <div class="pt-2 flex flex-col items-stretch gap-2.5">
-        <button id="pocketVoiceToggleBtn" data-pocket-btn="true" type="button" class="bg-emerald-950/90 hover:bg-emerald-900 border border-emerald-500/40 text-emerald-200 text-xs font-semibold px-4 py-2.5 rounded-full shadow transition">
-          🎙️ Kontrol Suara: AKTIF (Ketuk 2x)
-        </button>
-        <button id="pocketPauseBtn" data-pocket-btn="true" type="button" class="hidden bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-amber-300 text-xs font-semibold px-4 py-2.5 rounded-full shadow transition">
-          ⏸️ Jeda Sementara (Ketuk 2x)
-        </button>
-        <button id="pocketFinishBtn" data-pocket-btn="true" type="button" class="hidden bg-slate-900/90 hover:bg-slate-800 border border-emerald-700/60 text-emerald-300 text-xs font-semibold px-4 py-2.5 rounded-full shadow transition">
-          ⏹️ Selesai &amp; Kirim ke AI (Ketuk 2x)
-        </button>
-        <button id="pocketRestartBtn" data-pocket-btn="true" type="button" class="bg-slate-900/90 hover:bg-slate-800 border border-rose-800/60 text-rose-300 text-xs font-semibold px-4 py-2.5 rounded-full shadow transition">
-          🔴 Mulai Rekam Baru (Ketuk 2x)
-        </button>
-        <span id="pocketPauseHint" class="text-[10px] text-slate-500 font-mono pt-0.5">Aman saku: perlu 2 ketukan cepat dalam 1,5 detik</span>
-      </div>
-    </div>
-
-    <div class="pb-3 w-full max-w-sm space-y-2">
-      <button id="unlockPocketBtn" type="button" class="w-full bg-slate-900 border border-slate-700 text-emerald-400 font-semibold text-sm px-6 py-3 rounded-xl hover:bg-slate-800 transition shadow-lg">
-        🔓 Masukkan PIN Buka Kunci (123)
+    <div class="my-auto flex flex-col items-center justify-center w-full max-w-xs">
+      <button id="pocketPauseBtn" data-pocket-btn="true" type="button" class="w-56 h-56 rounded-full bg-black border border-slate-800 active:bg-slate-950 text-slate-400 text-lg font-semibold flex flex-col items-center justify-center gap-2 transition-colors">
+        <span>⏸️</span>
+        <span>Jeda</span>
       </button>
+    </div>
+
+    <div class="pb-5 w-full max-w-xs flex flex-col items-center gap-2.5">
+      <div id="pocketUnlockBarWrap" class="w-40 h-1 rounded-full bg-slate-900 overflow-hidden opacity-0 transition-opacity duration-150">
+        <div id="pocketUnlockBar" class="h-full bg-emerald-600/80 transition-none" style="width: 0%;"></div>
+      </div>
+      <p id="pocketUnlockHint" class="text-[11px] font-mono text-slate-700 text-center">
+        Tahan layar 7 detik untuk membuka
+      </p>
     </div>
   </div>
 
@@ -640,6 +566,9 @@
   const pocketPauseBtn = document.getElementById('pocketPauseBtn');
   const pocketFinishBtn = document.getElementById('pocketFinishBtn');
   const pocketRestartBtn = document.getElementById('pocketRestartBtn');
+  const pocketUnlockBarWrap = document.getElementById('pocketUnlockBarWrap');
+  const pocketUnlockBar = document.getElementById('pocketUnlockBar');
+  const pocketUnlockHint = document.getElementById('pocketUnlockHint');
   const unlockPocketBtn = document.getElementById('unlockPocketBtn');
 
   const pinModal = document.getElementById('pinModal');
@@ -1690,72 +1619,42 @@
   function perbaruiStatusPocketLock() {
     resetPocketArm();
     renderPocketButtonsText();
+    if (!pocketRecStatus) return;
     if (!isRecording) {
-      pocketRecStatus.textContent = '⚪ STANDBY';
-      pocketRecStatus.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-gray-800 text-gray-400';
-      pocketPauseBtn.classList.add('hidden');
-      pocketFinishBtn.classList.add('hidden');
+      pocketRecStatus.textContent = draftSegments.length > 0 ? 'DRAFT' : 'STANDBY';
+      pocketRecStatus.className = 'font-semibold tracking-wide text-slate-600';
       return;
     }
-
-    pocketPauseBtn.classList.remove('hidden');
-    pocketFinishBtn.classList.remove('hidden');
     if (isPaused) {
-      pocketRecStatus.textContent = '⏸️ DIJEDA • MIC BEBAS';
-      pocketRecStatus.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-900/80 text-amber-300 border border-amber-500/40';
+      pocketRecStatus.textContent = 'DIJEDA';
+      pocketRecStatus.className = 'font-semibold tracking-wide text-amber-700';
     } else {
-      pocketRecStatus.textContent = `🔴 MEREKAM BAGIAN ${currentSegmentIndex + 1}`;
-      pocketRecStatus.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-900/80 text-rose-300 border border-rose-500/40 animate-pulse';
+      pocketRecStatus.textContent = `MEREKAM ${currentSegmentIndex + 1}`;
+      pocketRecStatus.className = 'font-semibold tracking-wide text-slate-500';
     }
   }
 
   function renderPocketButtonsText() {
-    // Voice Toggle
-    if (pocketVoiceToggleBtn) {
-      if (!SpeechRecognitionCtor) {
-        pocketVoiceToggleBtn.textContent = '🎙️ Perintah Suara Tidak Didukung Browser';
-        pocketVoiceToggleBtn.className = 'bg-slate-900/70 border border-slate-700 text-slate-500 text-xs font-semibold px-4 py-2.5 rounded-full cursor-not-allowed';
-      } else if (armedPocketAction === 'voice') {
-        pocketVoiceToggleBtn.textContent = pocketVoiceEnabled ? '👆 Ketuk 1x Lagi utk MATIKAN Suara' : '👆 Ketuk 1x Lagi utk AKTIFKAN Suara';
-        pocketVoiceToggleBtn.className = 'bg-emerald-600 border border-emerald-400 text-white text-xs font-bold px-4 py-3 rounded-full shadow-lg transition';
-      } else if (pocketVoiceEnabled) {
-        pocketVoiceToggleBtn.textContent = '🎙️ Kontrol Suara: AKTIF (Ketuk 2x)';
-        pocketVoiceToggleBtn.className = 'bg-emerald-950/90 hover:bg-emerald-900 border border-emerald-500/40 text-emerald-200 text-xs font-semibold px-4 py-2.5 rounded-full shadow transition';
+    if (!pocketPauseBtn) return;
+    if (!isRecording) {
+      if (draftSegments.length > 0) {
+        pocketPauseBtn.classList.remove('hidden');
+        pocketPauseBtn.innerHTML = '<span>▶️</span><span>Lanjut</span>';
+        pocketPauseBtn.className = 'w-56 h-56 rounded-full bg-black border border-emerald-900/80 active:bg-slate-950 text-emerald-500/80 text-lg font-semibold flex flex-col items-center justify-center gap-2 transition-colors';
       } else {
-        pocketVoiceToggleBtn.textContent = '🔇 Kontrol Suara: MATI (Ketuk 2x)';
-        pocketVoiceToggleBtn.className = 'bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-400 text-xs font-semibold px-4 py-2.5 rounded-full shadow transition';
+        pocketPauseBtn.classList.remove('hidden');
+        pocketPauseBtn.innerHTML = '<span>⚪</span><span>Standby</span>';
+        pocketPauseBtn.className = 'w-56 h-56 rounded-full bg-black border border-slate-900 text-slate-700 text-base font-medium flex flex-col items-center justify-center gap-2 cursor-default';
       }
+      return;
     }
-
-    // Pause / Resume
-    if (armedPocketAction === 'pause') {
-      pocketPauseBtn.textContent = isPaused ? '👆 Ketuk 1x Lagi utk LANJUT' : '👆 Ketuk 1x Lagi utk JEDA';
-      pocketPauseBtn.className = isPaused
-        ? 'bg-emerald-600 border border-emerald-400 text-white text-xs font-bold px-4 py-3 rounded-full shadow-lg transition'
-        : 'bg-amber-600 border border-amber-400 text-white text-xs font-bold px-4 py-3 rounded-full shadow-lg transition';
+    pocketPauseBtn.classList.remove('hidden');
+    if (isPaused) {
+      pocketPauseBtn.innerHTML = '<span>▶️</span><span>Lanjut</span>';
+      pocketPauseBtn.className = 'w-56 h-56 rounded-full bg-black border border-emerald-900/80 active:bg-slate-950 text-emerald-500/80 text-lg font-semibold flex flex-col items-center justify-center gap-2 transition-colors';
     } else {
-      pocketPauseBtn.textContent = isPaused ? '▶️ Lanjutkan Rekam (Ketuk 2x)' : '⏸️ Jeda Sementara (Ketuk 2x)';
-      pocketPauseBtn.className = isPaused
-        ? 'bg-emerald-950/90 hover:bg-emerald-900 border border-emerald-600/60 text-emerald-300 text-xs font-semibold px-4 py-2.5 rounded-full shadow transition'
-        : 'bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-amber-300 text-xs font-semibold px-4 py-2.5 rounded-full shadow transition';
-    }
-
-    // Finish & Send AI
-    if (armedPocketAction === 'finish') {
-      pocketFinishBtn.textContent = '👆 Ketuk 1x Lagi utk SELESAI & KIRIM AI';
-      pocketFinishBtn.className = 'bg-emerald-600 border border-emerald-400 text-white text-xs font-bold px-4 py-3 rounded-full shadow-lg transition';
-    } else {
-      pocketFinishBtn.textContent = '⏹️ Selesai & Kirim ke AI (Ketuk 2x)';
-      pocketFinishBtn.className = 'bg-slate-900/90 hover:bg-slate-800 border border-emerald-700/60 text-emerald-300 text-xs font-semibold px-4 py-2.5 rounded-full shadow transition';
-    }
-
-    // Restart / Start New
-    if (armedPocketAction === 'restart') {
-      pocketRestartBtn.textContent = '👆 Ketuk 1x Lagi utk REKAM ULANG';
-      pocketRestartBtn.className = 'bg-rose-600 border border-rose-400 text-white text-xs font-bold px-4 py-3 rounded-full shadow-lg transition';
-    } else {
-      pocketRestartBtn.textContent = isRecording ? '🔄 Rekam Ulang Dari Awal (Ketuk 2x)' : '🔴 Mulai Rekam Baru (Ketuk 2x)';
-      pocketRestartBtn.className = 'bg-slate-900/90 hover:bg-slate-800 border border-rose-800/60 text-rose-300 text-xs font-semibold px-4 py-2.5 rounded-full shadow transition';
+      pocketPauseBtn.innerHTML = '<span>⏸️</span><span>Jeda</span>';
+      pocketPauseBtn.className = 'w-56 h-56 rounded-full bg-black border border-slate-800 active:bg-slate-950 text-slate-400 text-lg font-semibold flex flex-col items-center justify-center gap-2 transition-colors';
     }
   }
 
@@ -2028,7 +1927,7 @@
 
     if (jenis === 'pause' && isRecording && !isPaused && !pauseFinalizePromise) {
       if (now < cueArmedAfterMs) return false;
-      commandCooldownUntil = now + 1800;
+      commandCooldownUntil = now + 1500;
       aiSlideHits = 0;
       resetPendingDoubleWord();
       if (navigator.vibrate) navigator.vibrate([70, 50, 70]);
@@ -2038,8 +1937,8 @@
       return true;
     }
     if (jenis === 'resume' && isRecording && isPaused && !isResumingMic) {
-      commandCooldownUntil = now + 2200;
-      cueArmedAfterMs = now + 2400;
+      commandCooldownUntil = now + 1500;
+      cueArmedAfterMs = now + 1500;
       aiSlideHits = 0;
       resetPendingDoubleWord();
       if (navigator.vibrate) navigator.vibrate([90]);
@@ -2049,8 +1948,8 @@
       return true;
     }
     if (jenis === 'resume' && !isRecording && draftSegments.length > 0 && !isResumingMic) {
-      commandCooldownUntil = now + 2200;
-      cueArmedAfterMs = now + 2400;
+      commandCooldownUntil = now + 1500;
+      cueArmedAfterMs = now + 1500;
       aiSlideHits = 0;
       resetPendingDoubleWord();
       if (navigator.vibrate) navigator.vibrate([90]);
@@ -2070,8 +1969,8 @@
 
     const allowResume = isPaused || (!isRecording && draftSegments.length > 0);
     const pauseArmed = isRecording && !isPaused && now >= cueArmedAfterMs;
-    const altConfMin = voiceSensitivity === 'peka' ? 0.38 : (voiceSensitivity === 'ketat' ? 0.65 : 0.50);
-    const strictConfMin = voiceSensitivity === 'ketat' ? 0.50 : (voiceSensitivity === 'peka' ? 0.28 : 0.36);
+    const altConfMin = voiceSensitivity === 'peka' ? 0.25 : (voiceSensitivity === 'ketat' ? 0.55 : 0.35);
+    const strictConfMin = voiceSensitivity === 'ketat' ? 0.45 : (voiceSensitivity === 'peka' ? 0.18 : 0.26);
     let preview = '';
 
     for (let i = 0; i < altList.length; i++) {
@@ -2084,17 +1983,15 @@
 
       const hit = deteksiFrasaAman(norm, allowResume);
       if (hit === 'pause_strict' && pauseArmed) {
-        // Izinkan interim hanya untuk kata/frasa pendek & jelas agar tidak salah picu dari bacaan panjang
-        const okTiming = isFinal || toks.length <= 3;
+        const okTiming = isFinal || toks.length <= 4;
         if (okTiming && (conf === 0 || conf >= strictConfMin)) {
           if (eksekusiPerintahSuara('pause', `Terdeteksi: "${norm.slice(-26)}"`)) return;
         }
       }
       if (hit === 'pause_alt' && pauseArmed) {
-        // Variasi/fuzzy hanya diterima saat hasil final (atau ucapan sangat pendek berkeyakinan tinggi)
         const confidentEnough = isFinal
           ? (conf === 0 || conf >= altConfMin)
-          : (toks.length <= 2 && conf >= altConfMin + 0.12);
+          : (toks.length <= 2 && (conf === 0 || conf >= altConfMin + 0.1));
         if (confidentEnough && eksekusiPerintahSuara('pause', `Terdeteksi: "${norm.slice(-26)}"`)) return;
       }
       if (hit === 'resume' && allowResume) {
@@ -2299,17 +2196,17 @@
 
   function getSensitivityParams() {
     if (voiceSensitivity === 'ketat') {
-      return { label: 'Ketat', icon: '🛡️', thrOffset: 0.08, gateDb: 9.0, pitchTolSt: 4.5, timbreMin: 0.68, slideHits: 3, instantBonus: 0.14 };
+      return { label: 'Ketat', icon: '🛡️', thrOffset: 0.05, gateDb: 7.5, pitchTolSt: 5.5, timbreMin: 0.58, slideHits: 3, instantBonus: 0.11 };
     }
     if (voiceSensitivity === 'peka') {
-      return { label: 'Peka', icon: '⚡', thrOffset: 0.0, gateDb: 5.5, pitchTolSt: 7.5, timbreMin: 0.48, slideHits: 2, instantBonus: 0.08 };
+      return { label: 'Peka', icon: '⚡', thrOffset: -0.02, gateDb: 4.5, pitchTolSt: 9.5, timbreMin: 0.38, slideHits: 1, instantBonus: 0.05 };
     }
-    return { label: 'Normal', icon: '⚖️', thrOffset: 0.03, gateDb: 7.0, pitchTolSt: 6.0, timbreMin: 0.56, slideHits: 2, instantBonus: 0.11 };
+    return { label: 'Normal', icon: '⚖️', thrOffset: 0.0, gateDb: 5.5, pitchTolSt: 8.5, timbreMin: 0.44, slideHits: 2, instantBonus: 0.075 };
   }
 
   function getEffectiveThreshold() {
     const sens = getSensitivityParams();
-    return Math.max(0.54, Math.min(0.88, (mfccModel.threshold || 0.62) + sens.thrOffset));
+    return Math.max(0.50, Math.min(0.84, (mfccModel.threshold || 0.62) + sens.thrOffset));
   }
 
   function buildVoiceFilterChain(ctx, sourceNode) {
@@ -3299,7 +3196,7 @@
   async function konfirmasiBorderlineKeServerAi(samples, sampleRate, mode = 'pause') {
     if (!serverAiConfigured || !navigator.onLine || serverAiCheckInFlight) return;
     const now = Date.now();
-    if (now - serverAiLastCheckAt < 4500 || now < commandCooldownUntil) return;
+    if (now - serverAiLastCheckAt < 3500 || now < commandCooldownUntil) return;
     if (mode === 'pause' && (!isRecording || isPaused || now < cueArmedAfterMs)) return;
     const myEpoch = voiceStateEpoch;
     serverAiCheckInFlight = true;
@@ -3394,19 +3291,18 @@
     const effThr = getEffectiveThreshold();
     const thrPct = Math.round(effThr * 100);
 
-    // 1) REAL-TIME SLIDING WINDOW TERKENDALI (lebih jarang & wajib cocok durasi agar tidak salah picu saat murojaah!)
-    if ((now - aiLastSlideScanAt) >= 280 && (now - aiLastSpeechPeakAt) <= 300 && aiUtteranceMs >= 260 && aiRingFilled >= Math.round(sampleRate * 0.85)) {
+    // 1) REAL-TIME SLIDING WINDOW SEIMBANG (responsif utk "BERHENTI" tanpa melambungkan skor bacaan)
+    if ((now - aiLastSlideScanAt) >= 220 && (now - aiLastSpeechPeakAt) <= 400 && aiUtteranceMs >= 200 && aiRingFilled >= Math.round(sampleRate * 0.78)) {
       aiLastSlideScanAt = now;
-      const winDurs = [0.76, 1.04];
+      const winDurs = [0.70, 0.96, 1.24];
       let bestScore = 0;
       let bestCand = null;
       let bestClip = null;
       for (let w = 0; w < winDurs.length; w++) {
         const clip = readAiRingWindow(0.08, winDurs[w]);
         if (!clip) continue;
-        // Trim ucapan aktif & wajib cek penalti durasi agar bacaan panjang tidak memicu "BERHENTI"
         const fp = extractMfccSequence(clip.samples, clip.sampleRate, false);
-        if (!fp || fp.durSec < 0.34 || fp.durSec > 1.75) continue;
+        if (!fp || fp.durSec < 0.24 || fp.durSec > 1.85) continue;
         const sc = scoreMfccCandidate(fp, mfccModel.pos, false);
         if (sc > bestScore) {
           bestScore = sc;
@@ -3430,7 +3326,7 @@
             eksekusiPerintahSuara('pause', `Lokal Yakin ${pct}% ≥ ${thrPct}%`);
             return;
           } else {
-            if (now - aiSlideHitAt <= 750) aiSlideHits++;
+            if (now - aiSlideHitAt <= 800) aiSlideHits++;
             else aiSlideHits = 1;
             aiSlideHitAt = now;
             if (aiSlideHits >= sens.slideHits) {
@@ -3440,20 +3336,23 @@
             }
           }
         } else {
-          if (now - aiSlideHitAt > 750) aiSlideHits = 0;
+          if (now - aiSlideHitAt > 800) aiSlideHits = 0;
+          if (bestScore >= effThr - 0.05 && spk.ok && bestClip) {
+            konfirmasiBorderlineKeServerAi(bestClip.samples, bestClip.sampleRate, 'pause');
+          }
         }
       }
     }
 
-    // 2) Deteksi utama berbasis jeda singkat (paling akurat & aman dari salah berhenti saat baca terus)
-    if (aiUtteranceActive && aiSilenceMs >= 300) {
+    // 2) Deteksi utama berbasis jeda singkat (juga menangkap ucapan cepat saat jeda sebentar)
+    if (aiUtteranceActive && aiSilenceMs >= 220) {
       const uMs = aiUtteranceMs;
       const sMs = aiSilenceMs;
       aiUtteranceActive = false;
       aiUtteranceMs = 0;
       aiSilenceMs = 0;
-      if (uMs < 260 || uMs > 2200) return;
-      const sendSec = Math.min(2.2, Math.max(0.95, (uMs + sMs + 220) / 1000));
+      if (uMs < 200 || uMs > 2400) return;
+      const sendSec = Math.min(2.3, Math.max(0.95, (uMs + sMs + 220) / 1000));
       const clip = readAiRingTail(sendSec);
       if (!clip) return;
       const fp = extractMfccSequence(clip.samples, clip.sampleRate, false);
@@ -3469,7 +3368,7 @@
           'bg-slate-800 text-slate-300 border-slate-600',
           `Suara luar disaring (${spk.reason}, ${pct}%)`
         );
-      } else if (score >= effThr - 0.03 && spk.ok) {
+      } else if (score >= effThr - 0.05 && spk.ok) {
         konfirmasiBorderlineKeServerAi(clip.samples, clip.sampleRate, 'pause');
       }
     }
@@ -3811,33 +3710,100 @@
     });
   }
 
-  pocketPauseBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (!isRecording) return;
-    handlePocketDoubleTap('pause', () => pauseBtn.click());
-  });
+  if (pocketPauseBtn) {
+    pocketPauseBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (isRecording) {
+        pauseBtn.click();
+      } else if (draftSegments.length > 0 && !isResumingMic) {
+        mulaiSesiRekamBaruAtauLanjut(false);
+      }
+    });
+  }
 
-  pocketFinishBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (!isRecording) return;
-    handlePocketDoubleTap('finish', () => finishAndSendImmediately());
-  });
+  if (pocketFinishBtn) {
+    pocketFinishBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!isRecording) return;
+      handlePocketDoubleTap('finish', () => finishAndSendImmediately());
+    });
+  }
 
-  pocketRestartBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    handlePocketDoubleTap('restart', () => restartRecordingFromZero());
-  });
+  if (pocketRestartBtn) {
+    pocketRestartBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      handlePocketDoubleTap('restart', () => restartRecordingFromZero());
+    });
+  }
 
-  pocketLockScreen.addEventListener('click', (e) => {
-    if (!e.target.closest('[data-pocket-btn="true"]') && !e.target.closest('#unlockPocketBtn')) {
-      if (!sedangFullscreen()) masukLayarPenuh();
-    }
+  // ---- Buka Mode Saku: Tahan layar 7 detik (tanpa PIN) ----
+  const POCKET_UNLOCK_HOLD_MS = 7000;
+  let pocketHoldTimer = null;
+  let pocketHoldRafTimer = null;
+  let pocketHoldStartAt = 0;
+  let pocketHoldStartX = 0;
+  let pocketHoldStartY = 0;
+
+  function resetPocketUnlockHold() {
+    if (pocketHoldTimer) { clearTimeout(pocketHoldTimer); pocketHoldTimer = null; }
+    if (pocketHoldRafTimer) { clearInterval(pocketHoldRafTimer); pocketHoldRafTimer = null; }
+    pocketHoldStartAt = 0;
+    if (pocketUnlockBarWrap) pocketUnlockBarWrap.style.opacity = '0';
+    if (pocketUnlockBar) pocketUnlockBar.style.width = '0%';
+    if (pocketUnlockHint) pocketUnlockHint.textContent = 'Tahan layar 7 detik untuk membuka';
+  }
+
+  async function bukaModeSakuSekarang() {
+    resetPocketUnlockHold();
+    isPocketLocked = false;
+    resetPocketArm();
+    if (navigator.vibrate) navigator.vibrate([60, 40, 60]);
+    if (!isRecording && draftSegments.length === 0) stopPocketVoiceRecognition();
+    pocketLockScreen.classList.add('hidden');
+    document.body.style.overflow = '';
+    if (!wasFullscreenBeforeLock) await keluarLayarPenuh();
+    mintaWakeLockPermanen();
+  }
+
+  function startPocketUnlockHold(clientX, clientY) {
+    if (!isPocketLocked || pocketHoldTimer) return;
+    pocketHoldStartAt = Date.now();
+    pocketHoldStartX = clientX || 0;
+    pocketHoldStartY = clientY || 0;
+    if (pocketUnlockBarWrap) pocketUnlockBarWrap.style.opacity = '1';
+    if (pocketUnlockBar) pocketUnlockBar.style.width = '0%';
+    pocketHoldRafTimer = setInterval(() => {
+      const elapsed = Date.now() - pocketHoldStartAt;
+      const pct = Math.min(100, (elapsed / POCKET_UNLOCK_HOLD_MS) * 100);
+      const rem = Math.max(0, Math.ceil((POCKET_UNLOCK_HOLD_MS - elapsed) / 1000));
+      if (pocketUnlockBar) pocketUnlockBar.style.width = `${pct}%`;
+      if (pocketUnlockHint) pocketUnlockHint.textContent = `Tahan terus... ${rem} detik`;
+    }, 100);
+    pocketHoldTimer = setTimeout(() => {
+      bukaModeSakuSekarang();
+    }, POCKET_UNLOCK_HOLD_MS);
+  }
+
+  pocketLockScreen.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('[data-pocket-btn="true"]')) return;
+    startPocketUnlockHold(e.clientX, e.clientY);
   });
+  pocketLockScreen.addEventListener('pointermove', (e) => {
+    if (!pocketHoldTimer) return;
+    const dx = Math.abs((e.clientX || 0) - pocketHoldStartX);
+    const dy = Math.abs((e.clientY || 0) - pocketHoldStartY);
+    if (dx > 36 || dy > 36) resetPocketUnlockHold();
+  });
+  pocketLockScreen.addEventListener('pointerup', resetPocketUnlockHold);
+  pocketLockScreen.addEventListener('pointercancel', resetPocketUnlockHold);
+  pocketLockScreen.addEventListener('pointerleave', resetPocketUnlockHold);
+  pocketLockScreen.addEventListener('contextmenu', (e) => e.preventDefault());
 
   lockScreenBtn.addEventListener('click', async () => {
     mintaWakeLockPermanen();
     wasFullscreenBeforeLock = sedangFullscreen();
     isPocketLocked = true;
+    resetPocketUnlockHold();
     voiceConflictWhileRecording = false;
     pasangPenjagaTombolBack();
     perbaruiStatusPocketLock();
@@ -3847,22 +3813,16 @@
     if (pocketVoiceEnabled) {
       startPocketVoiceRecognition();
     } else {
-      updatePocketVoiceUI('NONAKTIF', 'bg-slate-800 text-slate-400 border-slate-700', 'Kontrol suara dimatikan. Ketuk 2x tombol di bawah untuk mengaktifkan.');
+      updatePocketVoiceUI('NONAKTIF', 'bg-slate-800 text-slate-400 border-slate-700', 'Kontrol suara dimatikan.');
     }
   });
 
-  unlockPocketBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    openPinModal('🔓 Buka Kunci Layar Saku', 'Masukkan PIN Buka Kunci (Ketik: 123)', async () => {
-      isPocketLocked = false;
-      resetPocketArm();
-      if (!isRecording && draftSegments.length === 0) stopPocketVoiceRecognition();
-      pocketLockScreen.classList.add('hidden');
-      document.body.style.overflow = '';
-      if (!wasFullscreenBeforeLock) await keluarLayarPenuh();
-      mintaWakeLockPermanen();
+  if (unlockPocketBtn) {
+    unlockPocketBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      bukaModeSakuSekarang();
     });
-  });
+  }
 
   // ========================================================================
   // VISUALIZER & RECORDING ENGINE (3 JAM NON-STOP + 30-MIN AUTO-ROTATE)
@@ -4025,6 +3985,14 @@
           return;
         }
         visualizerRafId = requestAnimationFrame(draw);
+        if (isPocketLocked) {
+          // Hemat baterai saat layar mode saku terkunci: lewati animasi meter DOM & batasi ke ~4fps
+          const nowLp = Date.now();
+          if (nowLp - lastFrameTime >= 250) {
+            processLiveFrame(false);
+          }
+          return;
+        }
         processLiveFrame(true);
       }
       draw();
@@ -4200,8 +4168,8 @@
       perbaruiTampilanRecorderUI();
       inisialisasiAudioVisualizer(stream);
       resetAiRingState();
-      cueArmedAfterMs = Date.now() + 2200;
-      commandCooldownUntil = Math.max(commandCooldownUntil, Date.now() + 2000);
+      cueArmedAfterMs = Date.now() + 1400;
+      commandCooldownUntil = Math.max(commandCooldownUntil, Date.now() + 1300);
       resetPendingDoubleWord();
       cueHighLatched = false;
       voiceStateEpoch++;
@@ -4314,8 +4282,8 @@
       resetAiRingState();
       tampilkanStatus('🔴 Rekaman Dilanjutkan!', 'Mikrofon kembali aktif & audio terus tersimpan otomatis.', 'bg-emerald-50 border-emerald-200 text-emerald-700');
 
-      cueArmedAfterMs = Date.now() + 2400;
-      commandCooldownUntil = Math.max(commandCooldownUntil, Date.now() + 2200);
+      cueArmedAfterMs = Date.now() + 1400;
+      commandCooldownUntil = Math.max(commandCooldownUntil, Date.now() + 1300);
       resetPendingDoubleWord();
       cueHighLatched = false;
       if (pocketVoiceEnabled && resumeEpoch === voiceStateEpoch) {
