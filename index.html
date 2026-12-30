@@ -1855,20 +1855,41 @@ async function muatStatusSheetTerpadu() {
       if (data.minum > curAir && airEl) airEl.innerText = data.minum;
     }
 
-    // 4. Sinkron total Wiridan lintas perangkat (jika ditambah dari HP lain / Telegram)
+    // 4. Sinkron dua arah Wiridan (Istighfar & Sholawat) lintas perangkat & Telegram Cincin
     const serverWirid = Number(data.wiridTotal || 0);
-    if (serverWirid > 0) {
+    const serverIst = Number(data.wiridIstighfar || 0);
+    const serverSho = Number(data.wiridSholawat || 0);
+    const zikirHadir = Array.isArray(data.rows) && data.rows.some((r) => /(zikir|dzikir|wirid)/i.test(String(r.kegiatan || "")) && String(r.status || "").toUpperCase() === "HADIR");
+    const targetIst = Math.max(serverIst, (zikirHadir || serverWirid >= 1000) ? 1000 : 0);
+    const targetSho = Math.max(serverSho, (zikirHadir || serverWirid >= 1000) ? 1000 : 0);
+    if (serverWirid > 0 || targetIst > 0 || targetSho > 0) {
       const stW = loadFullWiridState();
       const tk = todayWiridKey();
       if (!stW.daily[tk]) stW.daily[tk] = { total: 0, byId: {} };
-      if (serverWirid > Number(stW.daily[tk].total || 0)) {
-        const diff = serverWirid - Number(stW.daily[tk].total || 0);
-        stW.daily[tk].total = serverWirid;
-        const activeW = stW.wirids.find((x) => x.id === stW.activeId) || stW.wirids[0];
-        if (activeW) {
-          activeW.count = Number(activeW.count || 0) + diff;
-          stW.daily[tk].byId[activeW.id] = Number(stW.daily[tk].byId[activeW.id] || 0) + diff;
-        }
+      let changedW = false;
+      const istObj = stW.wirids.find((x) => /istigh/i.test(x.id) || /istigh/i.test(x.label));
+      const shoObj = stW.wirids.find((x) => /sh[ao]law/i.test(x.id) || /sh[ao]law/i.test(x.label));
+      if (istObj && targetIst > Number(stW.daily[tk].byId[istObj.id] || 0)) {
+        stW.daily[tk].byId[istObj.id] = targetIst;
+        istObj.count = Math.max(Number(istObj.count || 0), targetIst);
+        changedW = true;
+      }
+      if (shoObj && targetSho > Number(stW.daily[tk].byId[shoObj.id] || 0)) {
+        stW.daily[tk].byId[shoObj.id] = targetSho;
+        shoObj.count = Math.max(Number(shoObj.count || 0), targetSho);
+        changedW = true;
+      }
+      const nextDailyTotal = Math.max(
+        Number(stW.daily[tk].total || 0),
+        serverWirid,
+        Number((istObj && stW.daily[tk].byId[istObj.id]) || 0),
+        Number((shoObj && stW.daily[tk].byId[shoObj.id]) || 0)
+      );
+      if (nextDailyTotal > Number(stW.daily[tk].total || 0)) {
+        stW.daily[tk].total = nextDailyTotal;
+        changedW = true;
+      }
+      if (changedW) {
         try { localStorage.setItem(WIRID_KEY, JSON.stringify(stW)); } catch {}
         segarkanKartuWiridan();
         renderInlineWiridBar();
@@ -1936,15 +1957,15 @@ function loadFullWiridState() {
   }
 }
 
-function scheduleWiridSyncDashboard(total, label) {
+function scheduleWiridSyncDashboard(total, label, istighfar = 0, sholawat = 0) {
   if (inlineWiridSyncTimer) clearTimeout(inlineWiridSyncTimer);
   inlineWiridSyncTimer = setTimeout(() => {
     fetch("/api/sync-murojaah", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "sync_wiridan", total, label }),
+      body: JSON.stringify({ action: "sync_wiridan", total, istighfar, sholawat, label }),
     }).catch(() => {});
-  }, 2500);
+  }, 1800);
 }
 
 function incrementInlineWirid(delta = 1) {
@@ -1963,7 +1984,11 @@ function incrementInlineWirid(delta = 1) {
   if (navigator.vibrate) navigator.vibrate(w.count === w.target ? [60, 40, 80] : 18);
   segarkanKartuWiridan();
   renderInlineWiridBar();
-  scheduleWiridSyncDashboard(st.daily[tk].total, w.label);
+  const istObj = st.wirids.find((x) => /istigh/i.test(x.id) || /istigh/i.test(x.label));
+  const shoObj = st.wirids.find((x) => /sh[ao]law/i.test(x.id) || /sh[ao]law/i.test(x.label));
+  const istCnt = istObj ? Number(st.daily[tk].byId[istObj.id] || istObj.count || 0) : 0;
+  const shoCnt = shoObj ? Number(st.daily[tk].byId[shoObj.id] || shoObj.count || 0) : 0;
+  scheduleWiridSyncDashboard(st.daily[tk].total, w.label, istCnt, shoCnt);
 }
 
 function switchInlineWiridType(id) {
@@ -2315,15 +2340,21 @@ document.addEventListener("DOMContentLoaded", () => {
       <button type="button" onclick="tutupModalHp()" class="text-slate-400 hover:text-slate-700 font-bold text-sm px-1">✕</button>
     </div>
     <p class="text-[11px] text-slate-600 leading-relaxed">
-      Saat ini waktu aktif di dalam aplikasi sudah <strong>otomatis tercatat</strong> ke sel <code>MENGURANGI HP</code> (<code>DASHBOARD!B9</code>) tanpa perlu input manual, lengkap dengan nasehat AI otomatis di menit <strong>60 / 90 / 120 / 180</strong>.
+      <strong>Penting:</strong> Karena aturan keamanan Android/browser, versi web saja <strong>hanya bisa menghitung</strong> waktu saat aplikasi ini sedang terbuka — <strong>belum bisa</strong> otomatis membaca TikTok, WhatsApp, Email, atau YouTube tanpa bantuan aplikasi Android.
     </p>
     <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-2.5 space-y-1.5">
-      <p class="text-[10px] font-extrabold text-indigo-800">Opsional: Hitung SEMUA Aplikasi Android (TikTok/YT/WA)</p>
-      <p class="text-[10px] text-indigo-700 leading-snug">Browser HP tidak bisa membaca aplikasi lain sendiri. Jika ingin otomatis 100%, pasang <strong>MacroDroid / Tasker</strong> lalu kirim HTTP POST ke URL ini dengan JSON <code>{"action":"sync_hp","minutes":45}</code>:</p>
+      <p class="text-[10px] font-extrabold text-indigo-800">Hitung OTOMATIS Semua Aplikasi (TikTok / WA / Email / Layar HP)</p>
+      <ol class="text-[10px] text-indigo-700 leading-snug list-decimal pl-4 space-y-0.5">
+        <li>Pasang <strong>MacroDroid</strong> (gratis di Play Store).</li>
+        <li>Trigger: <em>Regular Interval</em> setiap <strong>1 menit</strong> + Constraint: <em>Screen On</em> (atau pilih aplikasi TikTok, WA, Email, IG, YT).</li>
+        <li>Action: <em>HTTP Request (POST)</em> ke URL di bawah dengan body JSON:</li>
+      </ol>
+      <code class="block text-[9px] bg-white border border-indigo-200 rounded-lg px-2 py-1 font-mono text-indigo-900">{"action":"sync_hp","delta":1,"source":"macrodroid"}</code>
       <div class="flex items-center gap-1.5">
         <code id="hpWebhookUrlText" class="text-[9px] bg-white border border-indigo-200 rounded-lg px-2 py-1 flex-1 truncate font-mono"></code>
         <button type="button" id="btnCopyHpUrl" onclick="salinWebhookHp()" class="bg-indigo-600 text-white text-[10px] font-bold px-2.5 py-1 rounded-lg shrink-0">Salin URL</button>
       </div>
+      <p class="text-[9px] text-indigo-600 leading-snug">Otomatis terakumulasi ke <code>DASHBOARD!B9</code> &amp; Telegram memberi peringatan di menit <strong>60 / 90 / 120 / 180</strong>.</p>
     </div>
     <button type="button" onclick="syncHpKeServer(loadHpState().minutes, true)" class="w-full bg-amber-500 hover:bg-amber-600 text-white font-black text-xs py-2 rounded-xl transition">💬 Minta Nasehat HP Sekarang</button>
   </div>

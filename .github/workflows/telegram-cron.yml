@@ -14,7 +14,7 @@ on:
     - cron: '30 12 * * *'            # 19:30 WIB - Murojaah Bot malam
     - cron: '30 14 * * *'            # 21:30 WIB - Rekap lengkap + Evaluasi AI malam
     - cron: '0 17 * * *'             # 00:00 WIB - Arsip LOG_DAILY & reset STATUS RUTINITAS
-    - cron: '*/20 * * * *'             # Cek jadwal RUTINITAS & 10 slot air minum (otomatis Ramadan) tiap 20 menit 24/7
+    - cron: '*/15 * * * *'             # Cek jadwal RUTINITAS & pengingat minum aktif (otomatis Ramadan) tiap 15 menit 24/7
   workflow_dispatch:
     inputs:
       action:

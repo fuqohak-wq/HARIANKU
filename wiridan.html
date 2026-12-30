@@ -485,14 +485,59 @@
       if (wiridSyncTimer) clearTimeout(wiridSyncTimer);
       wiridSyncTimer = setTimeout(() => {
         const tk = todayKey();
-        const total = (state.daily[tk] && Number(state.daily[tk].total)) || 0;
+        const day = state.daily[tk] || { total: 0, byId: {} };
+        const total = Number(day.total) || 0;
+        const istObj = state.wirids.find((x) => /istigh/i.test(x.id) || /istigh/i.test(x.label));
+        const shoObj = state.wirids.find((x) => /sh[ao]law/i.test(x.id) || /sh[ao]law/i.test(x.label));
+        const istighfar = istObj ? Number((day.byId && day.byId[istObj.id]) || istObj.count || 0) : 0;
+        const sholawat = shoObj ? Number((day.byId && day.byId[shoObj.id]) || shoObj.count || 0) : 0;
         const w = getActiveWirid();
         fetch('/api/sync-murojaah', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'sync_wiridan', total, label: w ? w.label : 'Wiridan' }),
+          body: JSON.stringify({ action: 'sync_wiridan', total, istighfar, sholawat, label: w ? w.label : 'Wiridan' }),
         }).catch(() => {});
-      }, 2800);
+      }, 1800);
+    }
+
+    async function pullWiridFromSheet() {
+      try {
+        const res = await fetch('/api/sheet?action=status', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data || !data.ok) return;
+        const serverWirid = Number(data.wiridTotal || 0);
+        const zikirHadir = Array.isArray(data.rows) && data.rows.some((r) => /(zikir|dzikir|wirid)/i.test(String(r.kegiatan || '')) && String(r.status || '').toUpperCase() === 'HADIR');
+        const targetIst = Math.max(Number(data.wiridIstighfar || 0), (zikirHadir || serverWirid >= 1000) ? 1000 : 0);
+        const targetSho = Math.max(Number(data.wiridSholawat || 0), (zikirHadir || serverWirid >= 1000) ? 1000 : 0);
+        if (!serverWirid && !targetIst && !targetSho) return;
+        const tk = todayKey();
+        if (!state.daily[tk]) state.daily[tk] = { total: 0, byId: {} };
+        if (!state.daily[tk].byId) state.daily[tk].byId = {};
+        let changed = false;
+        const istObj = state.wirids.find((x) => /istigh/i.test(x.id) || /istigh/i.test(x.label));
+        const shoObj = state.wirids.find((x) => /sh[ao]law/i.test(x.id) || /sh[ao]law/i.test(x.label));
+        if (istObj && targetIst > Number(state.daily[tk].byId[istObj.id] || 0)) {
+          state.daily[tk].byId[istObj.id] = targetIst;
+          istObj.count = Math.max(Number(istObj.count || 0), targetIst);
+          changed = true;
+        }
+        if (shoObj && targetSho > Number(state.daily[tk].byId[shoObj.id] || 0)) {
+          state.daily[tk].byId[shoObj.id] = targetSho;
+          shoObj.count = Math.max(Number(shoObj.count || 0), targetSho);
+          changed = true;
+        }
+        const nextTotal = Math.max(Number(state.daily[tk].total || 0), serverWirid, targetIst, targetSho);
+        if (nextTotal > Number(state.daily[tk].total || 0)) {
+          state.daily[tk].total = nextTotal;
+          changed = true;
+        }
+        if (changed) {
+          saveState(false);
+          renderAll();
+          showToast('Tersinkron dari Telegram/Sheet (Istighfar & Sholawat).');
+        }
+      } catch {}
     }
 
     function saveState(shouldSync = false) {
@@ -1222,6 +1267,7 @@
 
     // Init
     renderAll();
+    pullWiridFromSheet();
     const params = new URLSearchParams(window.location.search);
     if (params.get('autoStart') === '1') {
       try {

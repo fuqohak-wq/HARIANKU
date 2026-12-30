@@ -1,6 +1,7 @@
 import { isSheetBridgeConfigured, postSheetAction } from './_lib/sheets.js';
 import {
   askGeminiCoach,
+  claimDailySlot,
   escapeMd,
   getBotToken,
   getDailyState,
@@ -273,17 +274,57 @@ export default async function handler(req, res) {
 
   if (action === 'sync_wiridan') {
     const total = Math.max(0, parseInt(body.total || 0, 10) || 0);
-    state.zikir = total;
+    const bothComplete = body.bothComplete === true;
+    const istighfar = bothComplete
+      ? Math.max(1000, parseInt(body.istighfar || 0, 10) || 0)
+      : Math.max(0, parseInt(body.istighfar || 0, 10) || 0);
+    const sholawat = bothComplete
+      ? Math.max(1000, parseInt(body.sholawat || 0, 10) || 0)
+      : Math.max(0, parseInt(body.sholawat || 0, 10) || 0);
+
+    state.wiridIstighfar = Math.max(state.wiridIstighfar || 0, istighfar);
+    state.wiridSholawat = Math.max(state.wiridSholawat || 0, sholawat);
+    state.zikir = Math.max(state.zikir || 0, total, state.wiridIstighfar, state.wiridSholawat);
+    const completedNow = state.wiridIstighfar >= 1000 || state.wiridSholawat >= 1000 || state.zikir >= 1000;
+    if (completedNow) state.done.wirid = true;
     await saveDailyState(state);
+
     const sheetRes = isSheetBridgeConfigured()
-      ? await postSheetAction('sync_wiridan', { total, label: String(body.label || 'Web').slice(0, 40) })
+      ? await postSheetAction('sync_wiridan', {
+          total: state.zikir,
+          istighfar: state.wiridIstighfar,
+          sholawat: state.wiridSholawat,
+          bothComplete,
+          label: String(body.label || 'Web').slice(0, 40),
+        })
       : null;
-    return res.status(200).json({ ok: true, action, total, sheet: sheetRes });
+
+    if (completedNow && tokUtama && body.notify !== false) {
+      const firstNotif = await claimDailySlot('wirid_done_tg');
+      if (firstNotif) {
+        await sendMsg(
+          tokUtama,
+          `📿 *Wiridan Tuntas (${timeWib()} WIB)*\n• Istighfar: *${state.wiridIstighfar.toLocaleString('id-ID')}/1.000*\n• Sholawat: *${state.wiridSholawat.toLocaleString('id-ID')}/1.000*\n✅ *ZIKIR HARIAN ➔ HADIR* (otomatis tercentang di Telegram & Sheet)`
+        );
+      }
+    }
+    return res.status(200).json({
+      ok: true,
+      action,
+      total: state.zikir,
+      istighfar: state.wiridIstighfar,
+      sholawat: state.wiridSholawat,
+      completed: completedNow,
+      sheet: sheetRes,
+    });
   }
 
   if (action === 'sync_hp') {
-    const minutes = Math.max(0, Math.round(Number(body.minutes || 0)));
-    const source = String(body.source || 'web').slice(0, 40);
+    const delta = Math.max(0, Math.round(Number(body.delta || 0)));
+    const source = String(body.source || (delta > 0 ? 'macrodroid' : 'web')).slice(0, 40);
+    const minutes = delta > 0
+      ? Math.max(0, (Number(state.hpMinutes) || 0) + delta)
+      : Math.max(Number(state.hpMinutes) || 0, Math.round(Number(body.minutes || 0)));
     state.hpMinutes = minutes;
 
     let sheetRes = null;

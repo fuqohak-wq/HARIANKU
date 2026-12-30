@@ -180,26 +180,45 @@ export default async function handler(req, res) {
       }
     }
 
-    // 2. Pengingat Air Minum 10 Gelas Otomatis (Ramadan-aware!)
+    // 2. Pengingat Air Minum 10 Gelas PROAKTIF (Ramadan-aware + ngejar ketertinggalan!)
     if ((snap.minum || 0) < 10) {
       const ram = await isRamadanNow();
       const slots = getWaterScheduleSlots(ram.active);
-      const dueWater = slots.filter((s) => {
-        const diff = nowMin - s.min;
-        return diff >= 0 && diff <= 55;
-      });
-      for (const ws of dueWater) {
-        const claimed = await claimDailySlot(`water_${ram.active ? 'ram' : 'std'}_${ws.idx}`);
-        if (claimed) {
-          const modeLabel = ram.active ? '🌙 Mode Ramadan' : '☀️ Target Siang (06:00–18:00)';
-          const wRes = await sendMsg(
-            tokUtama,
-            `🚰 *Pengingat Minum Gelas ke-${ws.idx}/10 (${ws.label} WIB)*\n${modeLabel}\nTercatat hari ini: *${snap.minum || 0}/10* gelas.`,
-            { replyMarkup: { inline_keyboard: [[{ text: '🚰 +1 Gelas Sekarang', callback_data: 'DONE_MINUM' }]] } }
-          );
-          if (!result?.ok) result = wRes;
-          sentParts.push(`water:${ws.idx}`);
-          break;
+      const inHydrationWindow = ram.active
+        ? (nowMin >= 18 * 60 + 5 || nowMin <= 4 * 60 + 20)
+        : (nowMin >= 6 * 60 && nowMin <= 18 * 60 + 15);
+      if (inHydrationWindow) {
+        const expectedCount = ram.active
+          ? slots.filter((s) => {
+              const evening = nowMin >= 18 * 60;
+              const slotEvening = s.min >= 18 * 60;
+              if (evening) return slotEvening && nowMin >= s.min;
+              return slotEvening || nowMin >= s.min;
+            }).length
+          : slots.filter((s) => nowMin >= s.min).length;
+        const curMinum = snap.minum || 0;
+        const behind = Math.max(0, expectedCount - curMinum);
+        const slotBucket = Math.floor(nowMin / 40);
+        if (behind > 0) {
+          const claimed = await claimDailySlot(`water_nudge_${ram.active ? 'ram' : 'std'}_${slotBucket}`);
+          if (claimed) {
+            const modeLabel = ram.active ? '🌙 Mode Ramadan (18:10–04:10 WIB)' : '☀️ Target Siang (06:00–18:00 WIB)';
+            const urgency = behind >= 3 ? '⚠️ *TERTINGGAL CUKUP BANYAK!*' : '💧 *Waktunya Minum!*';
+            const wRes = await sendMsg(
+              tokUtama,
+              `🚰 ${urgency} (${timeWib()} WIB)\n${modeLabel}\nProgress: *${curMinum}/10* gelas • Target jam ini: *${expectedCount}/10* _(kurang ${behind} gelas)_`,
+              {
+                replyMarkup: {
+                  inline_keyboard: [[
+                    { text: '🚰 +1 Gelas', callback_data: 'DONE_MINUM' },
+                    { text: '🚰 +2 Gelas', callback_data: 'DONE_MINUM_2' },
+                  ]],
+                },
+              }
+            );
+            if (!result?.ok) result = wRes;
+            sentParts.push(`water_nudge:${curMinum}/${expectedCount}`);
+          }
         }
       }
     }
@@ -215,10 +234,23 @@ export default async function handler(req, res) {
     if (ram.active && nowMin >= 4 * 60 + 25 && nowMin < 18 * 60) {
       result = { ok: true, skipped: 'Mode Ramadan: pengingat minum siang hari dijeda sampai waktu berbuka.' };
     } else if ((snap.minum || 0) < 10) {
+      const slots = getWaterScheduleSlots(ram.active);
+      const expectedCount = ram.active
+        ? slots.filter((s) => (nowMin >= 18 * 60 ? (s.min >= 18 * 60 && nowMin >= s.min) : (s.min >= 18 * 60 || nowMin >= s.min))).length
+        : slots.filter((s) => nowMin >= s.min).length;
+      const curMinum = snap.minum || 0;
+      const behind = Math.max(0, expectedCount - curMinum);
       result = await sendMsg(
         tokUtama,
-        `🚰 *Pengingat Minum Air (${timeWib()} WIB)*${ram.active ? '\n🌙 Mode Ramadan (di luar jam puasa)' : ''}\nProgress hari ini: *${snap.minum || 0}/10* gelas.`,
-        { replyMarkup: { inline_keyboard: [[{ text: '🚰 +1 Gelas Sekarang', callback_data: 'DONE_MINUM' }]] } }
+        `🚰 *Pengingat Minum Air (${timeWib()} WIB)*${ram.active ? '\n🌙 Mode Ramadan (di luar jam puasa)' : ''}\nProgress: *${curMinum}/10* gelas • Target jam ini: *${Math.max(1, expectedCount)}/10*${behind > 0 ? ` _(kurang ${behind} gelas!)_` : ''}`,
+        {
+          replyMarkup: {
+            inline_keyboard: [[
+              { text: '🚰 +1 Gelas', callback_data: 'DONE_MINUM' },
+              { text: '🚰 +2 Gelas', callback_data: 'DONE_MINUM_2' },
+            ]],
+          },
+        }
       );
     } else {
       result = { ok: true, skipped: 'Target minum sudah tuntas' };

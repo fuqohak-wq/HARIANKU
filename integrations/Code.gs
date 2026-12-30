@@ -33,6 +33,7 @@ const SHEET_MEMBACA_LOG = "MEMBACA_LOG";
 const SHEET_OLAHRAGA_LOG = "OLAHRAGA_LOG";
 const SHEET_MENULIS_LOG = "MENULIS_LOG";
 const SHEET_ENGLISH_LOG = "ENGLISH_LOG";
+const SHEET_WIRIDAN_LOG = "WIRIDAN_LOG";
 const SHEET_HP_LOG = "HP_LOG";
 const SHEET_TUGAS = "TUGAS";
 const SHEET_CERAMAH = "CERAMAH";
@@ -178,6 +179,45 @@ function hitungMinumHariIni(ss) {
     }
   }
   return sum;
+}
+
+function readWiridanToday(ss) {
+  const sh = ss.getSheetByName(SHEET_WIRIDAN_LOG);
+  if (!sh) return { istighfar: 0, sholawat: 0 };
+  const disp = sh.getDataRange().getDisplayValues();
+  const todayIso = fmtDate("yyyy-MM-dd");
+  const todayId = fmtDate("dd/MM/yyyy");
+  let istighfar = 0;
+  let sholawat = 0;
+  for (let i = 1; i < disp.length; i++) {
+    const tgl = String(disp[i][0] || "").trim();
+    if (tgl === todayIso || tgl === todayId) {
+      istighfar = Math.max(istighfar, Number(disp[i][1] || 0) || 0);
+      sholawat = Math.max(sholawat, Number(disp[i][2] || 0) || 0);
+    }
+  }
+  return { istighfar, sholawat };
+}
+
+function upsertWiridanLog(ss, istighfar, sholawat, total, sourceLabel) {
+  const sh = ensureLogSheet(ss, SHEET_WIRIDAN_LOG, ["Tanggal", "Istighfar", "Sholawat", "Total", "Sumber"]);
+  const todayIso = fmtDate("yyyy-MM-dd");
+  const disp = sh.getDataRange().getDisplayValues();
+  for (let i = disp.length - 1; i >= 1; i--) {
+    const tgl = String(disp[i][0] || "").trim();
+    if (tgl === todayIso) {
+      const nextIst = Math.max(Number(disp[i][1] || 0) || 0, Number(istighfar || 0) || 0);
+      const nextSho = Math.max(Number(disp[i][2] || 0) || 0, Number(sholawat || 0) || 0);
+      const nextTot = Math.max(Number(disp[i][3] || 0) || 0, Number(total || 0) || 0, Math.max(nextIst, nextSho));
+      sh.getRange(i + 1, 2, 1, 4).setValues([[nextIst, nextSho, nextTot, String(sourceLabel || "sync").slice(0, 40)]]);
+      return { istighfar: nextIst, sholawat: nextSho, total: nextTot };
+    }
+  }
+  const initIst = Math.max(0, Number(istighfar || 0) || 0);
+  const initSho = Math.max(0, Number(sholawat || 0) || 0);
+  const initTot = Math.max(0, Number(total || 0) || 0, Math.max(initIst, initSho));
+  sh.appendRow([todayIso, initIst, initSho, initTot, String(sourceLabel || "sync").slice(0, 40)]);
+  return { istighfar: initIst, sholawat: initSho, total: initTot };
 }
 
 function readRoutineChart(ss, limit) {
@@ -484,6 +524,13 @@ function doGet(e) {
     const rutinitas = getRutinitasData(ss);
     const dashboard = readDashboardSnapshot(ss);
     const minum = hitungMinumHariIni(ss);
+    const wiridToday = readWiridanToday(ss);
+    const zikirHadir = (rutinitas.rows || []).some(function (r) {
+      return /(zikir|dzikir|wirid)/i.test(r.kegiatan) && r.status === "HADIR";
+    });
+    const effIstighfar = Math.max(wiridToday.istighfar, zikirHadir ? 1000 : 0);
+    const effSholawat = Math.max(wiridToday.sholawat, zikirHadir ? 1000 : 0);
+    const effWiridTotal = Math.max(dashboard.wiridTotal, effIstighfar, effSholawat);
     const chart = readRoutineChart(ss, 30);
     const tugas = readPendingTugas(ss);
     const ceramah = readPendingCeramah(ss);
@@ -502,7 +549,9 @@ function doGet(e) {
       moodScore: dashboard.moodScore,
       moodStatus: dashboard.moodStatus,
       hpMinutes: dashboard.hpMinutes,
-      wiridTotal: dashboard.wiridTotal,
+      wiridTotal: effWiridTotal,
+      wiridIstighfar: effIstighfar,
+      wiridSholawat: effSholawat,
       kaloriMasuk: dashboard.kaloriMasuk,
       kaloriKeluar: dashboard.kaloriKeluar,
       tugasCount: tugas.length,
@@ -540,7 +589,26 @@ function doPost(e) {
       if (!sh || !rowIndex || rowIndex < 2) return jsonOut({ ok: false, error: "Row tidak valid" });
       const nama = String(sh.getRange(rowIndex, 2).getValue() || "").trim();
       sh.getRange(rowIndex, 3).setValue(statusValue);
-      return jsonOut({ ok: true, action, rowIndex, nama, status: statusValue });
+      let wiridAutoFilled = false;
+      if (statusValue === "HADIR" && /(zikir|dzikir|wirid|istighfar|sholawat|shalawat)/i.test(nama)) {
+        upsertWiridanLog(ss, 1000, 1000, 1000, "Telegram Cincin");
+        const dash = ss.getSheetByName(SHEET_DASHBOARD);
+        if (dash) {
+          const customWiridCell = prop("WIRID_CELL");
+          if (customWiridCell) {
+            writeDashboardCellSafe(dash, customWiridCell, 1000);
+          } else {
+            let wRow = findDashboardRow(dash, ["WIRID", "ZIKIR", "DZIKIR"]);
+            if (!wRow) {
+              wRow = dash.getLastRow() + 1;
+              dash.getRange(wRow, 1).setValue("WIRIDAN");
+            }
+            writeDashboardCellSafe(dash, "B" + wRow, 1000);
+          }
+        }
+        wiridAutoFilled = true;
+      }
+      return jsonOut({ ok: true, action, rowIndex, nama, status: statusValue, wiridAutoFilled });
     }
 
     if (action === "complete_tugas") {
@@ -648,13 +716,18 @@ function doPost(e) {
     }
 
     if (action === "sync_wiridan") {
-      const total = Math.max(0, parseInt(body.total || 0, 10) || 0);
+      const totalIn = Math.max(0, parseInt(body.total || 0, 10) || 0);
+      const bothComplete = body.bothComplete === true;
+      const istIn = bothComplete ? Math.max(1000, parseInt(body.istighfar || 0, 10) || 0) : Math.max(0, parseInt(body.istighfar || 0, 10) || 0);
+      const shoIn = bothComplete ? Math.max(1000, parseInt(body.sholawat || 0, 10) || 0) : Math.max(0, parseInt(body.sholawat || 0, 10) || 0);
+      const savedLog = upsertWiridanLog(ss, istIn, shoIn, totalIn, body.label || "Web");
+      const dashValue = Math.max(totalIn, savedLog.total, savedLog.istighfar, savedLog.sholawat);
       const dash = ss.getSheetByName(SHEET_DASHBOARD);
       let cellInfo = { written: false };
       if (dash) {
         const customWiridCell = prop("WIRID_CELL");
         if (customWiridCell) {
-          cellInfo = writeDashboardCellSafe(dash, customWiridCell, total);
+          cellInfo = writeDashboardCellSafe(dash, customWiridCell, dashValue);
         } else {
           let row = findDashboardRow(dash, ["WIRID", "ZIKIR", "DZIKIR"]);
           if (!row) {
@@ -662,14 +735,22 @@ function doPost(e) {
             row = dash.getLastRow() + 1;
             dash.getRange(row, 1).setValue("WIRIDAN");
           }
-          cellInfo = writeDashboardCellSafe(dash, "B" + row, total);
+          cellInfo = writeDashboardCellSafe(dash, "B" + row, dashValue);
         }
       }
       let updated = [];
-      if (total >= 1000) {
+      if (savedLog.istighfar >= 1000 || savedLog.sholawat >= 1000 || dashValue >= 1000) {
         updated = markRowsByKeywords(ss, ["zikir", "dzikir", "wirid", "sholawat", "istighfar"], "HADIR");
       }
-      return jsonOut({ ok: true, action, total, cellInfo, updated });
+      return jsonOut({
+        ok: true,
+        action,
+        total: dashValue,
+        istighfar: savedLog.istighfar,
+        sholawat: savedLog.sholawat,
+        cellInfo,
+        updated,
+      });
     }
 
     if (action === "sync_hp") {

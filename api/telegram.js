@@ -58,22 +58,51 @@ async function handleBotUtama(update, token) {
     const msgId = cb.message?.message_id;
     await answerCallback(token, cb.id, '⚡ Tercatat di Sheet!');
 
-    if (data === 'DONE_MINUM') {
+    if (data === 'DONE_MINUM' || data === 'DONE_MINUM_2') {
+      const amt = data === 'DONE_MINUM_2' ? 2 : 1;
       let total = 0;
       if (isSheetBridgeConfigured()) {
-        const res = await postSheetAction('sync_minum', { amount: 1 });
+        const res = await postSheetAction('sync_minum', { amount: amt });
         total = Number(res?.minum || 0);
       } else {
         const st = await getDailyState();
-        st.minum = (st.minum || 0) + 1;
+        st.minum = (st.minum || 0) + amt;
         total = st.minum;
         await saveDailyState(st);
       }
       if (total >= 10 && chatId && msgId) {
         await removeButtonFromMessage(token, chatId, msgId, cb.message?.reply_markup, data);
       }
-      const msg = await askGeminiCoach('Minum Air Putih', 'HADIR', `Total hari ini ${total}/10 gelas.`);
-      await sendMsg(token, `🚰 *Minum Tercatat:* *${total}/10* gelas.\n\n${msg}`, { replyMarkup: mainReplyKeyboard() });
+      const msg = await askGeminiCoach('Minum Air Putih', 'HADIR', `Total hari ini ${total}/10 gelas (+${amt}).`);
+      await sendMsg(token, `🚰 *Minum +${amt} Tercatat:* *${total}/10* gelas.\n\n${msg}`, { replyMarkup: mainReplyKeyboard() });
+      return;
+    }
+
+    if (data === 'WIRID_1000_ALL') {
+      if (chatId && msgId) {
+        await removeButtonFromMessage(token, chatId, msgId, cb.message?.reply_markup, data);
+      }
+      const st = await getDailyState();
+      st.wiridIstighfar = Math.max(st.wiridIstighfar || 0, 1000);
+      st.wiridSholawat = Math.max(st.wiridSholawat || 0, 1000);
+      st.zikir = Math.max(st.zikir || 0, 1000);
+      st.done.wirid = true;
+      await saveDailyState(st);
+      if (isSheetBridgeConfigured()) {
+        await postSheetAction('sync_wiridan', {
+          istighfar: 1000,
+          sholawat: 1000,
+          total: 1000,
+          bothComplete: true,
+          label: 'Telegram Cincin',
+        });
+      }
+      const ai = await askGeminiCoach('Wiridan Cincin (Istighfar & Sholawat 1.000)', 'HADIR', 'Keduanya otomatis tertulis 1.000 di web & ZIKIR HARIAN ➔ HADIR.');
+      await sendMsg(
+        token,
+        `📿 *Wiridan Cincin Tercatat!*\n• Istighfar: *1.000 / 1.000*\n• Sholawat: *1.000 / 1.000*\n✅ *ZIKIR HARIAN ➔ HADIR* (web otomatis ikut terisi saat dibuka)\n\n${ai}`,
+        { replyMarkup: mainReplyKeyboard() }
+      );
       return;
     }
 
@@ -106,13 +135,30 @@ async function handleBotUtama(update, token) {
         await removeButtonFromMessage(token, chatId, msgId, cb.message?.reply_markup, data);
       }
       let namaKegiatan = `Baris ${rowIndex}`;
+      let wiridAuto = false;
       if (isSheetBridgeConfigured()) {
         const res = await postSheetAction('mark_row', { rowIndex, status: 'HADIR' });
         if (res?.nama) namaKegiatan = res.nama;
+        wiridAuto = Boolean(res?.wiridAutoFilled);
       } else {
         const st = await getDailyState();
         st.done[`row_${rowIndex}`] = true;
         await saveDailyState(st);
+      }
+      if (wiridAuto || /(zikir|dzikir|wirid|istighfar|sholawat)/i.test(namaKegiatan)) {
+        const st = await getDailyState();
+        st.wiridIstighfar = Math.max(st.wiridIstighfar || 0, 1000);
+        st.wiridSholawat = Math.max(st.wiridSholawat || 0, 1000);
+        st.zikir = Math.max(st.zikir || 0, 1000);
+        st.done.wirid = true;
+        await saveDailyState(st);
+        const ai = await askGeminiCoach(namaKegiatan, 'HADIR', 'Istighfar 1.000 & Sholawat 1.000 otomatis disinkronkan ke web.');
+        await sendMsg(
+          token,
+          `✅ *${escapeMd(namaKegiatan)}* ➔ *HADIR*\n📿 *Sinkron Wiridan Cincin:* Istighfar *1.000* & Sholawat *1.000* otomatis terisi di menu Wiridan web!\n\n${ai}`,
+          { replyMarkup: mainReplyKeyboard() }
+        );
+        return;
       }
       const ai = await askGeminiCoach(namaKegiatan, 'HADIR');
       await sendMsg(token, `✅ *${escapeMd(namaKegiatan)}* ➔ *HADIR*\n\n${ai}`, { replyMarkup: mainReplyKeyboard() });
@@ -156,10 +202,16 @@ async function handleBotUtama(update, token) {
   }
   if (low === '/wirid' || low === 'wirid' || low === 'wiridan' || text === '📿 WIRID') {
     const snap = await getLiveSnapshot();
+    const ist = Math.max(snap.wiridIstighfar || 0, snap.zikirDone ? 1000 : 0);
+    const sho = Math.max(snap.wiridSholawat || 0, snap.zikirDone ? 1000 : 0);
     await sendMsg(
       token,
-      `📿 *WIRIDAN HARI INI*\nTotal tercatat di Sheet: *${Number(snap.wiridTotal || 0).toLocaleString('id-ID')} / 1.000*\n\nKirim angka (mis. \`100\`) untuk menambah langsung ke Sheet.`,
-      { replyMarkup: mainReplyKeyboard() }
+      `📿 *WIRIDAN HARI INI*\n• Istighfar: *${ist.toLocaleString('id-ID')} / 1.000*\n• Sholawat: *${sho.toLocaleString('id-ID')} / 1.000*\n\nPakai wiridan cincin? Tekan tombol di bawah agar **web & RUTINITAS** otomatis tertulis *1.000* keduanya, atau kirim angka (mis. \`100\` / \`1000\`):`,
+      {
+        replyMarkup: {
+          inline_keyboard: [[{ text: '📿 Selesai Cincin: 1.000 Istighfar & Sholawat', callback_data: 'WIRID_1000_ALL' }]],
+        },
+      }
     );
     return;
   }
@@ -213,15 +265,31 @@ async function handleBotUtama(update, token) {
   if (/^\d{1,5}$/.test(text)) {
     const n = parseInt(text, 10);
     const snap = await getLiveSnapshot();
-    const base = snap.fromSheet ? (snap.wiridTotal || 0) : ((await getDailyState()).zikir || 0);
-    const nextTotal = base + n;
     const st = await getDailyState();
+    const base = snap.fromSheet ? (snap.wiridTotal || 0) : (st.zikir || 0);
+    const nextTotal = n >= 1000 ? Math.max(base, n) : (base + n);
+    const bothDone = n >= 1000 || nextTotal >= 1000;
+    const nextIst = bothDone ? Math.max(st.wiridIstighfar || 0, snap.wiridIstighfar || 0, 1000) : Math.max(st.wiridIstighfar || 0, nextTotal);
+    const nextSho = bothDone ? Math.max(st.wiridSholawat || 0, snap.wiridSholawat || 0, 1000) : (st.wiridSholawat || 0);
     st.zikir = nextTotal;
+    st.wiridIstighfar = nextIst;
+    st.wiridSholawat = nextSho;
+    if (bothDone) st.done.wirid = true;
     await saveDailyState(st);
     if (isSheetBridgeConfigured()) {
-      await postSheetAction('sync_wiridan', { total: nextTotal, label: 'Telegram' });
+      await postSheetAction('sync_wiridan', {
+        istighfar: nextIst,
+        sholawat: nextSho,
+        total: nextTotal,
+        bothComplete: bothDone,
+        label: 'Telegram',
+      });
     }
-    await sendMsg(token, `📿 Wiridan/Zikir tercatat: *${nextTotal.toLocaleString('id-ID')}/1.000*${nextTotal >= 1000 ? ' ✅ Tuntas!' : ''}`, { replyMarkup: mainReplyKeyboard() });
+    await sendMsg(
+      token,
+      `📿 *Wiridan Tercatat!*\n• Istighfar: *${nextIst.toLocaleString('id-ID')}/1.000*\n• Sholawat: *${nextSho.toLocaleString('id-ID')}/1.000*${bothDone ? '\n✅ *ZIKIR HARIAN ➔ HADIR* & otomatis sinkron ke menu Wiridan web!' : ''}`,
+      { replyMarkup: mainReplyKeyboard() }
+    );
     return;
   }
   await sendMenuUtama(token, 'Perintah aktif: `/menu`, `/rekap`, `/nasehat`, `/agenda`, `/hp`, `/wirid`, `/ramadan`, `minum`, `english`, `tafsir ...`, atau kirim angka wirid.');
