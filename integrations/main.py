@@ -2,9 +2,10 @@ import os
 import re
 import json
 import shutil
+import subprocess
 import time
 import difflib
-import urllib.parse
+from collections import Counter, defaultdict
 import requests
 import uvicorn
 from fastapi import FastAPI, UploadFile, File, BackgroundTasks, Form
@@ -26,9 +27,11 @@ GSCRIPT_URL = os.environ.get(
     "GSCRIPT_URL",
     "https://script.google.com/macros/s/AKfycbzFmHspd31V3Kh1W3dO9x4ncQ81v-2y_04UdUpnKqttF3xLE6tBpfVx1wTI2eO5-12y/exec",
 )
-# Opsional: isi env var ROUTINE_SYNC_URL di Hugging Face Space ke https://<domain-vercel>/api/sync-murojaah
 ROUTINE_SYNC_URL = os.environ.get("ROUTINE_SYNC_URL", "").strip()
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "").strip()
+
 CHUNKS_DIR = "temp_chunks"
+MUSHAF_CACHE_PATH = "mushaf_cache_v3.json"
 os.makedirs(CHUNKS_DIR, exist_ok=True)
 
 SURAH_NAMES_ID = {
@@ -53,62 +56,23 @@ SURAH_NAMES_ID = {
     109: "Al-Kafirun", 110: "An-Nasr", 111: "Al-Lahab", 112: "Al-Ikhlas", 113: "Al-Falaq", 114: "An-Nas",
 }
 
-_AYAH_CACHE = {}
-
-SYSTEM_INSTRUCTION = (
-    "Anda adalah Guru Tahfidz Al-Qur'an (Muqri) senior yang sangat teliti, objektif, dan ANTI-HALUSINASI.\n"
-    "Tugas Anda: Memverifikasi akurasi hafalan audio pengguna terhadap Mushaf Utsmani (Riwayat Hafs 'an 'Asim) "
-    "dari DETIK PERTAMA hingga DETIK TERAKHIR rekaman.\n\n"
-    "ATURAN ANTI-HALUSINASI & PRESISI CAKUPAN (WAJIB):\n"
-    "1. JANGAN MENEBAK / MENGARANG! Dengarkan dulu kata demi kata di 20 detik PERTAMA dan 20 detik TERAKHIR audio.\n"
-    "2. Tulis transkrip mentah apa adanya dari 8-14 kata pertama di detik 00:00-00:20 (`transkrip_awal_arab`), beberapa kata "
-    "di tengah (`transkrip_tengah_arab`), dan 1 ayat terakhir di akhir rekaman (`transkrip_akhir_arab`) SEBELUM menentukan surah/ayat.\n"
-    "3. Nama surah & nomor ayat AWAL (`mulai_surah_nomor`, `mulai_ayat`) dan AKHIR (`akhir_surah_nomor`, `akhir_ayat`) "
-    "WAJIB 100% cocok secara berurutan dengan Mushaf (urutan awal TIDAK BOLEH melampaui akhir, dan dalam satu rekaman "
-    "tidak mungkin melompat lebih dari 3 surah!).\n"
-    "4. Sertakan `mulai_ayat_arab_mushaf` dan `akhir_ayat_arab_mushaf` secara utuh sesuai Mushaf Utsmani.\n"
-    "5. Jika di awal atau akhir ada sedikit suara kurang jelas tetapi sebagian besar bacaan Al-Qur'an jelas terdengar, tetap isi `audio_clear: true` dengan rentang ayat yang paling yakin dan periksa SEMUA koreksian dari awal sampai akhir. Hanya isi `audio_clear: false` jika benar-benar hening atau tidak ada bacaan Al-Qur'an.\n\n"
-    "PRINSIP PENILAIAN HAFALAN:\n"
-    "1. FILTER CERDAS NON-AL-QUR'AN (WAJIB!): Rekaman ini direkam sambil beraktivitas sehari-hari. ABAIKAN TOTAL semua suara di luar bacaan Al-Qur'an: "
-    "obrolan/percakapan pengguna dengan orang lain (Bahasa Indonesia/Jawa/Inggris/dll.), sapaan, menjawab telepon, tertawa, batuk, suara anak/keluarga, "
-    "suara TV/kendaraan/lingkungan, atau jeda panjang. JANGAN PERNAH memasukkan ucapan non-Al-Qur'an ke `koreksi`, dan JANGAN menandai `audio_clear: false` "
-    "hanya karena ada obrolan/aktivitas di sela bacaan — tetap saring dan nilai bagian bacaan Al-Qur'annya saja!\n"
-    "2. SELF-CORRECTION (ISLAH): Jika pembaca salah ucap/ragu lalu mengulang dan pengulangannya BENAR, abaikan.\n"
-    "3. TAKRIR & NAFAS: Jika mengulang potongan benar untuk menguatkan hafalan atau mengambil nafas, abaikan.\n"
-    "4. YANG MASUK `koreksi` (HANYA KESALAHAN MURNI SAAT MEMBACA AL-QUR'AN YANG TIDAK DIPERBAIKI):\n"
-    "   - Salah ucap kata/lafaz Al-Qur'an lalu lanjut tanpa membenarkan.\n"
-    "   - Mengurangi/menambah kata atau huruf Al-Qur'an dan tidak diperbaiki.\n"
-    "   - Melompati ayat/bagian ayat lalu langsung lanjut tanpa kembali.\n"
-    "   - Salah menyambung ujung ayat (mutasyabihat) lalu lanjut tanpa sadar.\n"
-    "5. ABAIKAN: Kesalahan tajwid, mad, harakat ringan (jika tidak mengubah kata), makhraj, tasbih ayat sajdah.\n\n"
-    "WAJIB BALAS HANYA DALAM FORMAT JSON VALID (TANPA MARKDOWN):\n"
-    "{\n"
-    '  "audio_clear": true,\n'
-    '  "alasan_tidak_jelas": "",\n'
-    '  "transkrip_awal_arab": "6-12 kata pertama yang benar-benar terdengar",\n'
-    '  "transkrip_tengah_arab": "potongan kata di pertengahan audio",\n'
-    '  "transkrip_akhir_arab": "1 ayat terakhir yang benar-benar terdengar",\n'
-    '  "mulai_surah_nomor": 7,\n'
-    '  "mulai_surah_nama": "Al-A\'raf",\n'
-    '  "mulai_ayat": 151,\n'
-    '  "mulai_ayat_arab_mushaf": "teks lengkap ayat awal sesuai Mushaf Utsmani",\n'
-    '  "akhir_surah_nomor": 7,\n'
-    '  "akhir_surah_nama": "Al-A\'raf",\n'
-    '  "akhir_ayat": 163,\n'
-    '  "akhir_ayat_arab_mushaf": "teks lengkap ayat akhir sesuai Mushaf Utsmani",\n'
-    '  "koreksi": [\n'
-    "    {\n"
-    '      "surah_nomor": 7,\n'
-    '      "surah_nama": "Al-A\'raf",\n'
-    '      "ayat": 155,\n'
-    '      "menit": "03:19",\n'
-    '      "jenis": "salah_kata",\n'
-    '      "potongan_salah_arab": "hanya potongan kata yang salah & tidak diperbaiki",\n'
-    '      "ayat_benar_mushaf_arab": "teks Arab satu ayat utuh lengkap sesuai Mushaf Utsmani"\n'
-    "    }\n"
-    "  ]\n"
-    "}\n"
+# Prompt MURNI TRANSKRIPSI ARAB (TIDAK meminta AI menebak nomor surah/ayat!)
+TRANSCRIBE_SYSTEM_PROMPT = (
+    "Anda adalah mesin transkripsi (speech-to-text) khusus bacaan Al-Qur'an.\n"
+    "Tugas SATU-SATUNYA: ketik ulang kata-kata Arab yang BENAR-BENAR diucapkan pembaca secara APA ADANYA "
+    "(verbatim, termasuk jika pembaca salah ucap, melompat, atau mengulang kata).\n"
+    "ATURAN KETAT:\n"
+    "1. JANGAN PERNAH memperbaiki bacaan pembaca ke versi Mushaf jika ia memang salah ucap — tulis persis apa yang terdengar!\n"
+    "2. JANGAN menulis nomor surah, nomor ayat, penjelasan, atau teks Latin/Indonesia/terjemahan.\n"
+    "3. ABAIKAN obrolan harian (Bahasa Indonesia/Jawa/Inggris), sapaan, batuk, tertawa, TV, atau suara orang lain di latar.\n"
+    "4. Gunakan penanda waktu kasar per ~15-30 detik dengan format baris: `[MM:SS] teks arab yang terdengar`.\n"
+    "5. Jika benar-benar tidak ada bacaan Al-Qur'an sama sekali di potongan audio ini, balas persis: KOSONG"
 )
+
+_MUSHAF_VERSES = []         # list of dicts: {idx, surah, ayah, name, uthmani, clean, norm, words}
+_TRIGRAM_INDEX = None       # dict: "w1 w2 w3" -> list of verse idx
+_BIGRAM_INDEX = None        # dict: "w1 w2" -> list of verse idx
+_LAST_VERSE_IDX = None      # anchor posisi bacaan terakhir untuk kontinuitas antar segmen
 
 
 def normalisasi_arab(teks: str) -> str:
@@ -130,442 +94,471 @@ def buang_bismillah_awal(teks_norm: str) -> str:
     return teks_norm
 
 
-def kemiripan_teks_arab(a: str, b: str) -> float:
-    na = buang_bismillah_awal(normalisasi_arab(a))
-    nb = buang_bismillah_awal(normalisasi_arab(b))
-    if not na or not nb:
-        return 0.0
-    if na == nb:
-        return 1.0
-    if (len(na) >= 8 and na in nb) or (len(nb) >= 8 and nb in na):
-        return 1.0
-    rasio_seq = difflib.SequenceMatcher(None, na, nb).ratio()
-    kata_a = set(na.split())
-    kata_b = set(nb.split())
-    if not kata_a or not kata_b:
-        return rasio_seq
-    pendek = kata_a if len(kata_a) <= len(kata_b) else kata_b
-    panjang = kata_b if len(kata_a) <= len(kata_b) else kata_a
-    if len(pendek) >= 2:
-        irisan = len(pendek & panjang) / len(pendek)
-        return max(rasio_seq, irisan * 0.92)
-    return rasio_seq
+def load_full_mushaf():
+    """Muat & indeks seluruh 6.236 ayat Al-Qur'an secara deterministik (cache lokal JSON)."""
+    global _MUSHAF_VERSES, _TRIGRAM_INDEX, _BIGRAM_INDEX
+    if _MUSHAF_VERSES and _TRIGRAM_INDEX is not None:
+        return True
 
+    raw_data = None
+    if os.path.exists(MUSHAF_CACHE_PATH):
+        try:
+            with open(MUSHAF_CACHE_PATH, "r", encoding="utf-8") as f:
+                raw_data = json.load(f)
+        except Exception:
+            raw_data = None
 
-def ambil_ayat_mushaf(surah_no: int, ayah_no: int):
-    try:
-        s = int(surah_no)
-        a = int(ayah_no)
-    except (TypeError, ValueError):
-        return None
-    if s < 1 or s > 114 or a < 1:
-        return False
-
-    key = f"{s}:{a}"
-    if key in _AYAH_CACHE:
-        return _AYAH_CACHE[key]
-
-    try:
-        url = f"https://api.alquran.cloud/v1/ayah/{s}:{a}/editions/quran-uthmani,quran-simple-clean"
-        resp = requests.get(url, timeout=8)
-        if resp.status_code == 404:
-            _AYAH_CACHE[key] = False
+    if not raw_data:
+        try:
+            print("📥 Mengunduh Mushaf lengkap (6.236 ayat) untuk indeks deterministik...")
+            r_clean = requests.get("https://api.alquran.cloud/v1/quran/quran-simple-clean", timeout=30)
+            r_uth = requests.get("https://api.alquran.cloud/v1/quran/quran-uthmani", timeout=30)
+            r_clean.raise_for_status()
+            r_uth.raise_for_status()
+            surahs_clean = r_clean.json()["data"]["surahs"]
+            surahs_uth = r_uth.json()["data"]["surahs"]
+            raw_data = []
+            for sc, su in zip(surahs_clean, surahs_uth):
+                s_no = int(sc["number"])
+                s_name = SURAH_NAMES_ID.get(s_no, sc.get("englishName", f"Surah {s_no}"))
+                for ac, au in zip(sc["ayahs"], su["ayahs"]):
+                    a_no = int(ac["numberInSurah"])
+                    clean_txt = ac["text"].strip()
+                    uth_txt = au["text"].strip()
+                    norm_txt = normalisasi_arab(clean_txt)
+                    # Buang basmalah dari awal ayat pertama selain Al-Fatihah agar tidak mengganggu pencarian
+                    if s_no not in (1, 9) and a_no == 1:
+                        norm_txt = buang_bismillah_awal(norm_txt)
+                    raw_data.append({
+                        "s": s_no,
+                        "a": a_no,
+                        "name": s_name,
+                        "u": uth_txt,
+                        "c": clean_txt,
+                        "n": norm_txt,
+                    })
+            with open(MUSHAF_CACHE_PATH, "w", encoding="utf-8") as f:
+                json.dump(raw_data, f, ensure_ascii=False)
+            print(f"✅ Cache Mushaf tersimpan ({len(raw_data)} ayat).")
+        except Exception as e:
+            print(f"⚠️ Gagal mengunduh Mushaf lengkap: {e}")
             return False
-        if resp.status_code != 200:
-            return None
-        payload = resp.json()
-        data_list = payload.get("data") or []
-        if not isinstance(data_list, list) or len(data_list) < 1:
-            return None
-        uthmani = data_list[0].get("text", "").strip()
-        simple_clean = data_list[1].get("text", uthmani).strip() if len(data_list) >= 2 else uthmani
-        surah_info = data_list[0].get("surah") or {}
-        if a > int(surah_info.get("numberOfAyahs", 999)):
-            _AYAH_CACHE[key] = False
-            return False
-        info = {
-            "surah_no": s,
-            "ayah_no": a,
-            "surah_name": SURAH_NAMES_ID.get(s, surah_info.get("englishName", f"Surah {s}")),
-            "uthmani": uthmani,
-            "simple_clean": simple_clean,
-        }
-        _AYAH_CACHE[key] = info
-        return info
-    except Exception as e:
-        print(f"⚠️ Gagal verifikasi Mushaf {key}: {e}")
-        return None
 
+    verses = []
+    tri = defaultdict(list)
+    bi = defaultdict(list)
+    for idx, item in enumerate(raw_data):
+        words = item["n"].split()
+        verses.append({
+            "idx": idx,
+            "surah": item["s"],
+            "ayah": item["a"],
+            "name": item["name"],
+            "uthmani": item["u"],
+            "clean": item["c"],
+            "norm": item["n"],
+            "words": words,
+        })
+        seen_t = set()
+        for i in range(len(words) - 2):
+            g = f"{words[i]} {words[i+1]} {words[i+2]}"
+            if g not in seen_t:
+                tri[g].append(idx)
+                seen_t.add(g)
+        seen_b = set()
+        for i in range(len(words) - 1):
+            g = f"{words[i]} {words[i+1]}"
+            if g not in seen_b:
+                bi[g].append(idx)
+                seen_b.add(g)
 
-def is_rentang_mushaf_valid(m_s: int, m_a: int, a_s: int, a_a: int, max_surah_jump: int = 3) -> bool:
-    """Pastikan urutan (mulai -> akhir) benar dan tidak melompat surah secara tidak masuk akal."""
-    try:
-        ms, ma, as_, aa = int(m_s), int(m_a), int(a_s), int(a_a)
-    except (TypeError, ValueError):
-        return False
-    if ms < 1 or ms > 114 or as_ < 1 or as_ > 114 or ma < 1 or aa < 1:
-        return False
-    if ms > as_:
-        return False
-    if ms == as_ and ma > aa:
-        return False
-    if (as_ - ms) > max_surah_jump:
-        return False
+    _MUSHAF_VERSES = verses
+    _TRIGRAM_INDEX = tri
+    _BIGRAM_INDEX = bi
     return True
 
 
-def kemiripan_pencarian_ketat(query_norm: str, ayah_text: str) -> float:
-    """Skor ketat anti-mutasyabihat: cegah ayat panjang surah lain lolos hanya karena 3-4 kata mirip."""
-    nq = buang_bismillah_awal(normalisasi_arab(query_norm))
-    na = buang_bismillah_awal(normalisasi_arab(ayah_text))
-    if not nq or not na:
-        return 0.0
-    if nq == na:
-        return 1.0
-    q_words = nq.split()
-    a_words = na.split()
-    if not q_words or not a_words:
-        return 0.0
-    # Jika frasa berurutan panjang (>= 24 karakter & >= 4 kata) muncul utuh di ayat
-    if len(nq) >= 24 and len(q_words) >= 4 and nq in na:
-        return 0.96
-    seq_ratio = difflib.SequenceMatcher(None, nq, na).ratio()
-    # Hitung irisan token terhadap kedua sisi (mencegah frasa pendek menang di ayat raksasa)
-    q_set = set(q_words)
-    a_set = set(a_words)
-    common = len(q_set & a_set)
-    prec = common / len(q_set)
-    rec = common / len(a_set)
-    # Jika panjang mirip, SequenceMatcher + F1; jika ayat jauh lebih panjang, tuntut prec tinggi
-    f1 = (2 * prec * rec / (prec + rec)) if (prec + rec) > 0 else 0.0
-    if len(a_words) > len(q_words) * 2.5:
-        return min(0.88, prec * 0.72 + seq_ratio * 0.28)
-    return max(seq_ratio, f1 * 0.95)
+def parse_surah_hint_numbers(surah_hint: str):
+    if not surah_hint:
+        return set()
+    low = surah_hint.lower()
+    hits = set()
+    for no, nm in SURAH_NAMES_ID.items():
+        if nm.lower() in low or re.search(rf"\b{no}\b", low):
+            hits.add(no)
+    return hits
 
 
-def cari_ayat_dari_transkrip(
-    transkrip_arab: str,
-    target_surah_hint: int = None,
-    min_surah: int = None,
-    max_surah: int = None,
-    max_ayah_in_max_surah: int = None,
-):
+def format_mmss(total_sec: float) -> str:
+    s = max(0, int(round(total_sec)))
+    return f"{s // 60:02d}:{s % 60:02d}"
+
+
+def split_audio_ffmpeg(file_path: str, chunk_sec: int = 120, overlap_sec: int = 10):
+    """Potong audio menjadi bagian pendek ~2 menit (overlap 10 dtk) bila ffmpeg tersedia."""
+    if not shutil.which("ffmpeg"):
+        return [(file_path, 0, False)]
+
+    out_dir = f"{file_path}_parts"
+    os.makedirs(out_dir, exist_ok=True)
+    # Cek durasi via ffprobe
+    dur_sec = 0.0
+    if shutil.which("ffprobe"):
+        try:
+            res = subprocess.run(
+                [
+                    "ffprobe", "-v", "error", "-show_entries", "format=duration",
+                    "-of", "default=noprint_wrappers=1:nokey=1", file_path,
+                ],
+                capture_output=True, text=True, timeout=15,
+            )
+            dur_sec = float((res.stdout or "0").strip())
+        except Exception:
+            dur_sec = 0.0
+
+    if dur_sec > 0 and dur_sec <= chunk_sec + 25:
+        return [(file_path, 0, False)]
+
+    # Jika durasi tidak terbaca, tetap potong via segment muxer
+    if dur_sec <= 0:
+        pattern = os.path.join(out_dir, "part_%03d.mp3")
+        try:
+            subprocess.run(
+                [
+                    "ffmpeg", "-y", "-i", file_path, "-vn", "-ac", "1", "-ar", "16000",
+                    "-b:a", "48k", "-f", "segment", "-segment_time", str(chunk_sec),
+                    pattern,
+                ],
+                capture_output=True, timeout=120, check=True,
+            )
+            files = sorted(f for f in os.listdir(out_dir) if f.startswith("part_") and f.endswith(".mp3"))
+            if files:
+                return [(os.path.join(out_dir, f), i * chunk_sec, True) for i, f in enumerate(files)]
+        except Exception as e:
+            print(f"⚠️ ffmpeg segment gagal, pakai file utuh: {e}")
+        return [(file_path, 0, False)]
+
+    parts = []
+    start = 0
+    idx = 0
+    step = max(30, chunk_sec - overlap_sec)
+    while start < dur_sec:
+        length = min(chunk_sec, dur_sec - start)
+        if length < 3:
+            break
+        out_p = os.path.join(out_dir, f"part_{idx:03d}.mp3")
+        try:
+            subprocess.run(
+                [
+                    "ffmpeg", "-y", "-ss", str(start), "-t", str(length), "-i", file_path,
+                    "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", out_p,
+                ],
+                capture_output=True, timeout=60, check=True,
+            )
+            if os.path.exists(out_p) and os.path.getsize(out_p) > 1024:
+                parts.append((out_p, start, True))
+        except Exception as e:
+            print(f"⚠️ Gagal potong bagian {idx}: {e}")
+        if start + length >= dur_sec:
+            break
+        start += step
+        idx += 1
+
+    return parts if parts else [(file_path, 0, False)]
+
+
+def transcribe_with_groq(audio_path: str):
+    """Opsional super-cepat & akurat bila GROQ_API_KEY diisi di Hugging Face Secrets."""
+    if not GROQ_API_KEY:
+        return None
+    try:
+        with open(audio_path, "rb") as f:
+            resp = requests.post(
+                "https://api.groq.com/openai/v1/audio/transcriptions",
+                headers={"Authorization": f"Bearer {GROQ_API_KEY}"},
+                files={"file": (os.path.basename(audio_path), f)},
+                data={
+                    "model": "whisper-large-v3-turbo",
+                    "language": "ar",
+                    "response_format": "verbose_json",
+                    "temperature": "0",
+                },
+                timeout=90,
+            )
+        if resp.status_code != 200:
+            print(f"⚠️ Groq Whisper HTTP {resp.status_code}: {resp.text[:200]}")
+            return None
+        segs = resp.json().get("segments") or []
+        out = []
+        for sg in segs:
+            txt = (sg.get("text") or "").strip()
+            sec = float(sg.get("start") or 0)
+            if txt:
+                out.append((sec, txt))
+        if not out:
+            raw_t = (resp.json().get("text") or "").strip()
+            if raw_t:
+                out.append((0.0, raw_t))
+        return out
+    except Exception as e:
+        print(f"⚠️ Gangguan Groq Whisper: {e}")
+        return None
+
+
+def parse_timestamped_lines(raw_text: str, offset_sec: float):
+    cleaned = (raw_text or "").strip()
+    if not cleaned or cleaned.upper() == "KOSONG":
+        return []
+    entries = []
+    for line in cleaned.splitlines():
+        ln = line.strip()
+        if not ln or ln.upper() == "KOSONG":
+            continue
+        m = re.match(r"^\[?(\d{1,2}):(\d{2})\]?\s*[-:]?\s*(.+)$", ln)
+        if m:
+            sec = offset_sec + int(m.group(1)) * 60 + int(m.group(2))
+            txt = m.group(3).strip()
+        else:
+            sec = offset_sec
+            txt = ln
+        if len(normalisasi_arab(txt)) >= 2:
+            entries.append((sec, txt))
+    return entries
+
+
+def transcribe_chunk_gemini(client, audio_path: str, offset_sec: float):
+    uploaded_file = None
+    try:
+        uploaded_file = client.files.upload(file=audio_path)
+        while uploaded_file.state.name == "PROCESSING":
+            time.sleep(1.5)
+            uploaded_file = client.files.get(name=uploaded_file.name)
+        if uploaded_file.state.name == "FAILED":
+            raise ValueError("Upload audio gagal di server Gemini.")
+
+        resp = client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=[
+                uploaded_file,
+                "Transkripsikan secara verbatim seluruh bacaan Al-Qur'an dalam audio ini ke teks Arab apa adanya dengan format [MM:SS] teks arab. Abaikan obrolan non-Al-Qur'an.",
+            ],
+            config=types.GenerateContentConfig(
+                system_instruction=TRANSCRIBE_SYSTEM_PROMPT,
+                temperature=0.0,
+                max_output_tokens=4096,
+            ),
+        )
+        return parse_timestamped_lines(resp.text or "", offset_sec)
+    finally:
+        if uploaded_file is not None:
+            try:
+                client.files.delete(name=uploaded_file.name)
+            except Exception:
+                pass
+
+
+def build_word_timeline(entries):
+    """Ubah list (sec, teks) menjadi list token (norm_word, sec) dengan deduplikasi overlap."""
+    tokens = []
+    for sec, txt in entries:
+        words = normalisasi_arab(txt).split()
+        if not words:
+            continue
+        # Buang overlap 3-8 kata yang sama persis dengan ujung potongan sebelumnya
+        if len(tokens) >= 4 and len(words) >= 4:
+            prev_tail = [t[0] for t in tokens[-18:]]
+            matched_ov = 0
+            max_k = min(10, len(prev_tail), len(words))
+            for k in range(max_k, 3, -1):
+                if prev_tail[-k:] == words[:k]:
+                    matched_ov = k
+                    break
+            if matched_ov > 0:
+                words = words[matched_ov:]
+        for w in words:
+            tokens.append((w, sec))
+    return tokens
+
+
+def score_verse_candidates(words, anchor_idx=None, hint_surahs=None):
+    """Cari seluruh kandidat ayat dari n-gram 3-kata & 2-kata + bonus kontinuitas."""
+    votes = Counter()
+    for i in range(len(words) - 2):
+        g3 = f"{words[i]} {words[i+1]} {words[i+2]}"
+        hits = _TRIGRAM_INDEX.get(g3)
+        if hits and len(hits) <= 25:
+            weight = 3.2 if len(hits) <= 3 else 1.8
+            for v_idx in hits:
+                votes[v_idx] += weight
+
+    if not votes:
+        for i in range(len(words) - 1):
+            g2 = f"{words[i]} {words[i+1]}"
+            hits = _BIGRAM_INDEX.get(g2)
+            if hits and len(hits) <= 15:
+                for v_idx in hits:
+                    votes[v_idx] += 0.9
+
+    if not votes:
+        return []
+
+    scored = []
+    for v_idx, base in votes.items():
+        bonus = 0.0
+        v = _MUSHAF_VERSES[v_idx]
+        if anchor_idx is not None:
+            dist = v_idx - anchor_idx
+            if 0 <= dist <= 120:
+                bonus += 4.0
+            elif -15 <= dist < 0:
+                bonus += 1.5
+        if hint_surahs and v["surah"] in hint_surahs:
+            bonus += 3.5
+        scored.append((base + bonus, base, v_idx))
+    scored.sort(reverse=True)
+    return scored
+
+
+def align_transcript_to_mushaf(tokens, hint_surahs=None):
     """
-    Mencari posisi surah & ayat asli dari transkrip Arab mentah lewat api.alquran.cloud/v1/search.
-    Dibatasi rentang surah [min_surah .. max_surah] & urutan ayat agar TIDAK PERNAH lompat
-    ke surah mutasyabihat yang salah (seperti Al-Qasas 43 s/d An-Nahl 64).
+    Inti ANTI-HALUSINASI:
+    Menyandingkan transkrip kata Arab mentah langsung ke 6.236 ayat Mushaf asli.
+    Menentukan ayat awal, ayat akhir, dan koreksi kata-demi-kata secara DETERMINISTIK!
     """
-    norm = buang_bismillah_awal(normalisasi_arab(transkrip_arab))
-    words = norm.split()
+    global _LAST_VERSE_IDX
+    words = [t[0] for t in tokens]
     if len(words) < 4:
         return None
 
-    queries = []
-    if len(words) >= 7:
-        queries.append(" ".join(words[:7]))
-    if len(words) >= 5:
-        queries.append(" ".join(words[:5]))
-        queries.append(" ".join(words[-5:]))
-    if len(words) >= 4 and len(queries) == 0:
-        queries.append(" ".join(words[:4]))
-
-    # Hanya izinkan scope "all" jika memang tidak ada batas rentang sama sekali (mis. mencari ayat akhir pertama kali)
-    if target_surah_hint and 1 <= int(target_surah_hint) <= 114:
-        surah_scope = str(int(target_surah_hint))
-    elif min_surah is not None or max_surah is not None:
+    # 1. Kelompokkan kandidat ayat menjadi cluster berurutan (mencegah loncat ke surah mutasyabihat!)
+    scored = score_verse_candidates(words, anchor_idx=_LAST_VERSE_IDX, hint_surahs=hint_surahs)
+    if not scored:
         return None
-    else:
-        surah_scope = "all"
 
-    best = None
-    best_score = 0.0
-    min_req = 0.64 if surah_scope != "all" else 0.78
+    top_v_idxs = [x[2] for x in scored[:40]]
+    top_v_idxs.sort()
+    clusters = []
+    for v_idx in top_v_idxs:
+        if not clusters or v_idx - clusters[-1][-1] > 20:
+            clusters.append([v_idx])
+        else:
+            clusters[-1].append(v_idx)
 
-    for q in queries:
-        try:
-            enc = urllib.parse.quote(q)
-            url = f"https://api.alquran.cloud/v1/search/{enc}/{surah_scope}/quran-simple-clean"
-            resp = requests.get(url, timeout=8)
-            if resp.status_code != 200:
+    # Pilih cluster dengan akumulasi skor tertinggi
+    score_map = {x[2]: x[0] for x in scored}
+    best_cluster = max(clusters, key=lambda c: sum(score_map.get(i, 0) for i in c))
+    first_hit = best_cluster[0]
+    last_hit = best_cluster[-1]
+
+    # Perluas sedikit batas kiri & kanan agar ayat awal/akhir yang sedikit terpotong tetap tercakup
+    win_start = max(0, first_hit - 3)
+    win_end = min(len(_MUSHAF_VERSES) - 1, last_hit + 5)
+
+    # Bangun deretan kata Mushaf dalam window kandidat beserta pemetaan (verse_idx)
+    mushaf_words = []
+    mushaf_v_map = []
+    for v_idx in range(win_start, win_end + 1):
+        vw = _MUSHAF_VERSES[v_idx]["words"]
+        mushaf_words.extend(vw)
+        mushaf_v_map.extend([v_idx] * len(vw))
+
+    if not mushaf_words:
+        return None
+
+    # 2. SequenceMatcher kata-demi-kata antara TRANSKRIP vs MUSHAF
+    sm = difflib.SequenceMatcher(None, mushaf_words, words, autojunk=False)
+    blocks = [b for b in sm.get_matching_blocks() if b.size >= 2]
+    if not blocks:
+        return None
+
+    matched_v_start = mushaf_v_map[blocks[0].a]
+    matched_v_end = mushaf_v_map[blocks[-1].a + blocks[-1].size - 1]
+    if matched_v_end < matched_v_start:
+        return None
+
+    # Hitung rasio kecocokan total agar tidak memaksakan audio bising menjadi ayat acak
+    matched_count = sum(b.size for b in blocks)
+    if matched_count < 5 or (matched_count / max(1, len(words))) < 0.18:
+        return None
+
+    # Potong ulang Mushaf hanya ke rentang yang benar-benar dibaca [matched_v_start .. matched_v_end]
+    rec_m_words = []
+    rec_m_vmap = []
+    for v_idx in range(matched_v_start, matched_v_end + 1):
+        vw = _MUSHAF_VERSES[v_idx]["words"]
+        rec_m_words.extend(vw)
+        rec_m_vmap.extend([v_idx] * len(vw))
+
+    sm_final = difflib.SequenceMatcher(None, rec_m_words, words, autojunk=False)
+    opcodes = sm_final.get_opcodes()
+
+    # 3. Ekstrak koreksi NYATA (salah kata, kata hilang, atau ayat terlewat)
+    # Abaikan: islah (kata benar muncul tepat setelahnya), takrir (ulangan kata benar), atau selisih ejaan tipis
+    koreksi_by_verse = {}
+    for tag, i1, i2, j1, j2 in opcodes:
+        if tag == "equal":
+            continue
+        # Abaikan tambahan/obrolan di awal atau akhir di luar rentang ayat
+        if i1 == 0 and tag == "insert":
+            continue
+        if i2 == len(rec_m_words) and tag == "insert":
+            continue
+
+        expected_slice = rec_m_words[i1:i2]
+        spoken_slice = words[j1:j2]
+
+        if tag == "replace":
+            exp_txt = " ".join(expected_slice)
+            spk_txt = " ".join(spoken_slice)
+            # Abaikan beda ejaan tipis (mis. alif kecil / hamzah / ya)
+            if difflib.SequenceMatcher(None, exp_txt, spk_txt).ratio() >= 0.78:
                 continue
-            matches = (resp.json().get("data") or {}).get("matches") or []
-            for m in matches[:10]:
-                s = (m.get("surah") or {}).get("number")
-                a = m.get("numberInSurah")
-                txt = m.get("text", "")
-                if not s or not a:
-                    continue
-                si, ai = int(s), int(a)
-                if min_surah is not None and si < int(min_surah):
-                    continue
-                if max_surah is not None and si > int(max_surah):
-                    continue
-                if max_surah is not None and max_ayah_in_max_surah is not None and si == int(max_surah) and ai > int(max_ayah_in_max_surah):
-                    continue
-                sc = kemiripan_pencarian_ketat(norm, txt)
-                if sc > best_score:
-                    best_score = sc
-                    best = (si, ai, sc)
-            if best_score >= 0.85:
-                break
-        except Exception as e:
-            print(f"⚠️ Gagal cari Mushaf '{q}': {e}")
-
-    if best and best[2] >= min_req:
-        return ambil_ayat_mushaf(best[0], best[1])
-    return None
-
-
-def parse_json_gemini(raw_text: str):
-    cleaned = (raw_text or "").strip()
-    cleaned = re.sub(r'^```(?:json)?\s*', '', cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r'\s*```$', '', cleaned)
-    try:
-        return json.loads(cleaned)
-    except Exception:
-        match = re.search(r'\{[\s\S]*\}', cleaned)
-        if match:
-            try:
-                return json.loads(match.group(0))
-            except Exception:
-                return None
-    return None
-
-
-def verifikasi_dan_format_hasil(data: dict):
-    """
-    Memvalidasi klaim AI untuk AYAT AWAL, AYAT AKHIR, URUTAN SURAH, dan SETIAP KOREKSI
-    terhadap Mushaf Utsmani asli. Dilengkapi auto-koreksi via pencarian teks Arab.
-    """
-    if not isinstance(data, dict):
-        return None, True, "Respon AI tidak berbentuk JSON valid."
-
-    if not data.get("audio_clear", True):
-        alasan = data.get("alasan_tidak_jelas") or "Audio terlalu bising, pendek, atau bacaan kurang jelas."
-        teks = (
-            "🏁 AYAT TERAKHIR YANG BENAR-BENAR DIBACA DAN JANGAN NGARANG: Perlu Verifikasi Audio\n"
-            f"({alasan})\n\n"
-            "=========================================\n"
-            "📖 CAKUPAN BACAAN:\n"
-            "Tidak teridentifikasi secara pasti\n\n"
-            "=========================================\n"
-            "⚠️ DETAIL KOREKSI (TEKS ARAB):\n"
-            "=========================================\n"
-            "Belum dapat dipastikan - silakan rekam ulang di tempat lebih jelas"
-        )
-        return teks, False, ""
-
-    transkrip_awal = (data.get("transkrip_awal_arab") or "").strip()
-    transkrip_akhir = (data.get("transkrip_akhir_arab") or "").strip()
-
-    mulai_no = data.get("mulai_surah_nomor")
-    mulai_ayat = data.get("mulai_ayat")
-    mulai_nama = (data.get("mulai_surah_nama") or "").strip()
-    mulai_arab_ai = (data.get("mulai_ayat_arab_mushaf") or "").strip()
-
-    akhir_no = data.get("akhir_surah_nomor")
-    akhir_ayat = data.get("akhir_ayat")
-    akhir_nama = (data.get("akhir_surah_nama") or "").strip()
-    akhir_arab_ai = (data.get("akhir_ayat_arab_mushaf") or "").strip()
-
-    # 1. VERIFIKASI KETAT AYAT AKHIR (+ auto-cari jika meleset)
-    mushaf_akhir = ambil_ayat_mushaf(akhir_no, akhir_ayat)
-    if mushaf_akhir:
-        skor_ai = kemiripan_teks_arab(akhir_arab_ai, mushaf_akhir["simple_clean"]) if akhir_arab_ai else 0.0
-        skor_audio = kemiripan_teks_arab(transkrip_akhir, mushaf_akhir["simple_clean"]) if transkrip_akhir else 0.0
-        if skor_ai < 0.55 or (len(normalisasi_arab(transkrip_akhir)) >= 10 and skor_audio < 0.45):
-            # Coba auto-rescue dari transkrip akhir audio
-            rescued_end = cari_ayat_dari_transkrip(transkrip_akhir)
-            if rescued_end:
-                print(f"🔧 Auto-koreksi akhir: {akhir_no}:{akhir_ayat} -> {rescued_end['surah_no']}:{rescued_end['ayah_no']}")
-                mushaf_akhir = rescued_end
-                akhir_no = rescued_end["surah_no"]
-                akhir_ayat = rescued_end["ayah_no"]
-            else:
-                return (
-                    None,
-                    True,
-                    (
-                        f"Klaim akhir {mushaf_akhir['surah_name']} Ayat {akhir_ayat} TIDAK cocok dengan Mushaf "
-                        f"(skor_ai={skor_ai:.2f}, skor_audio={skor_audio:.2f})."
-                    ),
-                )
-    elif mushaf_akhir is False:
-        rescued_end = cari_ayat_dari_transkrip(transkrip_akhir)
-        if rescued_end:
-            mushaf_akhir = rescued_end
-            akhir_no = rescued_end["surah_no"]
-            akhir_ayat = rescued_end["ayah_no"]
-        else:
-            return None, True, f"Nomor surat/ayat akhir ({akhir_no}:{akhir_ayat}) tidak ada di Al-Qur'an."
-
-    if mushaf_akhir:
-        akhir_nama = mushaf_akhir["surah_name"]
-        akhir_arab_final = mushaf_akhir["uthmani"]
-        akhir_no = mushaf_akhir["surah_no"]
-        akhir_ayat = mushaf_akhir["ayah_no"]
-    else:
-        try:
-            akhir_nama = SURAH_NAMES_ID.get(int(akhir_no), akhir_nama)
-        except Exception:
-            pass
-        akhir_arab_final = akhir_arab_ai or transkrip_akhir
-
-    # 2. VERIFIKASI KETAT AYAT AWAL (WAJIB <= akhir & selisih <= 3 surah!)
-    transkrip_tengah = (data.get("transkrip_tengah_arab") or "").strip()
-    mushaf_mulai = ambil_ayat_mushaf(mulai_no, mulai_ayat)
-    perlu_cari_awal = False
-    if mushaf_mulai is False:
-        perlu_cari_awal = True
-    elif mushaf_mulai:
-        skor_mulai_ai = kemiripan_teks_arab(mulai_arab_ai, mushaf_mulai["simple_clean"]) if mulai_arab_ai else 0.70
-        skor_mulai_audio = kemiripan_teks_arab(transkrip_awal, mushaf_mulai["simple_clean"]) if transkrip_awal else 0.70
-        rentang_ok = (
-            is_rentang_mushaf_valid(mushaf_mulai["surah_no"], mushaf_mulai["ayah_no"], mushaf_akhir["surah_no"], mushaf_akhir["ayah_no"], max_surah_jump=3)
-            if mushaf_akhir
-            else True
-        )
-        if not rentang_ok or skor_mulai_ai < 0.50 or (len(normalisasi_arab(transkrip_awal)) >= 10 and skor_mulai_audio < 0.40):
-            perlu_cari_awal = True
-    elif mushaf_akhir and not is_rentang_mushaf_valid(mulai_no, mulai_ayat, mushaf_akhir["surah_no"], mushaf_akhir["ayah_no"], max_surah_jump=3):
-        perlu_cari_awal = True
-
-    start_partial_only = False
-    if perlu_cari_awal:
-        rescued_start = None
-        if mushaf_akhir:
-            akhir_s = mushaf_akhir["surah_no"]
-            akhir_a = mushaf_akhir["ayah_no"]
-            min_s = max(1, akhir_s - 3)
-            for q_awal in [transkrip_awal, transkrip_tengah]:
-                if not q_awal or len(normalisasi_arab(q_awal).split()) < 4:
-                    continue
-                for cand_s in range(akhir_s, min_s - 1, -1):
-                    rescued_start = cari_ayat_dari_transkrip(
-                        q_awal,
-                        target_surah_hint=cand_s,
-                        min_surah=min_s,
-                        max_surah=akhir_s,
-                        max_ayah_in_max_surah=akhir_a,
-                    )
-                    if rescued_start:
-                        break
-                if rescued_start:
-                    break
-        if rescued_start and (
-            not mushaf_akhir
-            or is_rentang_mushaf_valid(rescued_start["surah_no"], rescued_start["ayah_no"], mushaf_akhir["surah_no"], mushaf_akhir["ayah_no"], max_surah_jump=3)
-        ):
-            print(f"🔧 Auto-koreksi awal: {mulai_no}:{mulai_ayat} -> {rescued_start['surah_no']}:{rescued_start['ayah_no']}")
-            mushaf_mulai = rescued_start
-            mulai_no = rescued_start["surah_no"]
-            mulai_ayat = rescued_start["ayah_no"]
-        elif mushaf_akhir:
-            # Jangan buang seluruh segmen jika ayat akhir SUDAH terverifikasi ke Mushaf!
-            start_partial_only = True
-            mulai_no = mushaf_akhir["surah_no"]
-            mulai_ayat = max(1, mushaf_akhir["ayah_no"])
-            mulai_nama = mushaf_akhir["surah_name"]
-        else:
-            return (
-                None,
-                True,
-                (
-                    f"Klaim awal ({mulai_no}:{mulai_ayat}) tidak valid atau terbalik terhadap akhir "
-                    f"({akhir_nama} Ayat {akhir_ayat}). Dengarkan ulang detik 00:00-00:20."
-                ),
-            )
-
-    if not start_partial_only and mushaf_mulai:
-        mulai_nama = mushaf_mulai["surah_name"]
-        mulai_no = mushaf_mulai["surah_no"]
-        mulai_ayat = mushaf_mulai["ayah_no"]
-    elif not start_partial_only:
-        try:
-            mulai_nama = SURAH_NAMES_ID.get(int(mulai_no), mulai_nama or akhir_nama)
-        except Exception:
-            mulai_nama = mulai_nama or akhir_nama
-
-    # 2b. HARD INVARIANT TERAKHIR: dilarang keras mengeluarkan rentang terbalik / lompat >3 surah!
-    if start_partial_only:
-        cakupan_label = f"Awal perlu dicek s/d {akhir_nama} Ayat {akhir_ayat}"
-        rentang_terverifikasi = False
-    else:
-        cakupan_label = f"{mulai_nama} Ayat {mulai_ayat} s/d {akhir_nama} Ayat {akhir_ayat}"
-        rentang_terverifikasi = is_rentang_mushaf_valid(mulai_no, mulai_ayat, akhir_no, akhir_ayat, max_surah_jump=3)
-        if not rentang_terverifikasi:
-            return (
-                None,
-                True,
-                f"Rentang {cakupan_label} tidak valid (urutan surah/ayat terbalik atau lompat >3 surah).",
-            )
-
-    # 3. VALIDASI SETIAP ITEM KOREKSI TERHADAP MUSHAF & RENTANG CAKUPAN
-    item_koreksi_valid = []
-    for item in (data.get("koreksi") or []):
-        if not isinstance(item, dict):
-            continue
-        k_s = item.get("surah_nomor")
-        k_a = item.get("ayat")
-        k_nama = (item.get("surah_nama") or "").strip()
-        k_menit = (item.get("menit") or "00:00").strip()
-        k_jenis = (item.get("jenis") or "").strip().lower()
-        k_salah = (item.get("potongan_salah_arab") or "").strip()
-        k_benar_ai = (item.get("ayat_benar_mushaf_arab") or "").strip()
-
-        if not k_salah:
-            continue
-
-        mushaf_k = ambil_ayat_mushaf(k_s, k_a)
-        if mushaf_k is False:
-            continue
-
-        # Buang koreksi nyasar yang surah/ayatnya di luar cakupan [mulai - 2 .. akhir + 2]
-        if rentang_terverifikasi:
-            try:
-                ks_i, ka_i = int(mushaf_k["surah_no"] if mushaf_k else k_s), int(mushaf_k["ayah_no"] if mushaf_k else k_a)
-                ms_i, ma_i, as_i, aa_i = int(mulai_no), int(mulai_ayat), int(akhir_no), int(akhir_ayat)
-                before_start = ks_i < ms_i or (ks_i == ms_i and ka_i < max(1, ma_i - 2))
-                after_end = ks_i > as_i or (ks_i == as_i and ka_i > aa_i + 2)
-                if before_start or after_end:
-                    print(f"🚫 Koreksi di luar cakupan dibuang: {ks_i}:{ka_i} (rentang {ms_i}:{ma_i}-{as_i}:{aa_i})")
-                    continue
-            except Exception:
-                pass
-
-        if mushaf_k:
-            if k_benar_ai and kemiripan_teks_arab(k_benar_ai, mushaf_k["simple_clean"]) < 0.55:
+            # Abaikan self-correction (islah): pembaca meralat kata benar tepat di 6 kata sesudahnya
+            lookahead = " ".join(words[j2:min(len(words), j2 + 6)])
+            if expected_slice and expected_slice[0] in lookahead.split():
                 continue
-            k_nama = mushaf_k["surah_name"]
-            k_benar_final = mushaf_k["uthmani"]
-            norm_salah = buang_bismillah_awal(normalisasi_arab(k_salah))
-            norm_benar = buang_bismillah_awal(normalisasi_arab(mushaf_k["simple_clean"]))
-        else:
-            try:
-                k_nama = SURAH_NAMES_ID.get(int(k_s), k_nama)
-            except Exception:
-                pass
-            k_benar_final = k_benar_ai
-            norm_salah = buang_bismillah_awal(normalisasi_arab(k_salah))
-            norm_benar = buang_bismillah_awal(normalisasi_arab(k_benar_final))
+            # Abaikan takrir singkat (semua kata spoken ada di sekitar mushaf sebelumnya)
+            prev_m = set(rec_m_words[max(0, i1 - 12):i1])
+            if spoken_slice and all(w in prev_m for w in spoken_slice):
+                continue
 
-        if not k_benar_final:
-            continue
+            v_idx = rec_m_vmap[min(i1, len(rec_m_vmap) - 1)]
+            sec = tokens[min(j1, len(tokens) - 1)][1]
+            if v_idx not in koreksi_by_verse:
+                koreksi_by_verse[v_idx] = (sec, spk_txt[:120], "salah_kata")
 
-        is_lompat = "lompat" in k_jenis or "melompati" in k_salah.lower() or "kurang" in k_jenis
-        if norm_salah == norm_benar:
-            continue
-        if not is_lompat and len(norm_salah) > 6 and norm_salah in norm_benar:
-            continue
+        elif tag == "delete":
+            # Hanya laporkan lompatan/kata hilang yang cukup jelas (>= 2 kata berturut-turut)
+            if len(expected_slice) < 2:
+                continue
+            # Cek apakah sebenarnya pembaca mengucapkan kata tsb sedikit sesudahnya (self-correction / takrir)
+            nearby_spoken = set(words[max(0, j1 - 8):min(len(words), j1 + 10)])
+            missing_real = [w for w in expected_slice if w not in nearby_spoken]
+            if len(missing_real) < 2:
+                continue
+            v_idx = rec_m_vmap[min(i1, len(rec_m_vmap) - 1)]
+            sec = tokens[min(j1, len(tokens) - 1)][1]
+            if v_idx not in koreksi_by_verse:
+                label = "Melompati / kurang kata: " + " ".join(expected_slice[:8])
+                koreksi_by_verse[v_idx] = (sec, label, "kurang_kata")
 
-        item_koreksi_valid.append(
-            f"● {k_nama} Ayat {k_a} (Menit {k_menit})\n{k_salah} --- {k_benar_final}"
+    v_start = _MUSHAF_VERSES[matched_v_start]
+    v_end = _MUSHAF_VERSES[matched_v_end]
+    _LAST_VERSE_IDX = matched_v_end
+
+    cakupan_label = f"{v_start['name']} Ayat {v_start['ayah']} s/d {v_end['name']} Ayat {v_end['ayah']}"
+    item_koreksi = []
+    for v_idx in sorted(koreksi_by_verse.keys()):
+        sec, salah_txt, _jenis = koreksi_by_verse[v_idx]
+        v = _MUSHAF_VERSES[v_idx]
+        item_koreksi.append(
+            f"● {v['name']} Ayat {v['ayah']} (Menit {format_mmss(sec)})\n{salah_txt} --- {v['uthmani']}"
         )
 
-    blok_koreksi = "\n\n".join(item_koreksi_valid) if item_koreksi_valid else "Lancar Sempurna"
-    hasil_final = (
-        f"🏁 AYAT TERAKHIR YANG BENAR-BENAR DIBACA DAN JANGAN NGARANG: {akhir_nama} Ayat {akhir_ayat}\n"
-        f"{akhir_arab_final}\n\n"
+    blok_koreksi = "\n\n".join(item_koreksi) if item_koreksi else "Lancar Sempurna"
+    return (
+        f"🏁 AYAT TERAKHIR YANG BENAR-BENAR DIBACA DAN JANGAN NGARANG: {v_end['name']} Ayat {v_end['ayah']}\n"
+        f"{v_end['uthmani']}\n\n"
         "=========================================\n"
         "📖 CAKUPAN BACAAN:\n"
         f"{cakupan_label}\n\n"
@@ -574,7 +567,6 @@ def verifikasi_dan_format_hasil(data: dict):
         "=========================================\n"
         f"{blok_koreksi}"
     )
-    return hasil_final, False, ""
 
 
 def sync_murojaah_ke_rutinitas(summary_text: str):
@@ -593,20 +585,20 @@ def sync_murojaah_ke_rutinitas(summary_text: str):
 
 @app.get("/")
 def read_root():
-    return {"status": "ok", "message": "Backend Murojaah Presisi v2 Aktif!"}
+    return {
+        "status": "ok",
+        "engine": "ASR + Full-Mushaf Deterministic Aligner v3",
+        "mushaf_loaded": len(_MUSHAF_VERSES),
+        "ffmpeg_available": bool(shutil.which("ffmpeg")),
+        "groq_whisper_ready": bool(GROQ_API_KEY),
+    }
 
 
-def proses_audio_gemini(file_path: str, surah_hint: str = None):
+def proses_audio_pipeline(file_path: str, surah_hint: str = None):
     keys_to_try = [
-        "GEMINI_API_KEY",
-        "GEMINI_API_KEY1",
-        "GEMINI_API_KEY2",
-        "GEMINI_API_KEY3",
-        "GEMINI_API_KEY4",
-        "GEMINI_API_KEY5",
+        "GEMINI_API_KEY", "GEMINI_API_KEY1", "GEMINI_API_KEY2",
+        "GEMINI_API_KEY3", "GEMINI_API_KEY4", "GEMINI_API_KEY5",
     ]
-    models_to_try = ["gemini-2.5-flash"]
-
     if not os.path.exists(file_path) or os.path.getsize(file_path) < 2048:
         if os.path.exists(file_path):
             try:
@@ -615,124 +607,88 @@ def proses_audio_gemini(file_path: str, surah_hint: str = None):
                 pass
         return
 
-    berhasil = False
+    mushaf_ok = load_full_mushaf()
+    parts = split_audio_ffmpeg(file_path, chunk_sec=120, overlap_sec=10)
+    all_entries = []
     last_error = None
+    transcribe_success_any = False
 
-    for key_name in keys_to_try:
-        if berhasil:
-            break
-        api_key = os.environ.get(key_name, "").strip()
-        if not api_key:
-            continue
+    try:
+        for part_path, offset_sec, is_temp in parts:
+            # 1) Coba Groq Whisper dulu (jika GROQ_API_KEY diset — paling cepat & bebas kuota Gemini!)
+            part_entries = transcribe_with_groq(part_path)
+            if part_entries is not None:
+                transcribe_success_any = True
+                all_entries.extend([(offset_sec + s, t) for s, t in part_entries])
+                continue
 
-        try:
-            client = genai.Client(api_key=api_key)
-        except Exception as e:
-            print(f"Gagal inisialisasi Client pada {key_name}: {e}")
-            continue
-
-        for model_name in models_to_try:
-            if berhasil:
-                break
-            uploaded_file = None
-            try:
-                uploaded_file = client.files.upload(file=file_path)
-                while uploaded_file.state.name == "PROCESSING":
-                    time.sleep(2)
-                    uploaded_file = client.files.get(name=uploaded_file.name)
-
-                if uploaded_file.state.name == "FAILED":
-                    raise ValueError("Gagal memproses unggahan file audio di server Gemini.")
-
-                konteks_surah = f"\n🎯 Acuan Opsional Pengguna: {surah_hint}" if surah_hint else ""
-                prompt_dasar = (
-                    "Simak rekaman audio ini dari detik pertama hingga detik terakhir secara sangat teliti. "
-                    "Transkripsikan dulu bunyi Arab mentah di awal, tengah, dan akhir rekaman sebelum menamai surah/ayat. "
-                    "Pastikan mulai_surah_nomor & mulai_ayat sesuai dengan suara pertama di audio, bukan tebakan. "
-                    "Jika tidak yakin atau audio tidak jelas, set audio_clear ke false."
-                    f"{konteks_surah}"
-                )
-
-                hasil_akhir = None
-                alasan_gagal_verif = ""
-
-                for percobaan in range(1, 4):
-                    prompt_kirim = prompt_dasar
-                    if percobaan == 2:
-                        prompt_kirim += (
-                            f"\n\nPERINGATAN VERIFIKASI: Jawabanmu sebelumnya ditolak karena: {alasan_gagal_verif} "
-                            "Dengarkan ulang bagian awal dan akhir audio secara lebih teliti. Pastikan urutan awal-akhir "
-                            "benar dan cocok dengan Mushaf Utsmani."
-                        )
-                    elif percobaan == 3:
-                        prompt_kirim += (
-                            f"\n\nPERCOBAAN TERAKHIR ({alasan_gagal_verif}): Fokus transkripsikan kata Arab mentah "
-                            "di 20 detik pertama, pertengahan, dan 20 detik terakhir audio secara jujur apa adanya. "
-                            "Jangan kosongkan `transkrip_awal_arab` maupun `transkrip_akhir_arab`, dan sertakan semua koreksi murni bacaan Al-Qur'an."
-                        )
-
-                    response = client.models.generate_content(
-                        model=model_name,
-                        contents=[uploaded_file, prompt_kirim],
-                        config=types.GenerateContentConfig(
-                            system_instruction=SYSTEM_INSTRUCTION,
-                            temperature=0.0,
-                            response_mime_type="application/json",
-                            max_output_tokens=4096,
-                        ),
-                    )
-
-                    data_json = parse_json_gemini(response.text)
-                    teks_valid, butuh_retry, alasan_retry = verifikasi_dan_format_hasil(data_json)
-                    if not butuh_retry and teks_valid:
-                        hasil_akhir = teks_valid
-                        break
-                    alasan_gagal_verif = alasan_retry
-
-                if not hasil_akhir:
-                    hasil_akhir = (
-                        "🏁 AYAT TERAKHIR YANG BENAR-BENAR DIBACA DAN JANGAN NGARANG: Perlu Verifikasi Manual\n"
-                        f"(Sistem menolak hasil AI karena tidak cocok dengan Mushaf: {alasan_gagal_verif})\n\n"
-                        "=========================================\n"
-                        "📖 CAKUPAN BACAAN:\n"
-                        "Tidak terverifikasi otomatis\n\n"
-                        "=========================================\n"
-                        "⚠️ DETAIL KOREKSI (TEKS ARAB):\n"
-                        "=========================================\n"
-                        "Silakan cek ulang rekaman atau ulangi pengiriman"
-                    )
-
-                requests.post(
-                    GSCRIPT_URL,
-                    json={"menit": "Sesi Murojaah Lengkap", "bacaan_saya": hasil_akhir},
-                    timeout=20,
-                )
-                sync_murojaah_ke_rutinitas(hasil_akhir)
-                berhasil = True
-
-            except Exception as e:
-                last_error = e
-                err_str = str(e)
-                print(f"⚠️ Gangguan pada {key_name} [{model_name}]: {err_str}")
-                if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+            # 2) Fallback: Gemini MURNI TRANSKRIPSI ARAB (tanpa menebak surah/ayat!)
+            part_done = False
+            for key_name in keys_to_try:
+                api_key = os.environ.get(key_name, "").strip()
+                if not api_key:
+                    continue
+                try:
+                    client = genai.Client(api_key=api_key)
+                    part_entries = transcribe_chunk_gemini(client, part_path, offset_sec)
+                    all_entries.extend(part_entries)
+                    transcribe_success_any = True
+                    part_done = True
                     break
-            finally:
-                if uploaded_file is not None:
-                    try:
-                        client.files.delete(name=uploaded_file.name)
-                    except Exception:
-                        pass
+                except Exception as e:
+                    last_error = e
+                    print(f"⚠️ Transkripsi gagal pada {key_name}: {e}")
+                    continue
+            if not part_done and last_error:
+                print(f"⚠️ Bagian {format_mmss(offset_sec)} gagal ditranskripsi.")
+    finally:
+        # Bersihkan file potongan sementara
+        for part_path, _off, is_temp in parts:
+            if is_temp and os.path.exists(part_path):
+                try:
+                    os.remove(part_path)
+                except Exception:
+                    pass
+        parts_dir = f"{file_path}_parts"
+        if os.path.isdir(parts_dir):
+            try:
+                shutil.rmtree(parts_dir)
+            except Exception:
+                pass
 
-    if not berhasil:
-        error_msg = f"Seluruh API Key & Model habis kuota / gagal diakses. Detail galat terakhir: {str(last_error)}"
+    if not transcribe_success_any:
+        error_msg = f"Seluruh mesin transkripsi gagal / kuota habis. Detail terakhir: {str(last_error)}"
+        try:
+            requests.post(GSCRIPT_URL, json={"menit": "ERROR SYSTEM", "bacaan_saya": error_msg}, timeout=20)
+        except Exception:
+            pass
+    else:
+        tokens = build_word_timeline(all_entries)
+        hint_surahs = parse_surah_hint_numbers(surah_hint)
+        hasil_akhir = align_transcript_to_mushaf(tokens, hint_surahs=hint_surahs) if (mushaf_ok and tokens) else None
+
+        if not hasil_akhir:
+            hasil_akhir = (
+                "🏁 AYAT TERAKHIR YANG BENAR-BENAR DIBACA DAN JANGAN NGARANG: Perlu Verifikasi Audio\n"
+                "(Tidak cukup kata Arab Al-Qur'an yang jelas untuk dicocokkan ke Mushaf)\n\n"
+                "=========================================\n"
+                "📖 CAKUPAN BACAAN:\n"
+                "Tidak teridentifikasi secara pasti\n\n"
+                "=========================================\n"
+                "⚠️ DETAIL KOREKSI (TEKS ARAB):\n"
+                "=========================================\n"
+                "Pastikan suara bacaan cukup dekat dengan mikrofon"
+            )
+
         try:
             requests.post(
                 GSCRIPT_URL,
-                json={"menit": "ERROR SYSTEM", "bacaan_saya": error_msg},
+                json={"menit": "Sesi Murojaah Lengkap", "bacaan_saya": hasil_akhir},
                 timeout=20,
             )
+            sync_murojaah_ke_rutinitas(hasil_akhir)
         except Exception as e:
-            print(f"Gagal mengirim log galat ke Sheets: {e}")
+            print(f"⚠️ Gagal kirim hasil ke Sheets: {e}")
 
     if os.path.exists(file_path):
         try:
@@ -779,8 +735,8 @@ async def upload_audio(
                 except Exception:
                     pass
 
-            background_tasks.add_task(proses_audio_gemini, merged_file_path, surah_hint)
-            return {"status": "success", "message": "Semua bagian berhasil diterima dan digabungkan. Proses analisis dimulai."}
+            background_tasks.add_task(proses_audio_pipeline, merged_file_path, surah_hint)
+            return {"status": "success", "message": "Semua bagian berhasil diterima dan digabungkan. Proses analisis v3 dimulai."}
         else:
             return {"status": "success", "message": f"Bagian {chunk_index + 1}/{total_chunks} berhasil disimpan."}
     else:
@@ -788,7 +744,7 @@ async def upload_audio(
         file_location = f"master_{int(time.time())}{ext}"
         with open(file_location, "wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
-        background_tasks.add_task(proses_audio_gemini, file_location, surah_hint)
+        background_tasks.add_task(proses_audio_pipeline, file_location, surah_hint)
         return {"status": "success", "message": "Berkas audio utuh berhasil diterima."}
 
 
