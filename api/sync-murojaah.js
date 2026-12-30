@@ -244,6 +244,7 @@ export default async function handler(req, res) {
   if (action === 'sync_olahraga') {
     state.done.olahraga = true;
     const kind = String(body.kind || '').toLowerCase();
+    if (kind === 'fitness') state.done.fitness = true;
     state.olahragaDetail = summary || (kind === 'sepeda' ? 'Sepedaan' : kind === 'jalan' ? 'Jalan Kaki' : 'Fitness / Gym');
     await saveDailyState(state);
     const sheetRes = isSheetBridgeConfigured()

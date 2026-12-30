@@ -376,6 +376,11 @@ async function handleBotOlahraga(update, token) {
   const utamaTok = getBotToken('utama');
 
   async function recordExercise(kind, label) {
+    const st = await getDailyState();
+    st.done.olahraga = true;
+    if (kind === 'fitness') st.done.fitness = true;
+    st.olahragaDetail = label;
+    await saveDailyState(st);
     const res = isSheetBridgeConfigured() ? await postSheetAction('sync_olahraga', { kind, detail: label }) : null;
     const names = Array.isArray(res?.updated) && res.updated.length
       ? res.updated.map((u) => u.nama).join(', ')

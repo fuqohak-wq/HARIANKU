@@ -1,5 +1,6 @@
 import { fetchSheetStatus, isSheetBridgeConfigured, postSheetAction } from './_lib/sheets.js';
 import {
+  askGeminiStrictChase,
   buildAgendaFromSnapshot,
   buildMenuKeyboardFromSnapshot,
   buildMurojaahKeyboard,
@@ -10,6 +11,7 @@ import {
   escapeMd,
   generateFullNasehatAI,
   getBotToken,
+  getDailyState,
   getLiveSnapshot,
   getPendingMurojaahRows,
   getWaterScheduleSlots,
@@ -180,13 +182,13 @@ export default async function handler(req, res) {
       }
     }
 
-    // 2. Pengingat Air Minum 10 Gelas PROAKTIF (Ramadan-aware + ngejar ketertinggalan!)
+    // 2. Pengingat Air Minum 10 Gelas AKTIF (Ramadan-aware + tetap ngejar s/d 20:30 WIB jika masih kurang dari 10!)
     if ((snap.minum || 0) < 10) {
       const ram = await isRamadanNow();
       const slots = getWaterScheduleSlots(ram.active);
       const inHydrationWindow = ram.active
         ? (nowMin >= 18 * 60 + 5 || nowMin <= 4 * 60 + 20)
-        : (nowMin >= 6 * 60 && nowMin <= 18 * 60 + 15);
+        : (nowMin >= 6 * 60 && nowMin <= 20 * 60 + 30);
       if (inHydrationWindow) {
         const expectedCount = ram.active
           ? slots.filter((s) => {
@@ -195,15 +197,17 @@ export default async function handler(req, res) {
               if (evening) return slotEvening && nowMin >= s.min;
               return slotEvening || nowMin >= s.min;
             }).length
-          : slots.filter((s) => nowMin >= s.min).length;
+          : (nowMin >= 17 * 60 + 15 ? 10 : slots.filter((s) => nowMin >= s.min).length);
         const curMinum = snap.minum || 0;
         const behind = Math.max(0, expectedCount - curMinum);
-        const slotBucket = Math.floor(nowMin / 40);
+        const slotBucket = Math.floor(nowMin / 35);
         if (behind > 0) {
           const claimed = await claimDailySlot(`water_nudge_${ram.active ? 'ram' : 'std'}_${slotBucket}`);
           if (claimed) {
-            const modeLabel = ram.active ? '🌙 Mode Ramadan (18:10–04:10 WIB)' : '☀️ Target Siang (06:00–18:00 WIB)';
-            const urgency = behind >= 3 ? '⚠️ *TERTINGGAL CUKUP BANYAK!*' : '💧 *Waktunya Minum!*';
+            const modeLabel = ram.active
+              ? '🌙 Mode Ramadan (18:10–04:10 WIB)'
+              : (nowMin >= 18 * 60 ? '🌆 Ngejar Target Malam (minum bertahap, maks 20:30)' : '☀️ Target Siang (06:00–18:00 WIB)');
+            const urgency = behind >= 3 ? '⚠️ *TERTINGGAL! SEGERA MINUM*' : '💧 *Waktunya Minum!*';
             const wRes = await sendMsg(
               tokUtama,
               `🚰 ${urgency} (${timeWib()} WIB)\n${modeLabel}\nProgress: *${curMinum}/10* gelas • Target jam ini: *${expectedCount}/10* _(kurang ${behind} gelas)_`,
@@ -223,8 +227,54 @@ export default async function handler(req, res) {
       }
     }
 
+    // 3. Kejar FITNESS terus-menerus (06:00–18:00 WIB, tiap ~50 menit) jika belum klik sudah Fitness hari ini!
+    const dayState = await getDailyState();
+    const fitnessDoneToday = Boolean(dayState.done?.fitness) || (snap.rows || []).some(
+      (r) => /(fitnes|fitness|gym)/i.test(String(r.kegiatan || '')) && r.status === 'HADIR'
+    );
+    if (!fitnessDoneToday && nowMin >= 6 * 60 && nowMin <= 18 * 60) {
+      const fitBucket = Math.floor(nowMin / 50);
+      if (await claimDailySlot(`fit_chase_${fitBucket}`)) {
+        const strictFit = await askGeminiStrictChase('fitness', snap);
+        const fitRes = await sendMsg(
+          tokOlahraga,
+          `🚨 *BELUM FITNESS! (${timeWib()} WIB)*\n\n${strictFit}\n\nSudah fitness hari ini? Klik tombol di bawah agar tidak dikejar lagi:`,
+          { replyMarkup: { inline_keyboard: buildOlahragaKeyboard() } }
+        );
+        if (!result?.ok) result = fitRes;
+        sentParts.push(`fit_chase:${fitBucket}`);
+      }
+    }
+
+    // 4. Kejar MUROJAAH terus-menerus (03:00–20:00 WIB, tiap ~55 menit) bahasa KERAS jika belum tuntas 7 juz!
+    const pendingMurChase = getPendingMurojaahRows(snap);
+    if ((!snap.fromSheet || pendingMurChase.length > 0) && nowMin >= 3 * 60 && nowMin <= 20 * 60) {
+      const murBucket = Math.floor(nowMin / 55);
+      if (await claimDailySlot(`mur_chase_${murBucket}`)) {
+        const strictMur = await askGeminiStrictChase(
+          'murojaah',
+          snap,
+          pendingMurChase.length ? `Slot tersisa: ${pendingMurChase.map((m) => m.kegiatan).slice(0, 4).join(', ')}` : ''
+        );
+        const murKb = buildMurojaahKeyboard(snap);
+        const murRes = await sendMsg(
+          tokMurojaah,
+          `🔥 *PERINGATAN KERAS MUROJAAH (${timeWib()} WIB)*\nSisa slot: *${pendingMurChase.length || 'beberapa'}* _(target 7 juz belum tuntas!)_\n\n${strictMur}`,
+          {
+            replyMarkup: {
+              inline_keyboard: murKb.length
+                ? murKb.slice(0, 6)
+                : [[{ text: '✅ 1 Slot Murojaah Selesai', callback_data: 'MUR_DONE' }]],
+            },
+          }
+        );
+        if (!result?.ok) result = murRes;
+        sentParts.push(`mur_chase:${murBucket}`);
+      }
+    }
+
     if (sentParts.length === 0) {
-      result = { ok: true, skipped: `Tidak ada jadwal/minum baru jatuh tempo di ${timeWib()} WIB` };
+      result = { ok: true, skipped: `Tidak ada jadwal/minum/kejaran baru jatuh tempo di ${timeWib()} WIB` };
     } else if (!result?.ok) {
       result = { ok: true, sentParts };
     }

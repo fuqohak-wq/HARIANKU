@@ -574,3 +574,67 @@ export async function askGeminiCoach(namaKegiatan, status, infoTambahan = '') {
       ? `Luar biasa! Disiplin menuntaskan "${namaKegiatan}" tepat waktu.`
       : `Segera tuntaskan "${namaKegiatan}" sekarang agar target harian tetap terjaga.`;
 }
+
+export async function askGeminiStrictChase(kind, snap, extraInfo = '') {
+  const apiKey = getEnv('GEMINI_API_KEY');
+  const jam = timeWib();
+
+  if (kind === 'murojaah') {
+    const sisa = getPendingMurojaahRows(snap).length;
+    const fallback = `SUDAH JAM ${jam} WIB! Masih tersisa ${sisa || 'beberapa'} slot murojaah yang BELUM dikerjakan — target 7 juz bukan hiasan! Berhenti menunda, ambil mushaf atau buka mode rekam SEKARANG juga!`;
+    if (!apiKey) return fallback;
+    const prompt = [
+      'Kamu adalah guru tahfiz yang SANGAT TEGAS, blak-blakan, keras kepala, dan tidak mau menerima alasan.',
+      `Sekarang pukul ${jam} WIB. Mas Fuqohak belum menyelesaikan target murojaah harian 7 juz (masih tersisa ${sisa || 'beberapa'} slot di jadwal RUTINITAS).`,
+      extraInfo ? `Konteks: ${extraInfo}` : '',
+      'Tulis teguran KERAS, menusuk hati, singkat, dan memerintah agar ia merasa terpaksa dan SEGERA murojaah detik ini juga. Maksimal 2-3 kalimat, Bahasa Indonesia tegas, tanpa salam lembut, tanpa kata kasar/umpatan/merendahkan agama.',
+    ].filter(Boolean).join('\n');
+    try {
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { temperature: 0.9, maxOutputTokens: 180 },
+          }),
+        }
+      );
+      const json = await resp.json();
+      const out = json?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (out && typeof out === 'string') return out.trim();
+    } catch {}
+    return fallback;
+  }
+
+  // kind === 'fitness'
+  const kalMasuk = Number(snap.kaloriMasuk || 0);
+  const kalKeluar = Number(snap.kaloriKeluar || 0);
+  const fallbackFit = `JAM ${jam} WIB DAN KAMU BELUM FITNESS! Kalori masuk sudah ${kalMasuk} kkal sementara terbakar baru ${kalKeluar} kkal — ingat riwayat asam urat & kolesterolmu! Jangan cuma duduk pegang HP, ganti baju dan bergerak SEKARANG!`;
+  if (!apiKey) return fallbackFit;
+  const promptFit = [
+    'Kamu adalah pelatih fitness pribadi yang SANGAT TEGAS, blak-blakan, dan tidak kompromi dengan rasa malas.',
+    `Sekarang pukul ${jam} WIB. Mas Fuqohak BELUM klik selesai FITNESS hari ini. Ia punya riwayat ASAM URAT & KOLESTEROL tinggi.`,
+    `Kalori masuk tercatat: ${kalMasuk} kkal. Kalori terbakar: ${kalKeluar} kkal. Pemakaian HP hari ini: ${snap.hpMinutes || 0} menit.`,
+    'Tulis peringatan tegas, menohok, singkat (maksimal 2-3 kalimat) dalam Bahasa Indonesia agar ia sadar bahaya menunda olahraga dan LANGSUNG beranjak fitness sekarang.',
+  ].join('\n');
+  try {
+    const resp = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: promptFit }] }],
+          generationConfig: { temperature: 0.9, maxOutputTokens: 180 },
+        }),
+      }
+    );
+    const json = await resp.json();
+    const out = json?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (out && typeof out === 'string') return out.trim();
+  } catch {}
+  return fallbackFit;
+}
+
