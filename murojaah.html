@@ -461,9 +461,11 @@
   const GSCRIPT_GET_URL = "https://script.google.com/macros/s/AKfycbzFmHspd31V3Kh1W3dO9x4ncQ81v-2y_04UdUpnKqttF3xLE6tBpfVx1wTI2eO5-12y/exec";
   const ROUTINE_SYNC_URL = "/api/sync-murojaah";
 
-  const SEGMENT_ROTATE_MS = 12 * 60 * 1000; // 12 menit per segmen (minim potong tengah ayat)
-  const MAX_BATCH_SOFT_MS = 15 * 60 * 1000; // maks 15 menit per upload; backend memotong cerdas di jeda napas/waqaf
-  const MIN_BATCH_MERGE_MS = 8 * 60 * 1000;
+  const SEGMENT_ROTATE_MS = 20 * 60 * 1000; // 20 menit: mulai menunggu jeda napas/waqaf (>= 0,7 dtk) sebelum memotong
+  const SEGMENT_ROTATE_HARD_MS = 25 * 60 * 1000; // batas aman 25 menit bila tanpa jeda sama sekali (tetap overlap 1,5 dtk)
+  const MAX_BATCH_SOFT_MS = 28 * 60 * 1000; // maks ~28 menit per upload (backend memotong presisi di jeda waqaf via ffmpeg)
+  const MIN_BATCH_MERGE_MS = 18 * 60 * 1000;
+  const ROTATE_WAQAF_QUIET_MS = 700; // minimal 0,7 dtk hening sebagai penanda waqaf/napas aman
   const CHUNK_SIZE = 1.5 * 1024 * 1024; // 1.5 MB per upload chunk
   const AUTO_SILENCE_MS = 10 * 1000; // 10 detik hening berturut-turut -> jeda otomatis (bila fitur diaktifkan)
   const AUTO_SILENCE_KEY = 'murojaah_auto_silence_10s';
@@ -1877,7 +1879,9 @@
         visualizerRafId = requestAnimationFrame(draw);
         if (isPocketLocked) {
           const now = Date.now();
-          if (autoSilenceToggle && autoSilenceToggle.checked && now - lastSilenceCheckAt >= 500) {
+          const curSegNow = isRecording && !isPaused ? currentSegmentBaseMs + Math.max(0, now - activeRunStartTime) : 0;
+          const needSilenceCheck = (autoSilenceToggle && autoSilenceToggle.checked) || curSegNow >= SEGMENT_ROTATE_MS;
+          if (needSilenceCheck && now - lastSilenceCheckAt >= 250) {
             lastSilenceCheckAt = now;
             processLiveFrame(true);
           }
@@ -1940,9 +1944,13 @@
 
   function rotateSegmentIfNeeded() {
     if (!isRecording || isPaused || isRotatingSegment || pauseFinalizePromise) return;
-    const activeDelta = Math.max(0, Date.now() - activeRunStartTime);
+    const nowMs = Date.now();
+    const activeDelta = Math.max(0, nowMs - activeRunStartTime);
     const currentSegMs = currentSegmentBaseMs + activeDelta;
     if (currentSegMs < SEGMENT_ROTATE_MS) return;
+    // Antara 20–25 menit: TUNGGU jeda napas/waqaf (>= 0,7 dtk) agar tidak pernah memotong tengah ayat!
+    const quietGapMs = lastVoiceAt > 0 ? Math.max(0, nowMs - lastVoiceAt) : 0;
+    if (currentSegMs < SEGMENT_ROTATE_HARD_MS && quietGapMs < ROTATE_WAQAF_QUIET_MS) return;
     if (!streamGlobal || !mediaRecorder) return;
 
     isRotatingSegment = true;
