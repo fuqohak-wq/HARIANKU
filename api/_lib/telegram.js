@@ -28,6 +28,25 @@ export function timeWib() {
   }).format(new Date());
 }
 
+export function currentWibMinutes() {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(new Date()).split(':');
+  return (parseInt(parts[0], 10) || 0) * 60 + (parseInt(parts[1], 10) || 0);
+}
+
+export function parseStartMinutes(jamRange) {
+  const m = String(jamRange || '').match(/(\d{1,2})[:.](\d{2})/);
+  if (!m) return null;
+  const h = parseInt(m[1], 10);
+  const min = parseInt(m[2], 10);
+  if (!Number.isFinite(h) || !Number.isFinite(min) || h > 23 || min > 59) return null;
+  return h * 60 + min;
+}
+
 export function getEnv(name) {
   return String(process.env[name] || '').trim();
 }
@@ -132,6 +151,105 @@ export async function saveDailyState(state) {
 
 export function isRedisConfigured() {
   return hasRedis();
+}
+
+export async function getRamadanOverride() {
+  if (!hasRedis()) return 'auto';
+  const val = await redisCmd(['GET', 'tracker:ramadan_override']);
+  return val === 'on' || val === 'off' ? val : 'auto';
+}
+
+export async function setRamadanOverride(mode) {
+  const norm = mode === 'on' || mode === 'off' ? mode : 'auto';
+  if (hasRedis()) {
+    await redisCmd(['SET', 'tracker:ramadan_override', norm]);
+  }
+  return norm;
+}
+
+export function detectHijriMonthWib() {
+  try {
+    const mStr = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', {
+      timeZone: 'Asia/Jakarta',
+      month: 'numeric',
+    }).format(new Date());
+    const n = parseInt(mStr, 10);
+    if (Number.isFinite(n) && n >= 1 && n <= 12) return n;
+  } catch {}
+  try {
+    const mStr = new Intl.DateTimeFormat('en-u-ca-islamic', {
+      timeZone: 'Asia/Jakarta',
+      month: 'numeric',
+    }).format(new Date());
+    const n = parseInt(mStr, 10);
+    if (Number.isFinite(n) && n >= 1 && n <= 12) return n;
+  } catch {}
+  return null;
+}
+
+export async function isRamadanNow() {
+  if (getEnv('FORCE_RAMADAN') === '1') return { active: true, source: 'env' };
+  const override = await getRamadanOverride();
+  if (override === 'on') return { active: true, source: 'manual_on' };
+  if (override === 'off') return { active: false, source: 'manual_off' };
+  const hijriMonth = detectHijriMonthWib();
+  return { active: hijriMonth === 9, source: 'hijri_auto', hijriMonth };
+}
+
+export function getWaterScheduleSlots(ramadanActive) {
+  if (ramadanActive) {
+    // 10 gelas di luar jam puasa (buka 18:10 s/d sebelum imsak 04:10 WIB)
+    return [
+      { idx: 1, min: 18 * 60 + 10, label: '18:10 (Buka)' },
+      { idx: 2, min: 18 * 60 + 45, label: '18:45 (Pasca Maghrib)' },
+      { idx: 3, min: 19 * 60 + 30, label: '19:30 (Sebelum Tarawih)' },
+      { idx: 4, min: 20 * 60 + 30, label: '20:30 (Pasca Isya)' },
+      { idx: 5, min: 21 * 60 + 30, label: '21:30 (Malam)' },
+      { idx: 6, min: 22 * 60 + 30, label: '22:30 (Sebelum Tidur)' },
+      { idx: 7, min: 2 * 60 + 45, label: '02:45 (Bangun Sahur)' },
+      { idx: 8, min: 3 * 60 + 15, label: '03:15 (Sahur)' },
+      { idx: 9, min: 3 * 60 + 45, label: '03:45 (Sahur)' },
+      { idx: 10, min: 4 * 60 + 10, label: '04:10 (Jelang Imsak)' },
+    ];
+  }
+  // 10 gelas di siang hari 06:00 s/d 17:15 WIB (malam lega, tidak ngompol)
+  return [
+    { idx: 1, min: 6 * 60, label: '06:00' },
+    { idx: 2, min: 7 * 60 + 15, label: '07:15' },
+    { idx: 3, min: 8 * 60 + 30, label: '08:30' },
+    { idx: 4, min: 9 * 60 + 45, label: '09:45' },
+    { idx: 5, min: 11 * 60, label: '11:00' },
+    { idx: 6, min: 12 * 60 + 15, label: '12:15' },
+    { idx: 7, min: 13 * 60 + 30, label: '13:30' },
+    { idx: 8, min: 14 * 60 + 45, label: '14:45' },
+    { idx: 9, min: 16 * 60, label: '16:00' },
+    { idx: 10, min: 17 * 60 + 15, label: '17:15' },
+  ];
+}
+
+export function getPendingMurojaahRows(snap) {
+  return (snap?.belum || []).filter((r) => /murojaah|murajaah/i.test(String(r.kegiatan || '')));
+}
+
+export function buildMurojaahKeyboard(snap) {
+  const pending = getPendingMurojaahRows(snap);
+  if (pending.length === 0) return [];
+  return pending.map((item) => {
+    const jamPrefix = item.jam ? `${item.jam.split('-')[0].trim()} ` : '';
+    return [{
+      text: `✅ ${jamPrefix}${String(item.kegiatan || 'Murojaah').slice(0, 30)}`.trim(),
+      callback_data: `MUR_ROW_${item.row}`,
+    }];
+  });
+}
+
+export function buildOlahragaKeyboard() {
+  return [
+    [{ text: '🏋️ Fitness / Gym', callback_data: 'GYM_FITNESS' }],
+    [{ text: '🚴 Sepedaan', callback_data: 'GYM_SEPEDA' }],
+    [{ text: '🚶 Jalan Kaki', callback_data: 'GYM_JALAN' }],
+    [{ text: '⏭️ Belum / Nanti', callback_data: 'GYM_SKIP' }],
+  ];
 }
 
 export function mainReplyKeyboard() {

@@ -54,6 +54,10 @@
       -webkit-user-select: none;
       pointer-events: auto;
       background: #000000;
+      height: 100dvh;
+      width: 100vw;
+      overscroll-behavior: none;
+      -webkit-touch-callout: none;
     }
     [data-pocket-btn="true"] {
       touch-action: manipulation;
@@ -190,8 +194,15 @@
       </div>
 
       <!-- CATATAN MODE KHUSYU: KONTROL KETUK SAJA (TANPA PERINTAH SUARA) -->
-      <div class="bg-emerald-50/70 border border-emerald-200/80 rounded-xl px-3.5 py-2.5 text-xs text-emerald-900 leading-relaxed">
-        <strong>🌿 Mode Khusyu (Ketuk Saja):</strong> Kontrol rekaman cukup dengan tombol <strong>Jeda / Lanjutkan</strong> (atau ketuk 2x di Mode Saku). Jika terdengar obrolan, suara orang lain, atau aktivitas harian di sela bacaan, biarkan saja — <strong>AI otomatis menyaring</strong> dan hanya mengoreksi bacaan Al-Qur'an Anda.
+      <div class="bg-emerald-50/70 border border-emerald-200/80 rounded-xl px-3.5 py-2.5 text-xs text-emerald-900 leading-relaxed space-y-2">
+        <p><strong>🌿 Mode Khusyu (Ketuk Saja):</strong> Kontrol rekaman cukup dengan tombol <strong>Jeda / Lanjutkan</strong> (atau ketuk 2x di Mode Saku). Jika terdengar obrolan, suara orang lain, atau aktivitas harian di sela bacaan, biarkan saja — <strong>AI otomatis menyaring</strong> dan hanya mengoreksi bacaan Al-Qur'an Anda.</p>
+        <label class="flex items-center justify-between gap-2 pt-2 border-t border-emerald-200/70 cursor-pointer select-none">
+          <span class="text-[11px] font-semibold text-emerald-900">
+            ⏸️ Auto-Jeda Hening (&gt;10 detik sunyi)
+            <span id="autoSilenceStatus" class="block font-normal text-[10px] text-emerald-700/90">Opsional: hanya mendeteksi sunyi total (bukan membedakan obrolan vs ngaji).</span>
+          </span>
+          <input id="autoSilenceToggle" type="checkbox" class="w-4 h-4 accent-emerald-600 shrink-0" />
+        </label>
       </div>
 
       <!-- INDIKATOR PROGRESS BAR PENGIRIMAN -->
@@ -344,7 +355,7 @@
             Kotak Arsip Rekaman
             <span id="archiveCountBadge" class="bg-amber-100 text-amber-800 text-xs font-bold px-2.5 py-0.5 rounded-full">0 Hari Ini • 0 Total</span>
           </h2>
-          <p class="text-xs text-gray-400">Setiap selesai merekam otomatis masuk sini (±10 menit/bagian, aman &amp; berurutan). Bisa diputar, disimpan, atau dikirim ulang jika error.</p>
+          <p class="text-xs text-gray-400">Setiap selesai merekam otomatis masuk sini (±7 menit/bagian agar koreksi AI lebih utuh &amp; berurutan). Bisa diputar, disimpan, atau dikirim ulang jika error.</p>
         </div>
       </div>
       <button id="closeArchiveModalBtn" type="button" class="bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold px-4 py-2 rounded-xl transition text-xs sm:text-sm flex items-center gap-1.5 shadow-sm">
@@ -392,6 +403,9 @@
       </div>
       <p id="pocketUnlockHint" class="text-[11px] font-mono text-slate-700 text-center">
         Tahan layar 7 detik untuk membuka
+      </p>
+      <p class="text-[9px] font-mono text-slate-800 text-center leading-snug">
+        Tip HP/Tablet: aktifkan "Sematkan Layar / Screen Pinning" Android bila ingin tombol Home &amp; Back 100% terkunci.
       </p>
     </div>
   </div>
@@ -447,10 +461,12 @@
   const GSCRIPT_GET_URL = "https://script.google.com/macros/s/AKfycbzFmHspd31V3Kh1W3dO9x4ncQ81v-2y_04UdUpnKqttF3xLE6tBpfVx1wTI2eO5-12y/exec";
   const ROUTINE_SYNC_URL = "/api/sync-murojaah";
 
-  const SEGMENT_ROTATE_MS = 10 * 60 * 1000; // 10 menit per segmen (aman RAM HP & AI tidak terpotong)
-  const MAX_BATCH_SOFT_MS = 12 * 60 * 1000; // maks 12 menit per file upload agar AI tidak timeout/drop ekor
-  const MIN_BATCH_MERGE_MS = 7 * 60 * 1000;
+  const SEGMENT_ROTATE_MS = 7 * 60 * 1000; // 7 menit per segmen (lebih tajam, minim ayat hilang & minim gagal verifikasi AI)
+  const MAX_BATCH_SOFT_MS = 9 * 60 * 1000; // maks 9 menit per file upload agar AI tidak timeout/drop tengah ayat
+  const MIN_BATCH_MERGE_MS = 5 * 60 * 1000;
   const CHUNK_SIZE = 1.5 * 1024 * 1024; // 1.5 MB per upload chunk
+  const AUTO_SILENCE_MS = 10 * 1000; // 10 detik hening berturut-turut -> jeda otomatis (bila fitur diaktifkan)
+  const AUTO_SILENCE_KEY = 'murojaah_auto_silence_10s';
 
   // ========================================================================
   // DOM REFERENCES
@@ -1661,6 +1677,8 @@
     if (navigator.vibrate) navigator.vibrate([60, 40, 60]);
     pocketLockScreen.classList.add('hidden');
     document.body.style.overflow = '';
+    document.body.style.overscrollBehavior = '';
+    document.documentElement.style.overscrollBehavior = '';
     if (!wasFullscreenBeforeLock) await keluarLayarPenuh();
     mintaWakeLockPermanen();
   }
@@ -1685,6 +1703,7 @@
   }
 
   pocketLockScreen.addEventListener('pointerdown', (e) => {
+    if (isPocketLocked && !sedangFullscreen()) masukLayarPenuh();
     if (e.target.closest('[data-pocket-btn="true"]')) return;
     startPocketUnlockHold(e.clientX, e.clientY);
   });
@@ -1708,7 +1727,10 @@
     perbaruiStatusPocketLock();
     pocketLockScreen.classList.remove('hidden');
     document.body.style.overflow = 'hidden';
+    document.body.style.overscrollBehavior = 'none';
+    document.documentElement.style.overscrollBehavior = 'none';
     await masukLayarPenuh();
+    try { if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('portrait'); } catch {}
   });
 
   if (unlockPocketBtn) {
@@ -1766,9 +1788,26 @@
       const bufferLength = analyser.frequencyBinCount;
       const dataArray = new Uint8Array(bufferLength);
       const timeData = new Float32Array(analyser.fftSize);
+      const autoSilenceToggle = document.getElementById('autoSilenceToggle');
+      const autoSilenceStatus = document.getElementById('autoSilenceStatus');
+      if (autoSilenceToggle && !autoSilenceToggle.dataset.bound) {
+        autoSilenceToggle.dataset.bound = '1';
+        autoSilenceToggle.checked = localStorage.getItem(AUTO_SILENCE_KEY) === '1';
+        autoSilenceToggle.addEventListener('change', () => {
+          localStorage.setItem(AUTO_SILENCE_KEY, autoSilenceToggle.checked ? '1' : '0');
+          lastVoiceAt = Date.now();
+          if (autoSilenceStatus) {
+            autoSilenceStatus.textContent = autoSilenceToggle.checked
+              ? 'Aktif: jeda otomatis jika hening total >10 detik.'
+              : 'Opsional: hanya mendeteksi sunyi total (bukan membedakan obrolan vs ngaji).';
+          }
+        });
+      }
       let baselineDb = -52;
+      let lastVoiceAt = Date.now();
+      let lastSilenceCheckAt = 0;
 
-      function processLiveFrame() {
+      function processLiveFrame(skipUi) {
         analyser.getByteFrequencyData(dataArray);
         analyser.getFloatTimeDomainData(timeData);
 
@@ -1785,12 +1824,37 @@
         for (let i = 0; i < bufferLength; i++) total += dataArray[i];
         const pct = Math.min(Math.round(((total / bufferLength) / 128) * 100), 100);
         const meterPct = Math.min(100, Math.round(Math.max(pct, (relDb / 24) * 100)));
+
+        const nowMs = Date.now();
+        if (meterPct > 6 || relDb >= 5) {
+          lastVoiceAt = nowMs;
+        } else if (
+          autoSilenceToggle &&
+          autoSilenceToggle.checked &&
+          isRecording &&
+          !isPaused &&
+          !isRotatingSegment &&
+          nowMs - lastVoiceAt >= AUTO_SILENCE_MS
+        ) {
+          lastVoiceAt = nowMs;
+          if (typeof navigator.vibrate === 'function') navigator.vibrate([80, 60, 80]);
+          if (autoSilenceStatus) autoSilenceStatus.textContent = '⏸️ Otomatis dijeda karena hening >10 detik.';
+          if (pauseBtn) pauseBtn.click();
+          return;
+        }
+
+        if (skipUi) return;
         volumeBar.style.width = `${meterPct}%`;
         if (meterPct > 6) {
           volumeLabel.textContent = `🎤 Mic Menangkap Suara (${meterPct}%)`;
           volumeBar.className = 'bg-emerald-500 h-full transition-all duration-75';
         } else {
-          volumeLabel.textContent = '💤 Sunyi.. Dekatkan Suara';
+          const quietSec = autoSilenceToggle && autoSilenceToggle.checked && isRecording && !isPaused
+            ? Math.min(10, Math.floor((nowMs - lastVoiceAt) / 1000))
+            : 0;
+          volumeLabel.textContent = quietSec >= 3
+            ? `💤 Hening ${quietSec}/10 dtk...`
+            : '💤 Sunyi.. Dekatkan Suara';
           volumeBar.className = 'bg-gray-300 h-full transition-all duration-75';
         }
       }
@@ -1811,8 +1875,15 @@
           return;
         }
         visualizerRafId = requestAnimationFrame(draw);
-        if (isPocketLocked) return;
-        processLiveFrame();
+        if (isPocketLocked) {
+          const now = Date.now();
+          if (autoSilenceToggle && autoSilenceToggle.checked && now - lastSilenceCheckAt >= 500) {
+            lastSilenceCheckAt = now;
+            processLiveFrame(true);
+          }
+          return;
+        }
+        processLiveFrame(false);
       }
       draw();
     } catch {}

@@ -32,6 +32,7 @@ const SHEET_MUROJAAH_LOG = "MUROJAAH_LOG";
 const SHEET_MEMBACA_LOG = "MEMBACA_LOG";
 const SHEET_OLAHRAGA_LOG = "OLAHRAGA_LOG";
 const SHEET_MENULIS_LOG = "MENULIS_LOG";
+const SHEET_ENGLISH_LOG = "ENGLISH_LOG";
 const SHEET_HP_LOG = "HP_LOG";
 const SHEET_TUGAS = "TUGAS";
 const SHEET_CERAMAH = "CERAMAH";
@@ -344,6 +345,97 @@ function markRowsByKeywords(ss, keywords, statusValue) {
   return updated;
 }
 
+function parseStartMinGS(jamStr) {
+  const m = String(jamStr || "").match(/(\d{1,2})[:.](\d{2})/);
+  if (!m) return null;
+  const h = parseInt(m[1], 10);
+  const min = parseInt(m[2], 10);
+  if (!isFinite(h) || !isFinite(min) || h > 23 || min > 59) return null;
+  return h * 60 + min;
+}
+
+function nowWibMinGS() {
+  const parts = fmtDate("HH:mm").split(":");
+  return (parseInt(parts[0], 10) || 0) * 60 + (parseInt(parts[1], 10) || 0);
+}
+
+/**
+ * Tandai HANYA 1 baris RUTINITAS: baris specificRow jika dikirim,
+ * atau 1 baris BELUM yang paling dekat dengan jam sekarang.
+ */
+function markSingleNextRowByKeywords(ss, keywords, statusValue, specificRow, excludeKeywords) {
+  const sh = ss.getSheetByName(SHEET_RUTINITAS);
+  if (!sh) return { updated: [], remaining: 0 };
+  const vals = sh.getDataRange().getValues();
+  const excludes = Array.isArray(excludeKeywords) ? excludeKeywords : [];
+  const pendingMatches = [];
+
+  for (let i = 1; i < vals.length; i++) {
+    const rowIdx = i + 1;
+    const jam = String(vals[i][0] || "").trim();
+    const nama = String(vals[i][1] || "").trim();
+    const status = String(vals[i][2] || "").trim().toUpperCase();
+    const low = nama.toLowerCase();
+    if (!low) continue;
+    const hit = keywords.some(function (kw) { return low.indexOf(kw) !== -1; });
+    const excluded = excludes.some(function (kw) { return low.indexOf(kw) !== -1; });
+    if (!hit || excluded) continue;
+
+    if (specificRow && rowIdx === specificRow) {
+      sh.getRange(rowIdx, 3).setValue(statusValue);
+      // Hitung sisa baris cocok yang belum HADIR
+      let rem = 0;
+      for (let j = 1; j < vals.length; j++) {
+        const jRow = j + 1;
+        const jLow = String(vals[j][1] || "").trim().toLowerCase();
+        const jStat = jRow === specificRow ? statusValue : String(vals[j][2] || "").trim().toUpperCase();
+        const jHit = keywords.some(function (kw) { return jLow.indexOf(kw) !== -1; });
+        const jExc = excludes.some(function (kw) { return jLow.indexOf(kw) !== -1; });
+        if (jHit && !jExc && jStat !== "HADIR") rem++;
+      }
+      return { updated: [{ row: rowIdx, jam: jam, nama: nama }], remaining: rem };
+    }
+
+    if (status !== "HADIR") {
+      pendingMatches.push({ row: rowIdx, jam: jam, nama: nama, startMin: parseStartMinGS(jam) });
+    }
+  }
+
+  if (specificRow && specificRow >= 2) {
+    // Jika specificRow valid tapi tidak masuk keyword, tetap tandai baris itu langsung
+    const nama = String(sh.getRange(specificRow, 2).getValue() || "").trim();
+    if (nama) {
+      sh.getRange(specificRow, 3).setValue(statusValue);
+      return { updated: [{ row: specificRow, nama: nama }], remaining: pendingMatches.length };
+    }
+  }
+
+  if (pendingMatches.length === 0) {
+    return { updated: [], remaining: 0 };
+  }
+
+  const nowMin = nowWibMinGS();
+  // Prioritaskan slot yang sudah mulai / paling dekat ke jam sekarang (hindari loncat ke malam saat pagi)
+  let chosen = pendingMatches[0];
+  let bestScore = 1e9;
+  for (let k = 0; k < pendingMatches.length; k++) {
+    const p = pendingMatches[k];
+    if (p.startMin === null) continue;
+    const diff = nowMin - p.startMin;
+    const score = diff >= -15 ? Math.abs(diff) : (10000 + Math.abs(diff));
+    if (score < bestScore) {
+      bestScore = score;
+      chosen = p;
+    }
+  }
+
+  sh.getRange(chosen.row, 3).setValue(statusValue);
+  return {
+    updated: [{ row: chosen.row, jam: chosen.jam, nama: chosen.nama }],
+    remaining: Math.max(0, pendingMatches.length - 1),
+  };
+}
+
 /**
  * Cari baris di DASHBOARD berdasarkan kata kunci di kolom A.
  * Mengembalikan nomor baris (1-indexed) atau null.
@@ -465,12 +557,17 @@ function doPost(e) {
       return jsonOut({ ok: true, action, rowIndex, nama, status: "SELESAI" });
     }
 
-    // Aturan pengguna: semua baris mengandung MUROJAAH ditandai HADIR; MEMBACA terpisah!
+    // Murojaah dicicil per slot (target 7 juz): tandai HANYA 1 baris per klik/sesi (kecuali markAll=true eksplisit)
     if (action === "sync_murojaah") {
-      const updated = markRowsByKeywords(ss, ["murojaah", "murajaah"], "HADIR");
       const log = ensureLogSheet(ss, SHEET_MUROJAAH_LOG, ["Tanggal", "Jam", "Keterangan"]);
       log.appendRow([todayIso, jamNow, String(body.summary || "Murojaah selesai").slice(0, 240)]);
-      return jsonOut({ ok: true, action, updated });
+      if (body.markAll === true) {
+        const updated = markRowsByKeywords(ss, ["murojaah", "murajaah"], "HADIR");
+        return jsonOut({ ok: true, action, updated, remaining: 0 });
+      }
+      const reqRow = parseInt(body.rowIndex || 0, 10) || 0;
+      const single = markSingleNextRowByKeywords(ss, ["murojaah", "murajaah"], "HADIR", reqRow, []);
+      return jsonOut({ ok: true, action, updated: single.updated, remaining: single.remaining });
     }
 
     if (action === "sync_tafsir" || action === "sync_membaca") {
@@ -487,11 +584,60 @@ function doPost(e) {
       return jsonOut({ ok: true, action, updated });
     }
 
-    if (action === "sync_olahraga") {
-      const updated = markRowsByKeywords(ss, ["olahraga", "fitness", "fitnes", "gym", "workout", "lari", "senam"], "HADIR");
-      const log = ensureLogSheet(ss, SHEET_OLAHRAGA_LOG, ["Tanggal", "Jam", "Detail"]);
-      log.appendRow([todayIso, jamNow, String(body.detail || body.summary || "Olahraga").slice(0, 200)]);
+    if (action === "sync_english") {
+      const updated = markRowsByKeywords(ss, ["english", "inggris", "bahasa inggris", "toefl", "ielts"], "HADIR");
+      const log = ensureLogSheet(ss, SHEET_ENGLISH_LOG, ["Tanggal", "Jam", "Keterangan"]);
+      log.appendRow([todayIso, jamNow, String(body.summary || "Belajar Bahasa Inggris").slice(0, 240)]);
       return jsonOut({ ok: true, action, updated });
+    }
+
+    // Pisahkan jenis olahraga: sepedaan & jalan kaki TIDAK menandai baris FITNES/GYM sebagai HADIR!
+    if (action === "sync_olahraga") {
+      const detail = String(body.detail || body.summary || "Olahraga").slice(0, 200);
+      const rawKind = String(body.kind || "").toLowerCase();
+      const lowDet = detail.toLowerCase();
+      let kind = rawKind;
+      if (!kind) {
+        if (/(sepeda|gowes|cycling|bike)/.test(lowDet)) kind = "sepeda";
+        else if (/(jalan|lari|jogging|walk|run|ringan)/.test(lowDet)) kind = "jalan";
+        else if (/(fitnes|fitness|gym|workout|beban|angkat)/.test(lowDet)) kind = "fitness";
+        else kind = "umum";
+      }
+
+      const log = ensureLogSheet(ss, SHEET_OLAHRAGA_LOG, ["Tanggal", "Jam", "Jenis", "Detail"]);
+      log.appendRow([todayIso, jamNow, kind.toUpperCase(), detail]);
+
+      let updated = [];
+      let fitnessMarked = false;
+      const reqRow = parseInt(body.rowIndex || 0, 10) || 0;
+      if (reqRow >= 2) {
+        const resRow = markSingleNextRowByKeywords(ss, ["olahraga", "fitness", "fitnes", "gym"], "HADIR", reqRow, []);
+        updated = resRow.updated;
+        fitnessMarked = updated.some(function (u) { return /(fitnes|fitness|gym)/i.test(u.nama); });
+      } else if (kind === "fitness") {
+        updated = markRowsByKeywords(ss, ["fitnes", "fitness", "gym", "workout"], "HADIR");
+        if (updated.length === 0) updated = markRowsByKeywords(ss, ["olahraga"], "HADIR");
+        fitnessMarked = true;
+      } else if (kind === "sepeda") {
+        const resSp = markSingleNextRowByKeywords(ss, ["sepeda", "gowes", "cycling"], "HADIR", 0, []);
+        updated = resSp.updated;
+        if (updated.length === 0) {
+          const resOl = markSingleNextRowByKeywords(ss, ["olahraga"], "HADIR", 0, ["fitnes", "fitness", "gym"]);
+          updated = resOl.updated;
+        }
+      } else if (kind === "jalan") {
+        const resJl = markSingleNextRowByKeywords(ss, ["jalan", "lari", "jogging", "senam"], "HADIR", 0, ["fitnes", "fitness", "gym"]);
+        updated = resJl.updated;
+        if (updated.length === 0) {
+          const resOl = markSingleNextRowByKeywords(ss, ["olahraga"], "HADIR", 0, ["fitnes", "fitness", "gym"]);
+          updated = resOl.updated;
+        }
+      } else {
+        const resUm = markSingleNextRowByKeywords(ss, ["olahraga"], "HADIR", 0, ["fitnes", "fitness", "gym"]);
+        updated = resUm.updated;
+      }
+
+      return jsonOut({ ok: true, action, kind, detail, fitnessMarked, updated });
     }
 
     if (action === "sync_minum") {

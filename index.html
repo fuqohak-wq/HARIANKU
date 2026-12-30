@@ -405,12 +405,16 @@ Menyiapkan sapaan hangat untukmu...
 <!-- MODAL ENGLISH HUB -->
 <div id="english-modal" onclick="tutupModalEnglish()">
 <div class="full-modal-content !p-0" onclick="event.stopPropagation()">
-<div class="flex justify-between items-center bg-slate-950 p-2.5 border-b border-white/10 shrink-0">
-<div class="flex items-center gap-1.5">
+<div class="flex justify-between items-center bg-slate-950 p-2.5 border-b border-white/10 shrink-0 gap-2">
+<div class="flex items-center gap-1.5 min-w-0">
 <span class="text-xs">🇬🇧</span>
-<span class="text-[9px] font-black text-white uppercase tracking-wider">English Hub App Frame</span>
+<span class="text-[9px] font-black text-white uppercase tracking-wider truncate">English Hub</span>
+<span id="english-sync-badge" class="hidden text-[8px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 px-2 py-0.5 rounded-full shrink-0">✓ Sinkron</span>
 </div>
-<button onclick="tutupModalEnglish()" class="text-[8px] bg-red-600 hover:bg-red-700 text-white font-black px-2.5 py-1 rounded-lg uppercase tracking-wider">TUTUP FRAME</button>
+<div class="flex items-center gap-1.5 shrink-0">
+<button id="english-done-btn" type="button" onclick="tandaiEnglishSelesai(true)" class="text-[8px] bg-emerald-600 hover:bg-emerald-700 text-white font-black px-2.5 py-1 rounded-lg uppercase tracking-wider">✅ Selesai Belajar</button>
+<button onclick="tutupModalEnglish()" class="text-[8px] bg-red-600 hover:bg-red-700 text-white font-black px-2.5 py-1 rounded-lg uppercase tracking-wider">TUTUP</button>
+</div>
 </div>
 <div class="flex-1 w-full bg-white relative overflow-hidden">
 <iframe 
@@ -1669,15 +1673,97 @@ async function panggilAnalisisRutinitasAI() {
   mulaiSiklusTampilan(bangunNasehatKontekstualHariIni().concat(nasehatDidapat.slice(0, 2)));
 }
 
+let englishAutoSyncTimer = null;
+
+function todayEnglishSyncKey() {
+  const now = new Date();
+  const wib = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+  return `fuqohak_english_synced_${wib}`;
+}
+
+async function tandaiEnglishSelesai(manual = false) {
+  const badge = document.getElementById("english-sync-badge");
+  const btn = document.getElementById("english-done-btn");
+  const key = todayEnglishSyncKey();
+  if (!manual && localStorage.getItem(key) === "1") {
+    if (badge) badge.classList.remove("hidden");
+    return;
+  }
+  if (manual && btn) {
+    btn.disabled = true;
+    btn.innerText = "MENYIMPAN...";
+  }
+  try {
+    const resp = await fetch("/api/sync-murojaah", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "sync_english",
+        summary: manual ? "Selesai belajar English (tombol Selesai)" : "Belajar English aktif ≥ 1 menit",
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (resp.ok && data.ok !== false) {
+      localStorage.setItem(key, "1");
+      if (badge) {
+        badge.innerText = "✓ Hadir di Sheet";
+        badge.classList.remove("hidden");
+      }
+      if (btn) btn.innerText = "✓ SUDAH HADIR";
+      if (typeof sinkronkanRingkasanSheetLive === "function") sinkronkanRingkasanSheetLive();
+      if (typeof refreshDataTelegram === "function") refreshDataTelegram();
+    } else if (manual && btn) {
+      btn.innerText = "COBA LAGI";
+    }
+  } catch {
+    if (manual && btn) btn.innerText = "GAGAL KONEKSI";
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+window.addEventListener("message", (event) => {
+  try {
+    const d = event.data;
+    if (!d || typeof d !== "object") return;
+    if (d.type === "english_done" || d.action === "sync_english" || d.englishDone === true) {
+      tandaiEnglishSelesai(true);
+    }
+  } catch {}
+});
+
 function bukaModalEnglish() {
   const iframe = document.getElementById("english-iframe");
   if (iframe.src !== "https://kerja-nine.vercel.app/") {
     iframe.src = "https://kerja-nine.vercel.app/";
   }
+  const badge = document.getElementById("english-sync-badge");
+  const btn = document.getElementById("english-done-btn");
+  const synced = localStorage.getItem(todayEnglishSyncKey()) === "1";
+  if (badge) badge.classList.toggle("hidden", !synced);
+  if (btn) btn.innerText = synced ? "✓ SUDAH HADIR" : "✅ Selesai Belajar";
+
   document.getElementById("english-modal").style.display = "flex";
+  if (englishAutoSyncTimer) clearTimeout(englishAutoSyncTimer);
+  if (!synced) {
+    englishAutoSyncTimer = setTimeout(() => {
+      if (document.getElementById("english-modal").style.display === "flex") {
+        tandaiEnglishSelesai(false);
+      }
+    }, 60000);
+  }
 }
 
 function tutupModalEnglish() {
+  if (englishAutoSyncTimer) {
+    clearTimeout(englishAutoSyncTimer);
+    englishAutoSyncTimer = null;
+  }
   document.getElementById("english-modal").style.display = "none";
 }
 

@@ -33,6 +33,7 @@ const ALLOWED_POST_ACTIONS = new Set([
   'sync_tafsir',
   'sync_membaca',
   'sync_menulis',
+  'sync_english',
   'sync_olahraga',
   'sync_minum',
   'sync_wiridan',

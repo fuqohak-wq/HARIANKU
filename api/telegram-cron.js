@@ -2,13 +2,20 @@ import { fetchSheetStatus, isSheetBridgeConfigured, postSheetAction } from './_l
 import {
   buildAgendaFromSnapshot,
   buildMenuKeyboardFromSnapshot,
+  buildMurojaahKeyboard,
+  buildOlahragaKeyboard,
   buildRekapFromSnapshot,
   claimDailySlot,
+  currentWibMinutes,
   escapeMd,
   generateFullNasehatAI,
   getBotToken,
   getLiveSnapshot,
+  getPendingMurojaahRows,
+  getWaterScheduleSlots,
+  isRamadanNow,
   mainReplyKeyboard,
+  parseStartMinutes,
   sendMsg,
   tgCall,
   timeWib,
@@ -18,25 +25,6 @@ import {
 export const config = {
   maxDuration: 25,
 };
-
-function parseStartMinutes(jamRange) {
-  const m = String(jamRange || '').match(/(\d{1,2})[:.](\d{2})/);
-  if (!m) return null;
-  const h = parseInt(m[1], 10);
-  const min = parseInt(m[2], 10);
-  if (!Number.isFinite(h) || !Number.isFinite(min) || h > 23 || min > 59) return null;
-  return h * 60 + min;
-}
-
-function currentWibMinutes() {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Jakarta',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).format(new Date()).split(':');
-  return (parseInt(parts[0], 10) || 0) * 60 + (parseInt(parts[1], 10) || 0);
-}
 
 export default async function handler(req, res) {
   if (req.method !== 'GET' && req.method !== 'POST') {
@@ -75,10 +63,12 @@ export default async function handler(req, res) {
         };
       }
     }
+    const ram = await isRamadanNow();
     return res.status(200).json({
       ok: true,
       job: 'diagnosa',
       wib: timeWib(),
+      ramadan: ram,
       sheet: {
         configured: Boolean(sheetCheck.configured),
         ok: Boolean(sheetCheck.ok),
@@ -115,19 +105,15 @@ export default async function handler(req, res) {
     // Kirim juga briefing pagi ke Bot Murojaah & Bot Olahraga agar tidak tertumpuk notif lain
     const rawMurojaah = getBotToken('murojaah');
     if (rawMurojaah && rawMurojaah !== tokUtama) {
+      const murKb = buildMurojaahKeyboard(snap);
       await sendMsg(rawMurojaah, `${headerMsg}\n\n${agText}`, {
-        replyMarkup: { inline_keyboard: [[{ text: '✅ Selesai Murojaah', callback_data: 'MUR_DONE' }]] },
+        replyMarkup: murKb.length ? { inline_keyboard: murKb.slice(0, 8) } : undefined,
       });
     }
     const rawOlahraga = getBotToken('olahraga');
     if (rawOlahraga && rawOlahraga !== tokUtama) {
       await sendMsg(rawOlahraga, `${headerMsg}\n\n${agText}`, {
-        replyMarkup: {
-          inline_keyboard: [
-            [{ text: '🏋️ Sudah Gym / Fitness', callback_data: 'GYM_DONE' }],
-            [{ text: '🏃 Sudah Olahraga Ringan', callback_data: 'GYM_LIGHT' }],
-          ],
-        },
+        replyMarkup: { inline_keyboard: buildOlahragaKeyboard() },
       });
     }
   } else if (job === 'nasehat' || job === 'siang') {
@@ -139,11 +125,14 @@ export default async function handler(req, res) {
     );
   } else if (job === 'jadwal') {
     const nowMin = currentWibMinutes();
+    const sentParts = [];
+
+    // 1. Cek slot RUTINITAS (jendela catch-up 95 menit agar keterlambatan cron GitHub tidak menghilangkan notif)
     const candidate = (snap.belum || []).filter((item) => {
       const startMin = parseStartMinutes(item.jam);
       if (startMin === null) return false;
       const diff = nowMin - startMin;
-      return diff >= -10 && diff <= 25;
+      return diff >= -10 && diff <= 95;
     });
     const due = [];
     for (const item of candidate) {
@@ -160,63 +149,103 @@ export default async function handler(req, res) {
         `⏰ *JADWAL SEKARANG (${timeWib()} WIB)*\n${lines.join('\n')}\n\nTekan tombol jika sudah dikerjakan:`,
         { replyMarkup: { inline_keyboard: buttons } }
       );
-      // Ikut kirim ke Bot Khusus jika baris yang jatuh tempo adalah Olahraga atau Murojaah!
-      const hasGym = due.some((d) => /olahraga|fitness|fitnes|gym/i.test(d.kegiatan));
-      const hasMur = due.some((d) => /murojaah|murajaah/i.test(d.kegiatan));
-      if (hasGym && tokOlahraga && tokOlahraga !== tokUtama) {
-        await sendMsg(tokOlahraga, `🏋️ *Waktunya Olahraga (${timeWib()} WIB)*`, {
-          replyMarkup: {
-            inline_keyboard: [
-              [{ text: '🏋️ Sudah Gym / Fitness', callback_data: 'GYM_DONE' }],
-              [{ text: '🏃 Sudah Olahraga Ringan', callback_data: 'GYM_LIGHT' }],
-            ],
-          },
-        });
+      sentParts.push(`rutinitas:${due.length}`);
+
+      // Kirim pengingat khusus Olahraga / Fitness (jenis terpisah!)
+      const dueGym = due.filter((d) => /olahraga|fitness|fitnes|gym|sepeda|jalan/i.test(d.kegiatan));
+      if (dueGym.length > 0 && tokOlahraga && tokOlahraga !== tokUtama) {
+        const gymLines = dueGym.map((d) => `• *${escapeMd(d.jam || '')}* ${escapeMd(d.kegiatan)}`).join('\n');
+        await sendMsg(
+          tokOlahraga,
+          `🏋️ *Waktunya Olahraga (${timeWib()} WIB)*\n${gymLines}\n\nPilih jenis olahraga yang dilakukan (sepedaan/jalan tidak ikut menandai FITNES):`,
+          { replyMarkup: { inline_keyboard: buildOlahragaKeyboard() } }
+        );
+        sentParts.push(`olahraga:${dueGym.length}`);
       }
-      if (hasMur && tokMurojaah && tokMurojaah !== tokUtama) {
-        await sendMsg(tokMurojaah, `📖 *Waktunya Murojaah (${timeWib()} WIB)*`, {
-          replyMarkup: { inline_keyboard: [[{ text: '✅ Selesai Murojaah', callback_data: 'MUR_DONE' }]] },
-        });
+
+      // Kirim pengingat khusus per SLOT MUROJAAH (satu tombol per baris, tidak mencentang semua!)
+      const dueMur = due.filter((d) => /murojaah|murajaah/i.test(d.kegiatan));
+      if (dueMur.length > 0 && tokMurojaah && tokMurojaah !== tokUtama) {
+        const murButtons = dueMur.map((d) => [{
+          text: `✅ ${d.jam ? d.jam.split('-')[0].trim() + ' ' : ''}${String(d.kegiatan || 'Murojaah').slice(0, 30)}`.trim(),
+          callback_data: `MUR_ROW_${d.row}`,
+        }]);
+        const murLines = dueMur.map((d) => `• *${escapeMd(d.jam || '')}* ${escapeMd(d.kegiatan)}`).join('\n');
+        await sendMsg(
+          tokMurojaah,
+          `📖 *Waktunya Slot Murojaah (${timeWib()} WIB)*\n${murLines}\n\nTarget 7 juz/hari dicicil — tekan slot yang sudah selesai:`,
+          { replyMarkup: { inline_keyboard: murButtons } }
+        );
+        sentParts.push(`murojaah:${dueMur.length}`);
       }
-    } else {
-      result = { ok: true, skipped: `Tidak ada jadwal baru jatuh tempo di ${timeWib()} WIB` };
+    }
+
+    // 2. Pengingat Air Minum 10 Gelas Otomatis (Ramadan-aware!)
+    if ((snap.minum || 0) < 10) {
+      const ram = await isRamadanNow();
+      const slots = getWaterScheduleSlots(ram.active);
+      const dueWater = slots.filter((s) => {
+        const diff = nowMin - s.min;
+        return diff >= 0 && diff <= 55;
+      });
+      for (const ws of dueWater) {
+        const claimed = await claimDailySlot(`water_${ram.active ? 'ram' : 'std'}_${ws.idx}`);
+        if (claimed) {
+          const modeLabel = ram.active ? '🌙 Mode Ramadan' : '☀️ Target Siang (06:00–18:00)';
+          const wRes = await sendMsg(
+            tokUtama,
+            `🚰 *Pengingat Minum Gelas ke-${ws.idx}/10 (${ws.label} WIB)*\n${modeLabel}\nTercatat hari ini: *${snap.minum || 0}/10* gelas.`,
+            { replyMarkup: { inline_keyboard: [[{ text: '🚰 +1 Gelas Sekarang', callback_data: 'DONE_MINUM' }]] } }
+          );
+          if (!result?.ok) result = wRes;
+          sentParts.push(`water:${ws.idx}`);
+          break;
+        }
+      }
+    }
+
+    if (sentParts.length === 0) {
+      result = { ok: true, skipped: `Tidak ada jadwal/minum baru jatuh tempo di ${timeWib()} WIB` };
+    } else if (!result?.ok) {
+      result = { ok: true, sentParts };
     }
   } else if (job === 'minum') {
-    if ((snap.minum || 0) < 10) {
+    const ram = await isRamadanNow();
+    const nowMin = currentWibMinutes();
+    if (ram.active && nowMin >= 4 * 60 + 25 && nowMin < 18 * 60) {
+      result = { ok: true, skipped: 'Mode Ramadan: pengingat minum siang hari dijeda sampai waktu berbuka.' };
+    } else if ((snap.minum || 0) < 10) {
       result = await sendMsg(
         tokUtama,
-        `🚰 *Pengingat Minum Air (${timeWib()} WIB)*\nProgress hari ini: *${snap.minum || 0}/10* gelas.`,
+        `🚰 *Pengingat Minum Air (${timeWib()} WIB)*${ram.active ? '\n🌙 Mode Ramadan (di luar jam puasa)' : ''}\nProgress hari ini: *${snap.minum || 0}/10* gelas.`,
         { replyMarkup: { inline_keyboard: [[{ text: '🚰 +1 Gelas Sekarang', callback_data: 'DONE_MINUM' }]] } }
       );
     } else {
       result = { ok: true, skipped: 'Target minum sudah tuntas' };
     }
   } else if (job === 'olahraga') {
-    const belumOlahraga = (snap.belum || []).some((r) => /olahraga|fitness|fitnes|gym/i.test(r.kegiatan));
+    const belumOlahraga = (snap.belum || []).some((r) => /olahraga|fitness|fitnes|gym|sepeda|jalan/i.test(r.kegiatan));
     if (!snap.fromSheet || belumOlahraga) {
       result = await sendMsg(
         tokOlahraga,
-        `🏋️ *WAKTUNYA GYM / FITNESS (${timeWib()} WIB)*\nPilih status (otomatis hilang dari /menu Bot Utama):`,
-        {
-          replyMarkup: {
-            inline_keyboard: [
-              [{ text: '🏋️ Sudah Gym / Fitness', callback_data: 'GYM_DONE' }],
-              [{ text: '🏃 Sudah Olahraga Ringan', callback_data: 'GYM_LIGHT' }],
-              [{ text: '⏭️ Belum / Nanti', callback_data: 'GYM_SKIP' }],
-            ],
-          },
-        }
+        `🏋️ *WAKTUNYA OLAHRAGA / FITNESS (${timeWib()} WIB)*\nPilih jenis latihan hari ini (sepedaan & jalan kaki tercatat terpisah, tidak ikut mencentang FITNES):`,
+        { replyMarkup: { inline_keyboard: buildOlahragaKeyboard() } }
       );
     } else {
       result = { ok: true, skipped: 'Olahraga sudah HADIR di RUTINITAS' };
     }
   } else if (job === 'murojaah') {
-    const belumMurojaah = (snap.belum || []).some((r) => /murojaah|murajaah/i.test(r.kegiatan));
-    if (!snap.fromSheet || belumMurojaah) {
+    const pendingMur = getPendingMurojaahRows(snap);
+    if (!snap.fromSheet || pendingMur.length > 0) {
+      const murKb = buildMurojaahKeyboard(snap);
       result = await sendMsg(
         tokMurojaah,
-        `📖 *Pengingat Murojaah (${timeWib()} WIB)*\nSempatkan menjaga hafalan hari ini.`,
-        { replyMarkup: { inline_keyboard: [[{ text: '✅ Selesai Murojaah', callback_data: 'MUR_DONE' }]] } }
+        `📖 *Pengingat Murojaah (${timeWib()} WIB)*\nSisa *${pendingMur.length || 'beberapa'}* slot hari ini menuju target 7 juz. Pilih slot yang sudah selesai:`,
+        {
+          replyMarkup: {
+            inline_keyboard: murKb.length ? murKb.slice(0, 8) : [[{ text: '✅ 1 Slot Murojaah Selesai', callback_data: 'MUR_DONE' }]],
+          },
+        }
       );
     } else {
       result = { ok: true, skipped: 'Semua baris MUROJAAH sudah HADIR' };
@@ -232,13 +261,16 @@ export default async function handler(req, res) {
     const reports = {};
     reports.utama = await sendMsg(tokUtama, `✅ *Tes Bot Utama OK* (${timeWib()} WIB)`, { replyMarkup: mainReplyKeyboard() });
     if (getBotToken('murojaah')) {
+      const murKb = buildMurojaahKeyboard(snap);
       reports.murojaah = await sendMsg(tokMurojaah, `📖 *Tes Bot Murojaah OK* (${timeWib()} WIB)`, {
-        replyMarkup: { inline_keyboard: [[{ text: '✅ Selesai Murojaah', callback_data: 'MUR_DONE' }]] },
+        replyMarkup: {
+          inline_keyboard: murKb.length ? murKb.slice(0, 5) : [[{ text: '✅ 1 Slot Murojaah Selesai', callback_data: 'MUR_DONE' }]],
+        },
       });
     }
     if (getBotToken('olahraga')) {
       reports.olahraga = await sendMsg(tokOlahraga, `🏋️ *Tes Bot Fitness/Olahraga OK* (${timeWib()} WIB)`, {
-        replyMarkup: { inline_keyboard: [[{ text: '🏋️ Sudah Gym / Fitness', callback_data: 'GYM_DONE' }]] },
+        replyMarkup: { inline_keyboard: buildOlahragaKeyboard() },
       });
     }
     const allOk = Object.values(reports).every((r) => r?.ok);

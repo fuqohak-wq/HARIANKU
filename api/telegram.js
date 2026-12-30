@@ -4,6 +4,8 @@ import {
   askGeminiCoach,
   buildAgendaFromSnapshot,
   buildMenuKeyboardFromSnapshot,
+  buildMurojaahKeyboard,
+  buildOlahragaKeyboard,
   buildRekapFromSnapshot,
   escapeMd,
   generateFullNasehatAI,
@@ -11,12 +13,16 @@ import {
   getDailyState,
   getEnv,
   getLiveSnapshot,
+  getPendingMurojaahRows,
+  getRamadanOverride,
+  isRamadanNow,
   isRedisConfigured,
   mainReplyKeyboard,
   removeButtonFromMessage,
   safeEqual,
   saveDailyState,
   sendMsg,
+  setRamadanOverride,
   timeWib,
 } from './_lib/telegram.js';
 
@@ -80,6 +86,17 @@ async function handleBotUtama(update, token) {
       const nama = res?.nama || `Tugas baris ${rowIndex}`;
       const ai = await askGeminiCoach(nama, 'HADIR', 'Satu beban tugas berkurang hari ini.');
       await sendMsg(token, `✅ *TUGAS SELESAI:* ${escapeMd(nama)}\n\n${ai}`, { replyMarkup: mainReplyKeyboard() });
+      return;
+    }
+
+    if (data === 'RAM_AUTO' || data === 'RAM_ON' || data === 'RAM_OFF') {
+      const mode = data === 'RAM_ON' ? 'on' : data === 'RAM_OFF' ? 'off' : 'auto';
+      await setRamadanOverride(mode);
+      const ram = await isRamadanNow();
+      const label = ram.active
+        ? '🌙 *Mode Ramadan AKTIF* — pengingat minum otomatis dialihkan ke *18:10–04:10 WIB* (10 gelas).'
+        : '☀️ *Mode Normal AKTIF* — pengingat minum dijadwalkan *06:00–17:15 WIB* (10 gelas).';
+      await sendMsg(token, `${label}\nSumber: \`${mode.toUpperCase()}\``, { replyMarkup: mainReplyKeyboard() });
       return;
     }
 
@@ -166,6 +183,33 @@ async function handleBotUtama(update, token) {
     await sendMenuUtama(token, `📚 *Membaca / Tafsir ➔ HADIR* (${escapeMd(names)})`);
     return;
   }
+  if (low.includes('english') || low.includes('inggris')) {
+    const res = isSheetBridgeConfigured() ? await postSheetAction('sync_english', { summary: text.slice(0, 120) }) : null;
+    const names = Array.isArray(res?.updated) && res.updated.length ? res.updated.map((u) => u.nama).join(', ') : 'ENGLISH';
+    await sendMenuUtama(token, `🇬🇧 *Bahasa Inggris ➔ HADIR* (${escapeMd(names)})`);
+    return;
+  }
+  if (low === '/ramadan' || low === 'ramadan' || low === 'romadhon' || low === 'puasa') {
+    const ram = await isRamadanNow();
+    const override = await getRamadanOverride();
+    const statusTxt = ram.active
+      ? '🌙 *AKTIF* (Minum 10 gelas dialihkan ke malam: *18:10–04:10 WIB*)'
+      : '☀️ *NON-AKTIF* (Minum 10 gelas siang hari: *06:00–17:15 WIB*)';
+    await sendMsg(
+      token,
+      `🌙 *Pengaturan Pengingat Minum Ramadan*\nStatus saat ini: ${statusTxt}\nMode pilihan: \`${override.toUpperCase()}\`\n\nPilih mode (berguna bila ada beda hilal ±1 hari):`,
+      {
+        replyMarkup: {
+          inline_keyboard: [
+            [{ text: '🔄 Otomatis Kalender Hijriah', callback_data: 'RAM_AUTO' }],
+            [{ text: '🌙 Paksa Mode Ramadan', callback_data: 'RAM_ON' }],
+            [{ text: '☀️ Paksa Mode Normal', callback_data: 'RAM_OFF' }],
+          ],
+        },
+      }
+    );
+    return;
+  }
   if (/^\d{1,5}$/.test(text)) {
     const n = parseInt(text, 10);
     const snap = await getLiveSnapshot();
@@ -180,7 +224,7 @@ async function handleBotUtama(update, token) {
     await sendMsg(token, `📿 Wiridan/Zikir tercatat: *${nextTotal.toLocaleString('id-ID')}/1.000*${nextTotal >= 1000 ? ' ✅ Tuntas!' : ''}`, { replyMarkup: mainReplyKeyboard() });
     return;
   }
-  await sendMenuUtama(token, 'Perintah aktif: `/menu`, `/rekap`, `/nasehat`, `/agenda`, `/hp`, `/wirid`, `minum`, `tafsir ...`, atau kirim angka wirid.');
+  await sendMenuUtama(token, 'Perintah aktif: `/menu`, `/rekap`, `/nasehat`, `/agenda`, `/hp`, `/wirid`, `/ramadan`, `minum`, `english`, `tafsir ...`, atau kirim angka wirid.');
 }
 
 async function handleBotMurojaah(update, token) {
@@ -188,14 +232,32 @@ async function handleBotMurojaah(update, token) {
 
   if (update.callback_query) {
     const cb = update.callback_query;
+    const data = String(cb.data || '');
+    const chatId = cb.message?.chat?.id;
+    const msgId = cb.message?.message_id;
     await answerCallback(token, cb.id, '📖 Tercatat!');
-    if (String(cb.data || '') === 'MUR_DONE') {
-      const res = isSheetBridgeConfigured() ? await postSheetAction('sync_murojaah', { summary: 'Selesai dari Bot Murojaah' }) : null;
-      const names = Array.isArray(res?.updated) && res.updated.length ? res.updated.map((u) => u.nama).join(', ') : 'semua baris MUROJAAH';
-      const ai = await askGeminiCoach('Murojaah Al-Qur\'an', 'HADIR');
-      await sendMsg(token, `📖 *Murojaah Tercatat ➔ HADIR*\nBaris tercentang: *${escapeMd(names)}*\n\n${ai}`);
+
+    if (data.startsWith('MUR_ROW_') || data === 'MUR_DONE') {
+      const rowIndex = data.startsWith('MUR_ROW_') ? parseInt(data.replace('MUR_ROW_', ''), 10) : 0;
+      if (chatId && msgId) {
+        await removeButtonFromMessage(token, chatId, msgId, cb.message?.reply_markup, data);
+      }
+      const res = isSheetBridgeConfigured()
+        ? await postSheetAction('sync_murojaah', {
+            rowIndex: rowIndex >= 2 ? rowIndex : undefined,
+            summary: 'Selesai dari Bot Murojaah',
+          })
+        : null;
+      const names = Array.isArray(res?.updated) && res.updated.length
+        ? res.updated.map((u) => `${u.jam ? u.jam + ' ' : ''}${u.nama}`).join(', ')
+        : '1 slot MUROJAAH';
+      const remTxt = typeof res?.remaining === 'number'
+        ? `\nSisa slot MUROJAAH hari ini: *${res.remaining}*`
+        : '';
+      const ai = await askGeminiCoach('Murojaah Al-Qur\'an', 'HADIR', typeof res?.remaining === 'number' ? `Sisa ${res.remaining} slot menuju target 7 juz.` : '');
+      await sendMsg(token, `📖 *1 Slot Murojaah ➔ HADIR*\nBaris: *${escapeMd(names)}*${remTxt}\n\n${ai}`);
       if (utamaTok && utamaTok !== token) {
-        await sendMsg(utamaTok, `📖 *Sinkron Murojaah (${timeWib()} WIB)*\nHADIR: *${escapeMd(names)}*`);
+        await sendMsg(utamaTok, `📖 *Sinkron Murojaah (${timeWib()} WIB)*\nHADIR: *${escapeMd(names)}*${remTxt}`);
       }
     }
     return;
@@ -205,11 +267,18 @@ async function handleBotMurojaah(update, token) {
   if (!text) return;
   const low = text.toLowerCase();
   if (low === '/start' || low === '/menu') {
-    await sendMsg(token, '📖 *Bot Murojaah Aktif!*\nKirim catatan surah/juz atau tekan tombol (mencentang *semua baris MUROJAAH* di RUTINITAS):', {
-      replyMarkup: {
-        inline_keyboard: [[{ text: '✅ Selesai Murojaah Hari Ini', callback_data: 'MUR_DONE' }]],
-      },
-    });
+    const snap = await getLiveSnapshot();
+    const pending = getPendingMurojaahRows(snap);
+    const kb = buildMurojaahKeyboard(snap);
+    if (kb.length === 0) {
+      await sendMsg(token, `🎉 *Semua slot MUROJAAH hari ini sudah HADIR!* (${snap.tanggal})\nMasyaAllah, target 7 juz tuntas terjaga.`);
+    } else {
+      await sendMsg(
+        token,
+        `📖 *Slot MUROJAAH Belum Selesai (${pending.length} slot)*\nTarget minimal *7 juz/hari* dicicil per sesi. Tekan *1 tombol* sesuai sesi yang sudah selesai (tidak mencentang semua sekaligus):`,
+        { replyMarkup: { inline_keyboard: kb } }
+      );
+    }
     return;
   }
 
@@ -222,32 +291,49 @@ async function handleBotMurojaah(update, token) {
   }
 
   const res = isSheetBridgeConfigured() ? await postSheetAction('sync_murojaah', { summary: text.slice(0, 140) }) : null;
-  const names = Array.isArray(res?.updated) && res.updated.length ? res.updated.map((u) => u.nama).join(', ') : 'semua baris MUROJAAH';
+  const names = Array.isArray(res?.updated) && res.updated.length
+    ? res.updated.map((u) => `${u.jam ? u.jam + ' ' : ''}${u.nama}`).join(', ')
+    : '1 slot MUROJAAH berikutnya';
+  const remTxt = typeof res?.remaining === 'number'
+    ? `\nSisa slot MUROJAAH hari ini: *${res.remaining}*`
+    : '';
   const ai = await askGeminiCoach('Murojaah Al-Qur\'an', 'HADIR', `Catatan: ${text.slice(0, 120)}`);
-  await sendMsg(token, `📖 *Tercatat:* ${escapeMd(text.slice(0, 120))}\n✅ Baris *HADIR*: *${escapeMd(names)}*\n\n${ai}`);
+  await sendMsg(token, `📖 *Tercatat:* ${escapeMd(text.slice(0, 120))}\n✅ *1 Slot HADIR:* *${escapeMd(names)}*${remTxt}\n\n${ai}`);
   if (utamaTok && utamaTok !== token) {
-    await sendMsg(utamaTok, `📖 *Sinkron Murojaah:* ${escapeMd(text.slice(0, 120))} ➔ *${escapeMd(names)}*`);
+    await sendMsg(utamaTok, `📖 *Sinkron Murojaah:* ${escapeMd(text.slice(0, 120))} ➔ *${escapeMd(names)}*${remTxt}`);
   }
 }
 
 async function handleBotOlahraga(update, token) {
   const utamaTok = getBotToken('utama');
 
+  async function recordExercise(kind, label) {
+    const res = isSheetBridgeConfigured() ? await postSheetAction('sync_olahraga', { kind, detail: label }) : null;
+    const names = Array.isArray(res?.updated) && res.updated.length
+      ? res.updated.map((u) => u.nama).join(', ')
+      : '';
+    const sheetNote = names
+      ? `✅ Baris RUTINITAS: *${escapeMd(names)}* ➔ *HADIR*`
+      : `📝 Tercatat di *OLAHRAGA_LOG* _(baris FITNES sengaja TIDAK ikut ditandai HADIR)_`;
+    const ai = await askGeminiCoach(label, 'HADIR', 'Jenis olahraga dicatat terpisah agar data jujur.');
+    await sendMsg(token, `🏅 *${escapeMd(label)} Tercatat!*\n${sheetNote}\n\n${ai}`);
+    if (utamaTok && utamaTok !== token) {
+      await sendMsg(utamaTok, `🏅 *Sinkron Olahraga:* ${escapeMd(label)}\n${sheetNote}`);
+    }
+  }
+
   if (update.callback_query) {
     const cb = update.callback_query;
     const data = String(cb.data || '');
     await answerCallback(token, cb.id, '🏋️ Tercatat!');
-    if (data === 'GYM_DONE' || data === 'GYM_LIGHT') {
-      const label = data === 'GYM_DONE' ? 'Gym / Fitness' : 'Olahraga Ringan';
-      const res = isSheetBridgeConfigured() ? await postSheetAction('sync_olahraga', { detail: label }) : null;
-      const names = Array.isArray(res?.updated) && res.updated.length ? res.updated.map((u) => u.nama).join(', ') : 'Olahraga';
-      const ai = await askGeminiCoach(label, 'HADIR', 'Otomatis hilang dari /menu Bot Utama.');
-      await sendMsg(token, `🏋️ *${label} ➔ HADIR*\n✅ Baris: *${escapeMd(names)}*\n\n${ai}`);
-      if (utamaTok && utamaTok !== token) {
-        await sendMsg(utamaTok, `🏋️ *Sinkron Olahraga:* ${label} ➔ *${escapeMd(names)}*`);
-      }
+    if (data === 'GYM_FITNESS' || data === 'GYM_DONE') {
+      await recordExercise('fitness', 'Fitness / Gym');
+    } else if (data === 'GYM_SEPEDA') {
+      await recordExercise('sepeda', 'Sepedaan');
+    } else if (data === 'GYM_JALAN' || data === 'GYM_LIGHT') {
+      await recordExercise('jalan', 'Jalan Kaki');
     } else if (data === 'GYM_SKIP') {
-      const ai = await askGeminiCoach('Gym / Fitness', 'GHOIB', 'Pengguna menunda latihan hari ini.');
+      const ai = await askGeminiCoach('Olahraga / Fitness', 'GHOIB', 'Pengguna menunda latihan hari ini.');
       await sendMsg(token, `⏳ *Belum Olahraga*\n${ai}`);
     }
     return;
@@ -257,28 +343,22 @@ async function handleBotOlahraga(update, token) {
   const low = text.toLowerCase();
   if (!text) return;
   if (low === '/start' || low === '/menu') {
-    await sendMsg(token, '🏋️ *Bot Olahraga Aktif!*\nPilih status latihan hari ini (otomatis sinkron ke tab RUTINITAS):', {
-      replyMarkup: {
-        inline_keyboard: [
-          [{ text: '🏋️ Sudah Gym / Fitness', callback_data: 'GYM_DONE' }],
-          [{ text: '🏃 Sudah Olahraga Ringan', callback_data: 'GYM_LIGHT' }],
-          [{ text: '⏭️ Belum / Nanti', callback_data: 'GYM_SKIP' }],
-        ],
-      },
-    });
+    await sendMsg(
+      token,
+      '🏋️ *Bot Olahraga & Fitness Aktif!*\nPilih jenis olahraga hari ini (sepedaan & jalan kaki dicatat terpisah dan *tidak* ikut mencentang FITNES):',
+      { replyMarkup: { inline_keyboard: buildOlahragaKeyboard() } }
+    );
     return;
   }
-  if (/^(1|sudah|done)$/.test(low) || /(gym|fitnes|fitness|workout|lari|senam)/.test(low)) {
-    const res = isSheetBridgeConfigured() ? await postSheetAction('sync_olahraga', { detail: text.slice(0, 80) }) : null;
-    const names = Array.isArray(res?.updated) && res.updated.length ? res.updated.map((u) => u.nama).join(', ') : 'Olahraga';
-    const ai = await askGeminiCoach('Olahraga / Gym', 'HADIR');
-    await sendMsg(token, `🏋️ *Olahraga ➔ HADIR*\n✅ Baris: *${escapeMd(names)}*\n\n${ai}`);
-    if (utamaTok && utamaTok !== token) {
-      await sendMsg(utamaTok, `🏋️ *Sinkron Olahraga:* ${escapeMd(text.slice(0, 80))} ➔ *${escapeMd(names)}*`);
-    }
+  if (/(sepeda|gowes|cycling|bike)/.test(low)) {
+    await recordExercise('sepeda', text.slice(0, 80));
+  } else if (/(jalan|lari|jogging|walk|run|senam|ringan)/.test(low)) {
+    await recordExercise('jalan', text.slice(0, 80));
+  } else if (/^(1|sudah|done)$/.test(low) || /(gym|fitnes|fitness|workout|beban)/.test(low)) {
+    await recordExercise('fitness', text.slice(0, 80));
   } else {
     const ai = await askGeminiCoach('Olahraga / Gym', 'GHOIB');
-    await sendMsg(token, `⚠️ *Belum Olahraga*\n${ai}`);
+    await sendMsg(token, `⚠️ *Belum Olahraga*\n${ai}`, { replyMarkup: { inline_keyboard: buildOlahragaKeyboard() } });
   }
 }
 

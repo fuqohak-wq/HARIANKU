@@ -65,9 +65,9 @@ SYSTEM_INSTRUCTION = (
     "di tengah (`transkrip_tengah_arab`), dan 1 ayat terakhir di akhir rekaman (`transkrip_akhir_arab`) SEBELUM menentukan surah/ayat.\n"
     "3. Nama surah & nomor ayat AWAL (`mulai_surah_nomor`, `mulai_ayat`) dan AKHIR (`akhir_surah_nomor`, `akhir_ayat`) "
     "WAJIB 100% cocok secara berurutan dengan Mushaf (urutan awal TIDAK BOLEH melampaui akhir, dan dalam satu rekaman "
-    "tidak mungkin melompat lebih dari 2 surah!).\n"
+    "tidak mungkin melompat lebih dari 3 surah!).\n"
     "4. Sertakan `mulai_ayat_arab_mushaf` dan `akhir_ayat_arab_mushaf` secara utuh sesuai Mushaf Utsmani.\n"
-    "5. Jika audio terlalu pendek, hening, bising, terpotong, atau tidak yakin 100%, isi `audio_clear: false`.\n\n"
+    "5. Jika di awal atau akhir ada sedikit suara kurang jelas tetapi sebagian besar bacaan Al-Qur'an jelas terdengar, tetap isi `audio_clear: true` dengan rentang ayat yang paling yakin dan periksa SEMUA koreksian dari awal sampai akhir. Hanya isi `audio_clear: false` jika benar-benar hening atau tidak ada bacaan Al-Qur'an.\n\n"
     "PRINSIP PENILAIAN HAFALAN:\n"
     "1. FILTER CERDAS NON-AL-QUR'AN (WAJIB!): Rekaman ini direkam sambil beraktivitas sehari-hari. ABAIKAN TOTAL semua suara di luar bacaan Al-Qur'an: "
     "obrolan/percakapan pengguna dengan orang lain (Bahasa Indonesia/Jawa/Inggris/dll.), sapaan, menjawab telepon, tertawa, batuk, suara anak/keluarga, "
@@ -197,7 +197,7 @@ def ambil_ayat_mushaf(surah_no: int, ayah_no: int):
         return None
 
 
-def is_rentang_mushaf_valid(m_s: int, m_a: int, a_s: int, a_a: int, max_surah_jump: int = 2) -> bool:
+def is_rentang_mushaf_valid(m_s: int, m_a: int, a_s: int, a_a: int, max_surah_jump: int = 3) -> bool:
     """Pastikan urutan (mulai -> akhir) benar dan tidak melompat surah secara tidak masuk akal."""
     try:
         ms, ma, as_, aa = int(m_s), int(m_a), int(a_s), int(a_a)
@@ -411,7 +411,8 @@ def verifikasi_dan_format_hasil(data: dict):
             pass
         akhir_arab_final = akhir_arab_ai or transkrip_akhir
 
-    # 2. VERIFIKASI KETAT AYAT AWAL (WAJIB <= akhir & selisih <= 2 surah!)
+    # 2. VERIFIKASI KETAT AYAT AWAL (WAJIB <= akhir & selisih <= 3 surah!)
+    transkrip_tengah = (data.get("transkrip_tengah_arab") or "").strip()
     mushaf_mulai = ambil_ayat_mushaf(mulai_no, mulai_ayat)
     perlu_cari_awal = False
     if mushaf_mulai is False:
@@ -420,40 +421,51 @@ def verifikasi_dan_format_hasil(data: dict):
         skor_mulai_ai = kemiripan_teks_arab(mulai_arab_ai, mushaf_mulai["simple_clean"]) if mulai_arab_ai else 0.70
         skor_mulai_audio = kemiripan_teks_arab(transkrip_awal, mushaf_mulai["simple_clean"]) if transkrip_awal else 0.70
         rentang_ok = (
-            is_rentang_mushaf_valid(mushaf_mulai["surah_no"], mushaf_mulai["ayah_no"], mushaf_akhir["surah_no"], mushaf_akhir["ayah_no"], max_surah_jump=2)
+            is_rentang_mushaf_valid(mushaf_mulai["surah_no"], mushaf_mulai["ayah_no"], mushaf_akhir["surah_no"], mushaf_akhir["ayah_no"], max_surah_jump=3)
             if mushaf_akhir
             else True
         )
-        if not rentang_ok or skor_mulai_ai < 0.55 or (len(normalisasi_arab(transkrip_awal)) >= 10 and skor_mulai_audio < 0.45):
+        if not rentang_ok or skor_mulai_ai < 0.50 or (len(normalisasi_arab(transkrip_awal)) >= 10 and skor_mulai_audio < 0.40):
             perlu_cari_awal = True
-    elif mushaf_akhir and not is_rentang_mushaf_valid(mulai_no, mulai_ayat, mushaf_akhir["surah_no"], mushaf_akhir["ayah_no"], max_surah_jump=2):
+    elif mushaf_akhir and not is_rentang_mushaf_valid(mulai_no, mulai_ayat, mushaf_akhir["surah_no"], mushaf_akhir["ayah_no"], max_surah_jump=3):
         perlu_cari_awal = True
 
+    start_partial_only = False
     if perlu_cari_awal:
         rescued_start = None
         if mushaf_akhir:
             akhir_s = mushaf_akhir["surah_no"]
             akhir_a = mushaf_akhir["ayah_no"]
-            min_s = max(1, akhir_s - 2)
-            # HANYA cari mundur di [akhir_s, akhir_s-1, akhir_s-2], DILARANG cari global 114 surah!
-            for cand_s in range(akhir_s, min_s - 1, -1):
-                rescued_start = cari_ayat_dari_transkrip(
-                    transkrip_awal,
-                    target_surah_hint=cand_s,
-                    min_surah=min_s,
-                    max_surah=akhir_s,
-                    max_ayah_in_max_surah=akhir_a,
-                )
+            min_s = max(1, akhir_s - 3)
+            for q_awal in [transkrip_awal, transkrip_tengah]:
+                if not q_awal or len(normalisasi_arab(q_awal).split()) < 4:
+                    continue
+                for cand_s in range(akhir_s, min_s - 1, -1):
+                    rescued_start = cari_ayat_dari_transkrip(
+                        q_awal,
+                        target_surah_hint=cand_s,
+                        min_surah=min_s,
+                        max_surah=akhir_s,
+                        max_ayah_in_max_surah=akhir_a,
+                    )
+                    if rescued_start:
+                        break
                 if rescued_start:
                     break
         if rescued_start and (
             not mushaf_akhir
-            or is_rentang_mushaf_valid(rescued_start["surah_no"], rescued_start["ayah_no"], mushaf_akhir["surah_no"], mushaf_akhir["ayah_no"], max_surah_jump=2)
+            or is_rentang_mushaf_valid(rescued_start["surah_no"], rescued_start["ayah_no"], mushaf_akhir["surah_no"], mushaf_akhir["ayah_no"], max_surah_jump=3)
         ):
             print(f"🔧 Auto-koreksi awal: {mulai_no}:{mulai_ayat} -> {rescued_start['surah_no']}:{rescued_start['ayah_no']}")
             mushaf_mulai = rescued_start
             mulai_no = rescued_start["surah_no"]
             mulai_ayat = rescued_start["ayah_no"]
+        elif mushaf_akhir:
+            # Jangan buang seluruh segmen jika ayat akhir SUDAH terverifikasi ke Mushaf!
+            start_partial_only = True
+            mulai_no = mushaf_akhir["surah_no"]
+            mulai_ayat = max(1, mushaf_akhir["ayah_no"])
+            mulai_nama = mushaf_akhir["surah_name"]
         else:
             return (
                 None,
@@ -464,25 +476,29 @@ def verifikasi_dan_format_hasil(data: dict):
                 ),
             )
 
-    if mushaf_mulai:
+    if not start_partial_only and mushaf_mulai:
         mulai_nama = mushaf_mulai["surah_name"]
         mulai_no = mushaf_mulai["surah_no"]
         mulai_ayat = mushaf_mulai["ayah_no"]
-    else:
+    elif not start_partial_only:
         try:
             mulai_nama = SURAH_NAMES_ID.get(int(mulai_no), mulai_nama or akhir_nama)
         except Exception:
             mulai_nama = mulai_nama or akhir_nama
 
-    # 2b. HARD INVARIANT TERAKHIR: dilarang keras mengeluarkan rentang terbalik / lompat surah!
-    cakupan_label = f"{mulai_nama} Ayat {mulai_ayat} s/d {akhir_nama} Ayat {akhir_ayat}"
-    rentang_terverifikasi = is_rentang_mushaf_valid(mulai_no, mulai_ayat, akhir_no, akhir_ayat, max_surah_jump=2)
-    if not rentang_terverifikasi:
-        return (
-            None,
-            True,
-            f"Rentang {cakupan_label} tidak valid (urutan surah/ayat terbalik atau lompat >2 surah).",
-        )
+    # 2b. HARD INVARIANT TERAKHIR: dilarang keras mengeluarkan rentang terbalik / lompat >3 surah!
+    if start_partial_only:
+        cakupan_label = f"Awal perlu dicek s/d {akhir_nama} Ayat {akhir_ayat}"
+        rentang_terverifikasi = False
+    else:
+        cakupan_label = f"{mulai_nama} Ayat {mulai_ayat} s/d {akhir_nama} Ayat {akhir_ayat}"
+        rentang_terverifikasi = is_rentang_mushaf_valid(mulai_no, mulai_ayat, akhir_no, akhir_ayat, max_surah_jump=3)
+        if not rentang_terverifikasi:
+            return (
+                None,
+                True,
+                f"Rentang {cakupan_label} tidak valid (urutan surah/ayat terbalik atau lompat >3 surah).",
+            )
 
     # 3. VALIDASI SETIAP ITEM KOREKSI TERHADAP MUSHAF & RENTANG CAKUPAN
     item_koreksi_valid = []
@@ -562,17 +578,17 @@ def verifikasi_dan_format_hasil(data: dict):
 
 
 def sync_murojaah_ke_rutinitas(summary_text: str):
-    """Beri tahu Code.gs agar otomatis mencentang MEMBACA & Murojaah di sheet RUTINITAS."""
+    """Beri tahu server agar menandai HANYA 1 slot MUROJAAH berikutnya di sheet RUTINITAS."""
     if not ROUTINE_SYNC_URL:
         return
     try:
         requests.post(
             ROUTINE_SYNC_URL,
-            json={"action": "sync_murojaah", "source": "main.py", "summary": summary_text[:200]},
+            json={"action": "sync_murojaah", "mode": "next_row", "source": "main.py", "summary": summary_text[:200]},
             timeout=10,
         )
     except Exception as e:
-        print(f"⚠️ Gagal sinkron ke Code.gs: {e}")
+        print(f"⚠️ Gagal sinkron rutinitas: {e}")
 
 
 @app.get("/")
@@ -640,13 +656,19 @@ def proses_audio_gemini(file_path: str, surah_hint: str = None):
                 hasil_akhir = None
                 alasan_gagal_verif = ""
 
-                for percobaan in range(1, 3):
+                for percobaan in range(1, 4):
                     prompt_kirim = prompt_dasar
                     if percobaan == 2:
                         prompt_kirim += (
                             f"\n\nPERINGATAN VERIFIKASI: Jawabanmu sebelumnya ditolak karena: {alasan_gagal_verif} "
                             "Dengarkan ulang bagian awal dan akhir audio secara lebih teliti. Pastikan urutan awal-akhir "
                             "benar dan cocok dengan Mushaf Utsmani."
+                        )
+                    elif percobaan == 3:
+                        prompt_kirim += (
+                            f"\n\nPERCOBAAN TERAKHIR ({alasan_gagal_verif}): Fokus transkripsikan kata Arab mentah "
+                            "di 20 detik pertama, pertengahan, dan 20 detik terakhir audio secara jujur apa adanya. "
+                            "Jangan kosongkan `transkrip_awal_arab` maupun `transkrip_akhir_arab`, dan sertakan semua koreksi murni bacaan Al-Qur'an."
                         )
 
                     response = client.models.generate_content(
@@ -656,6 +678,7 @@ def proses_audio_gemini(file_path: str, surah_hint: str = None):
                             system_instruction=SYSTEM_INSTRUCTION,
                             temperature=0.0,
                             response_mime_type="application/json",
+                            max_output_tokens=4096,
                         ),
                     )
 

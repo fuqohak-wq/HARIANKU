@@ -64,21 +64,28 @@ export default async function handler(req, res) {
   const state = await getDailyState();
   const tokUtama = getBotToken('utama');
 
-  // Aturan pengguna: semua baris MUROJAAH ditandai HADIR; MEMBACA terpisah!
+  // Murojaah dicicil per slot (target 7 juz): tandai HANYA 1 baris per sesi/klik!
   if (action === 'sync_murojaah') {
     state.done.murojaah = true;
     if (summary) state.murojaahLog.push({ jam: timeWib(), note: summary });
     await saveDailyState(state);
 
+    const rowIndex = parseInt(body.rowIndex || 0, 10) || 0;
     let sheetRes = null;
     if (isSheetBridgeConfigured()) {
-      sheetRes = await postSheetAction('sync_murojaah', { summary: summary || 'Sesi Murojaah selesai' });
+      sheetRes = await postSheetAction('sync_murojaah', {
+        rowIndex: rowIndex >= 2 ? rowIndex : undefined,
+        summary: summary || 'Sesi Murojaah selesai',
+      });
     }
     const rowNames = Array.isArray(sheetRes?.updated) && sheetRes.updated.length
-      ? sheetRes.updated.map((u) => u.nama).join(', ')
-      : 'semua baris MUROJAAH';
-    if (tokUtama) {
-      await sendMsg(tokUtama, `📖 *Sinkron Murojaah (${timeWib()} WIB)*\nHADIR: *${escapeMd(rowNames)}*\n${escapeMd(summary || 'Sesi Murojaah selesai')}`);
+      ? sheetRes.updated.map((u) => `${u.jam ? u.jam + ' ' : ''}${u.nama}`).join(', ')
+      : '1 slot MUROJAAH berikutnya';
+    const remNote = typeof sheetRes?.remaining === 'number'
+      ? `\nSisa slot MUROJAAH hari ini: *${sheetRes.remaining}* (target 7 juz dicicil)`
+      : '';
+    if (tokUtama && body.notify !== false) {
+      await sendMsg(tokUtama, `📖 *Sinkron Murojaah (${timeWib()} WIB)*\nHADIR: *${escapeMd(rowNames)}*${remNote}\n${escapeMd(summary || 'Sesi Murojaah selesai')}`);
     }
     return res.status(200).json({ ok: true, action, tanggal: state.tanggal, sheet: sheetRes });
   }
@@ -111,6 +118,22 @@ export default async function handler(req, res) {
         ? sheetRes.updated.map((u) => u.nama).join(', ')
         : 'baris MENULIS';
       await sendMsg(tokUtama, `✍️ *Sinkron Menulis (${timeWib()} WIB)*\nHADIR: *${escapeMd(rowNames)}*\n${escapeMd(state.menulisDetail)}\n_Pengingat menulis hari ini otomatis selesai._`);
+    }
+    return res.status(200).json({ ok: true, action, tanggal: state.tanggal, sheet: sheetRes });
+  }
+
+  if (action === 'sync_english') {
+    state.done.english = true;
+    state.englishDetail = summary || 'Belajar Bahasa Inggris';
+    await saveDailyState(state);
+    const sheetRes = isSheetBridgeConfigured()
+      ? await postSheetAction('sync_english', { summary: state.englishDetail })
+      : null;
+    if (tokUtama && body.notify !== false) {
+      const rowNames = Array.isArray(sheetRes?.updated) && sheetRes.updated.length
+        ? sheetRes.updated.map((u) => u.nama).join(', ')
+        : 'baris BAHASA INGGRIS';
+      await sendMsg(tokUtama, `🇬🇧 *Sinkron English (${timeWib()} WIB)*\nHADIR: *${escapeMd(rowNames)}*\n${escapeMd(state.englishDetail)}\n_Otomatis hilang dari daftar aktivitas belum selesai._`);
     }
     return res.status(200).json({ ok: true, action, tanggal: state.tanggal, sheet: sheetRes });
   }
@@ -205,8 +228,9 @@ export default async function handler(req, res) {
         {
           replyMarkup: snap.olahragaDone ? undefined : {
             inline_keyboard: [
-              [{ text: '🏃 Tebus dengan Olahraga Ringan', callback_data: 'GYM_LIGHT' }],
-              [{ text: '🏋️ Sudah Gym / Fitness', callback_data: 'GYM_DONE' }],
+              [{ text: '🏋️ Fitness / Gym', callback_data: 'GYM_FITNESS' }],
+              [{ text: '🚴 Sepedaan', callback_data: 'GYM_SEPEDA' }],
+              [{ text: '🚶 Jalan Kaki', callback_data: 'GYM_JALAN' }],
             ],
           },
         }
@@ -218,13 +242,20 @@ export default async function handler(req, res) {
 
   if (action === 'sync_olahraga') {
     state.done.olahraga = true;
-    state.olahragaDetail = summary || 'Olahraga';
+    const kind = String(body.kind || '').toLowerCase();
+    state.olahragaDetail = summary || (kind === 'sepeda' ? 'Sepedaan' : kind === 'jalan' ? 'Jalan Kaki' : 'Fitness / Gym');
     await saveDailyState(state);
     const sheetRes = isSheetBridgeConfigured()
-      ? await postSheetAction('sync_olahraga', { detail: state.olahragaDetail })
+      ? await postSheetAction('sync_olahraga', { detail: state.olahragaDetail, kind })
       : null;
+    const rowNames = Array.isArray(sheetRes?.updated) && sheetRes.updated.length
+      ? sheetRes.updated.map((u) => u.nama).join(', ')
+      : '';
+    const note = rowNames
+      ? `HADIR: *${escapeMd(rowNames)}*`
+      : `Tercatat di *OLAHRAGA_LOG* _(baris FITNES tidak ikut ditandai)_`;
     if (tokUtama) {
-      await sendMsg(tokUtama, `🏋️ *Sinkron Olahraga (${timeWib()} WIB)*\n${escapeMd(state.olahragaDetail)}`);
+      await sendMsg(tokUtama, `🏋️ *Sinkron Olahraga (${timeWib()} WIB)*\n${escapeMd(state.olahragaDetail)}\n${note}`);
     }
     return res.status(200).json({ ok: true, action, tanggal: state.tanggal, sheet: sheetRes });
   }
