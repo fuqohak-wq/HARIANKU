@@ -625,6 +625,67 @@ function doPost(e) {
       return jsonOut({ ok: true, action, rowIndex, nama, status: "SELESAI" });
     }
 
+    // Tambah agenda otomatis dari Telegram (malam 20:00 WIB / perintah manual) -> TUGAS / CERAMAH / KAMPUS
+    if (action === "add_agenda_item") {
+      const target = String(body.target || "tugas").toLowerCase();
+      const title = String(body.title || "").trim().slice(0, 180);
+      const tanggal = String(body.tanggal || "").trim().slice(0, 30);
+      const jam = String(body.jam || "").trim().slice(0, 30);
+      const tempat = String(body.tempat || "").trim().slice(0, 120);
+      if (!title) return jsonOut({ ok: false, error: "Judul agenda kosong" });
+
+      let sh = null;
+      let sheetLabel = SHEET_TUGAS;
+      if (target === "ceramah") {
+        sheetLabel = SHEET_CERAMAH;
+        sh = ensureLogSheet(ss, SHEET_CERAMAH, ["Tanggal", "Jam", "Tema", "Tempat", "Status"]);
+      } else if (target === "kampus") {
+        for (let k = 0; k < KAMPUS_SHEET_CANDIDATES.length; k++) {
+          sh = ss.getSheetByName(KAMPUS_SHEET_CANDIDATES[k]);
+          if (sh) {
+            sheetLabel = KAMPUS_SHEET_CANDIDATES[k];
+            break;
+          }
+        }
+        if (!sh) {
+          sheetLabel = "KAMPUS";
+          sh = ensureLogSheet(ss, "KAMPUS", ["Tanggal", "Jam", "Kegiatan", "Tempat", "Status"]);
+        }
+      } else {
+        sheetLabel = SHEET_TUGAS;
+        sh = ensureLogSheet(ss, SHEET_TUGAS, ["Tugas", "Deadline", "Status"]);
+      }
+
+      const lastCol = Math.max(1, sh.getLastColumn());
+      const headers = sh.getRange(1, 1, 1, lastCol).getValues()[0];
+      const rowValues = new Array(lastCol).fill("");
+
+      const colDate = findHeaderCol(headers, ["tanggal", "date", "tgl", "deadline", "batas"]);
+      const colJam = findHeaderCol(headers, ["jam", "waktu", "time"]);
+      const colTitle = findHeaderCol(headers, ["tugas", "tema", "kegiatan", "judul", "nama", "acara", "materi", "deskripsi", "pekerjaan", "mata", "kelas"]);
+      const colTempat = findHeaderCol(headers, ["tempat", "lokasi", "masjid", "ruang", "gedung", "alamat"]);
+      const colStatus = findHeaderCol(headers, ["status"]);
+
+      if (colTitle !== -1) rowValues[colTitle] = title;
+      else rowValues[0] = title;
+      if (colDate !== -1 && tanggal) rowValues[colDate] = tanggal;
+      if (colJam !== -1 && jam) rowValues[colJam] = jam;
+      if (colTempat !== -1 && tempat) rowValues[colTempat] = tempat;
+      if (colStatus !== -1) rowValues[colStatus] = "BELUM";
+
+      sh.appendRow(rowValues);
+      return jsonOut({
+        ok: true,
+        action,
+        target,
+        sheet: sheetLabel,
+        title,
+        tanggal,
+        jam,
+        tempat,
+      });
+    }
+
     // Murojaah dicicil per slot (target 7 juz): tandai HANYA 1 baris per klik/sesi (kecuali markAll=true eksplisit)
     if (action === "sync_murojaah") {
       const log = ensureLogSheet(ss, SHEET_MUROJAAH_LOG, ["Tanggal", "Jam", "Keterangan"]);

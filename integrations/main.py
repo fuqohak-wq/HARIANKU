@@ -194,14 +194,49 @@ def format_mmss(total_sec: float) -> str:
     return f"{s // 60:02d}:{s % 60:02d}"
 
 
-def split_audio_ffmpeg(file_path: str, chunk_sec: int = 120, overlap_sec: int = 10):
-    """Potong audio menjadi bagian pendek ~2 menit (overlap 10 dtk) bila ffmpeg tersedia."""
+def detect_silence_midpoints(file_path: str, noise_db: str = "-32dB", min_dur: float = 0.45):
+    """Deteksi titik tengah jeda napas / waqaf via ffmpeg silencedetect agar TIDAK memotong tengah kata!"""
+    if not shutil.which("ffmpeg"):
+        return []
+    try:
+        res = subprocess.run(
+            [
+                "ffmpeg", "-i", file_path, "-vn",
+                "-af", f"silencedetect=noise={noise_db}:d={min_dur}",
+                "-f", "null", "-",
+            ],
+            capture_output=True, text=True, timeout=180,
+        )
+        log = res.stderr or ""
+        starts = []
+        midpoints = []
+        for line in log.splitlines():
+            ms = re.search(r"silence_start:\s*([0-9.]+)", line)
+            if ms:
+                starts.append(float(ms.group(1)))
+                continue
+            me = re.search(r"silence_end:\s*([0-9.]+)\s*\|\s*silence_duration:\s*([0-9.]+)", line)
+            if me:
+                end_t = float(me.group(1))
+                dur_t = float(me.group(2))
+                start_t = starts.pop() if starts else max(0.0, end_t - dur_t)
+                midpoints.append((start_t + end_t) / 2.0)
+        return sorted(midpoints)
+    except Exception as e:
+        print(f"⚠️ silencedetect gagal: {e}")
+        return []
+
+
+def split_audio_ffmpeg(file_path: str, chunk_sec: int = 210, overlap_sec: int = 4):
+    """
+    Potong audio secara CERDAS di titik jeda napas / waqaf (silence-aware) sekitar tiap 3-4 menit
+    dengan overlap aman 4 detik — mencegah kata terpotong di tengah seperti 'aro... aitalla..'.
+    """
     if not shutil.which("ffmpeg"):
         return [(file_path, 0, False)]
 
     out_dir = f"{file_path}_parts"
     os.makedirs(out_dir, exist_ok=True)
-    # Cek durasi via ffprobe
     dur_sec = 0.0
     if shutil.which("ffprobe"):
         try:
@@ -216,10 +251,11 @@ def split_audio_ffmpeg(file_path: str, chunk_sec: int = 120, overlap_sec: int = 
         except Exception:
             dur_sec = 0.0
 
-    if dur_sec > 0 and dur_sec <= chunk_sec + 25:
+    # Audio <= 4,5 menit tidak perlu dipotong sama sekali
+    if dur_sec > 0 and dur_sec <= chunk_sec + 60:
         return [(file_path, 0, False)]
 
-    # Jika durasi tidak terbaca, tetap potong via segment muxer
+    # Jika durasi tidak terbaca, fallback segment muxer
     if dur_sec <= 0:
         pattern = os.path.join(out_dir, "part_%03d.mp3")
         try:
@@ -238,19 +274,40 @@ def split_audio_ffmpeg(file_path: str, chunk_sec: int = 120, overlap_sec: int = 
             print(f"⚠️ ffmpeg segment gagal, pakai file utuh: {e}")
         return [(file_path, 0, False)]
 
+    # Cari titik hening alami (waqaf/napas) — bila sepi pakai ambang lebih halus (-28dB, 0.3s)
+    silences = detect_silence_midpoints(file_path, noise_db="-32dB", min_dur=0.45)
+    if len(silences) < max(1, int(dur_sec // chunk_sec) - 1):
+        silences = detect_silence_midpoints(file_path, noise_db="-28dB", min_dur=0.30)
+
+    # Susun titik potong di jeda napas terdekat dari target chunk_sec (±40 detik)
+    cut_points = [0.0]
+    cur = 0.0
+    while cur + chunk_sec + 35 < dur_sec:
+        target = cur + chunk_sec
+        candidates = [s for s in silences if (target - 45) <= s <= (target + 45) and s > cur + 60]
+        if candidates:
+            chosen = min(candidates, key=lambda s: abs(s - target))
+        else:
+            chosen = target
+        cut_points.append(chosen)
+        cur = chosen
+    cut_points.append(dur_sec)
+
     parts = []
-    start = 0
-    idx = 0
-    step = max(30, chunk_sec - overlap_sec)
-    while start < dur_sec:
-        length = min(chunk_sec, dur_sec - start)
+    for idx in range(len(cut_points) - 1):
+        raw_start = cut_points[idx]
+        raw_end = cut_points[idx + 1]
+        # Overlap tipis 4 detik hanya pada batas antar potongan agar kalimat tepi utuh di kedua sisi
+        start = max(0.0, raw_start - (overlap_sec if idx > 0 else 0.0))
+        end = min(dur_sec, raw_end + (overlap_sec if idx < len(cut_points) - 2 else 0.0))
+        length = end - start
         if length < 3:
-            break
+            continue
         out_p = os.path.join(out_dir, f"part_{idx:03d}.mp3")
         try:
             subprocess.run(
                 [
-                    "ffmpeg", "-y", "-ss", str(start), "-t", str(length), "-i", file_path,
+                    "ffmpeg", "-y", "-ss", f"{start:.2f}", "-t", f"{length:.2f}", "-i", file_path,
                     "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", out_p,
                 ],
                 capture_output=True, timeout=60, check=True,
@@ -259,10 +316,6 @@ def split_audio_ffmpeg(file_path: str, chunk_sec: int = 120, overlap_sec: int = 
                 parts.append((out_p, start, True))
         except Exception as e:
             print(f"⚠️ Gagal potong bagian {idx}: {e}")
-        if start + length >= dur_sec:
-            break
-        start += step
-        idx += 1
 
     return parts if parts else [(file_path, 0, False)]
 
@@ -528,6 +581,14 @@ def align_single_cluster(tokens_seg, cluster_idxs):
         lookahead_after = words[j2:min(len(words), j2 + 30)]
 
         if tag == "replace":
+            # 0) Abaikan kata tepat di tepi batas jendela segmen (rawan terpotong antar segmen)
+            if j1 < 4 or j2 > len(words) - 4:
+                continue
+            # 0b) Gabungkan suku kata yang terpecah oleh pemotong/ASR (mis. 'ارو'+'ايتلا' -> 'اروايتلا')!
+            exp_joined = "".join(expected_slice)
+            spk_joined = "".join(spoken_slice)
+            if word_is_close(exp_joined, spk_joined) or difflib.SequenceMatcher(None, exp_joined, spk_joined).ratio() >= 0.68:
+                continue
             # 1) Jika semua kata yang dianggap beda sebenarnya dekat secara bunyi/awalan (mis. رسل == الرسل) -> ABAIKAN!
             if len(expected_slice) == len(spoken_slice) and all(
                 word_is_close(e, s) for e, s in zip(expected_slice, spoken_slice)
@@ -699,7 +760,7 @@ def sync_murojaah_ke_rutinitas(summary_text: str):
 def read_root():
     return {
         "status": "ok",
-        "engine": "ASR + Full-Mushaf Deterministic Aligner v4 (Ramah Call-Memory)",
+        "engine": "ASR + Silence-Aware Waqaf Cutter + Full-Mushaf Aligner v5",
         "mushaf_loaded": len(_MUSHAF_VERSES),
         "ffmpeg_available": bool(shutil.which("ffmpeg")),
         "groq_whisper_ready": bool(GROQ_API_KEY),
@@ -720,7 +781,7 @@ def proses_audio_pipeline(file_path: str, surah_hint: str = None):
         return
 
     mushaf_ok = load_full_mushaf()
-    parts = split_audio_ffmpeg(file_path, chunk_sec=120, overlap_sec=10)
+    parts = split_audio_ffmpeg(file_path, chunk_sec=210, overlap_sec=4)
     all_entries = []
     last_error = None
     transcribe_success_any = False

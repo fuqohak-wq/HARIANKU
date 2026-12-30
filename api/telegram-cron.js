@@ -10,6 +10,7 @@ import {
   currentWibMinutes,
   escapeMd,
   generateFullNasehatAI,
+  generateHourlyShortageAI,
   getBotToken,
   getDailyState,
   getLiveSnapshot,
@@ -182,13 +183,13 @@ export default async function handler(req, res) {
       }
     }
 
-    // 2. Pengingat Air Minum 10 Gelas AKTIF (Ramadan-aware + tetap ngejar s/d 20:30 WIB jika masih kurang dari 10!)
+    // 2. Pengingat Air Minum 10 Gelas AKTIF (Ramadan-aware + tetap ngejar tiap ~30 menit s/d 21:00 WIB bila < 10!)
     if ((snap.minum || 0) < 10) {
       const ram = await isRamadanNow();
       const slots = getWaterScheduleSlots(ram.active);
       const inHydrationWindow = ram.active
         ? (nowMin >= 18 * 60 + 5 || nowMin <= 4 * 60 + 20)
-        : (nowMin >= 6 * 60 && nowMin <= 20 * 60 + 30);
+        : (nowMin >= 6 * 60 && nowMin <= 21 * 60);
       if (inHydrationWindow) {
         const expectedCount = ram.active
           ? slots.filter((s) => {
@@ -200,13 +201,13 @@ export default async function handler(req, res) {
           : (nowMin >= 17 * 60 + 15 ? 10 : slots.filter((s) => nowMin >= s.min).length);
         const curMinum = snap.minum || 0;
         const behind = Math.max(0, expectedCount - curMinum);
-        const slotBucket = Math.floor(nowMin / 35);
+        const slotBucket = Math.floor(nowMin / 30);
         if (behind > 0) {
           const claimed = await claimDailySlot(`water_nudge_${ram.active ? 'ram' : 'std'}_${slotBucket}`);
           if (claimed) {
             const modeLabel = ram.active
               ? '🌙 Mode Ramadan (18:10–04:10 WIB)'
-              : (nowMin >= 18 * 60 ? '🌆 Ngejar Target Malam (minum bertahap, maks 20:30)' : '☀️ Target Siang (06:00–18:00 WIB)');
+              : (nowMin >= 18 * 60 ? '🌆 Ngejar Target Malam (minum bertahap, maks 21:00)' : '☀️ Target Siang (06:00–18:00 WIB)');
             const urgency = behind >= 3 ? '⚠️ *TERTINGGAL! SEGERA MINUM*' : '💧 *Waktunya Minum!*';
             const wRes = await sendMsg(
               tokUtama,
@@ -270,6 +271,44 @@ export default async function handler(req, res) {
         );
         if (!result?.ok) result = murRes;
         sentParts.push(`mur_chase:${murBucket}`);
+      }
+    }
+
+    // 5. Nasehat AI Evaluasi Kekurangan SETIAP 1 JAM (07:00–21:00 WIB)
+    if (nowMin >= 7 * 60 && nowMin <= 21 * 60 + 5) {
+      const hourBucket = Math.floor(nowMin / 60);
+      if (await claimDailySlot(`hourly_shortage_${hourBucket}`)) {
+        const hourlyMsg = await generateHourlyShortageAI(snap, fitnessDoneToday);
+        const hrRes = await sendMsg(
+          tokUtama,
+          `🧠 *EVALUASI & NASEHAT AI PER JAM (${timeWib()} WIB)*\n\n${hourlyMsg}\n\n📊 Rutinitas: *${snap.hadir}/${snap.total}* • Air: *${snap.minum || 0}/10* • Wirid: *${Number(snap.wiridTotal || 0).toLocaleString('id-ID')}* • HP: *${snap.hpMinutes || 0} mnt*`,
+          { replyMarkup: mainReplyKeyboard() }
+        );
+        if (!result?.ok) result = hrRes;
+        sentParts.push(`hourly_ai:${hourBucket}`);
+      }
+    }
+
+    // 6. Pertanyaan Malam Jam 20:00 WIB: "Apa agenda yang ingin kamu lakukan besok?"
+    if (nowMin >= 20 * 60 && nowMin <= 20 * 60 + 55) {
+      if (await claimDailySlot('agenda_besok_2000')) {
+        const agRes = await sendMsg(
+          tokUtama,
+          [
+            `🌙 *AGENDA BESOK — (${timeWib()} WIB)*`,
+            `Apa agenda yang ingin kamu lakukan besok?`,
+            '',
+            `Balas pesan ini (boleh banyak baris sekaligus), sistem otomatis memilah ke tab yang tepat:`,
+            `• *TUGAS* (tanpa tanggal/umum): \`Beli obat asam urat\``,
+            `• *CERAMAH* (kata ceramah/kajian/khutbah/masjid): \`Ceramah ba'da isya | Masjid Al-Ikhlas\``,
+            `• *KAMPUS* (kata kampus/kuliah/rapat/mengajar/kerja): \`Rapat prodi 09:00 | Ruang Dekan\``,
+            '',
+            `_Tip: Boleh tambahkan tanggal seperti \`besok\`, \`lusa\`, \`jumat\`, atau \`02/01\` dan pakai tanda \`|\` untuk lokasi._`,
+          ].join('\n'),
+          { replyMarkup: { force_reply: true, input_field_placeholder: 'Tulis agenda besok di sini...' } }
+        );
+        if (!result?.ok) result = agRes;
+        sentParts.push('agenda_besok_2000');
       }
     }
 

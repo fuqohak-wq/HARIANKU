@@ -638,3 +638,189 @@ export async function askGeminiStrictChase(kind, snap, extraInfo = '') {
   return fallbackFit;
 }
 
+export async function generateHourlyShortageAI(snap, fitnessDoneToday = false) {
+  const jam = timeWib();
+  const sisaMur = getPendingMurojaahRows(snap).length;
+  const kurangAir = Math.max(0, 10 - (snap.minum || 0));
+  const wiridDone = Boolean(snap.zikirDone) || (snap.wiridIstighfar || 0) >= 1000 || (snap.wiridSholawat || 0) >= 1000;
+  const belumNames = (snap.belum || []).slice(0, 6).map((b) => b.kegiatan).join(', ');
+
+  const shortages = [];
+  if (kurangAir > 0) shortages.push(`minum air kurang ${kurangAir} gelas (${snap.minum || 0}/10)`);
+  if (!fitnessDoneToday) shortages.push('BELUM fitness hari ini');
+  if (sisaMur > 0) shortages.push(`${sisaMur} slot murojaah belum selesai`);
+  if (!wiridDone) shortages.push(`wiridan belum 1.000 (saat ini ${snap.wiridTotal || 0})`);
+  if ((snap.hpMinutes || 0) >= 90) shortages.push(`pemakaian HP tinggi (${snap.hpMinutes} menit)`);
+  if ((snap.tugasCount || 0) > 0) shortages.push(`${snap.tugasCount} tugas tertunda`);
+  if ((snap.ceramahCount || 0) > 0) shortages.push(`${snap.ceramahCount} jadwal ceramah menunggu`);
+  if ((snap.kampusCount || 0) > 0) shortages.push(`${snap.kampusCount} agenda kampus`);
+
+  if (shortages.length === 0) {
+    return `MasyaAllah! Pukul ${jam} WIB seluruh target utama hari ini sudah tuntas. Pertahankan konsistensi dan siapkan istirahat berkualitas.`;
+  }
+
+  const fallback = `Evaluasi pukul ${jam} WIB — yang masih kurang: ${shortages.join(' • ')}. ${belumNames ? `Prioritas berikutnya: ${belumNames}.` : ''} Ambil 1 aksi kecil sekarang juga!`;
+  const apiKey = getEnv('GEMINI_API_KEY');
+  if (!apiKey) return fallback;
+
+  const prompt = [
+    'Kamu adalah asisten disiplin pribadi Mas Fuqohak yang tegas, peduli, dan langsung ke inti.',
+    `Sekarang pukul ${jam} WIB (${snap.tanggal}).`,
+    `Kekurangan yang belum selesai saat ini:\n- ${shortages.join('\n- ')}`,
+    belumNames ? `Beberapa aktivitas belum HADIR: ${belumNames}` : '',
+    `Skor rutinitas: ${snap.hadir}/${snap.total} HADIR. Mood DASHBOARD: ${snap.moodScore || '-'} (${snap.moodStatus}).`,
+    'Tulis nasehat pengingat per jam dalam Bahasa Indonesia alami, maksimal 3 kalimat pendek: sebutkan kekurangan paling mendesak dan dorong tindakan nyata detik ini (jangan mengulang daftar panjang mentah-mentah).',
+  ].filter(Boolean).join('\n');
+
+  try {
+    const resp = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.8, maxOutputTokens: 200 },
+        }),
+      }
+    );
+    const json = await resp.json();
+    const out = json?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (out && typeof out === 'string') return out.trim();
+  } catch {}
+  return fallback;
+}
+
+function addDaysWibIso(daysToAdd) {
+  const base = new Date(Date.now() + daysToAdd * 86400000);
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(base);
+}
+
+function resolveWeekdayIso(dayWord) {
+  const map = { minggu: 0, ahad: 0, senin: 1, selasa: 2, rabu: 3, kamis: 4, jumat: 5, "jum'at": 5, sabtu: 6 };
+  const target = map[dayWord.toLowerCase()];
+  if (target === undefined) return '';
+  const todayStr = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Jakarta', weekday: 'short' }).format(new Date());
+  const curMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+  const cur = curMap[todayStr] ?? 0;
+  let diff = (target - cur + 7) % 7;
+  if (diff === 0) diff = 7;
+  return addDaysWibIso(diff);
+}
+
+/**
+ * Parse pesan agenda multi-baris dari Telegram menjadi item siap tulis ke Google Sheet:
+ * - Mengandung kata ceramah/dakwah/pengajian/khutbah/kajian/majelis/masjid -> target 'ceramah'
+ * - Mengandung kata kampus/kuliah/mengajar/rapat/prodi/dosen/mahasiswa/kerja/jurnal/skripsi/uin -> target 'kampus'
+ * - Tanpa tanggal / umum -> target 'tugas'
+ */
+export function parseAgendaLines(rawText, defaultTomorrowIfDated = false) {
+  const cleaned = String(rawText || '').trim();
+  if (!cleaned) return [];
+
+  // Buang awalan perintah di awal pesan
+  const stripped = cleaned.replace(/^(agenda|besok|\/besok)\s*[:\-]?\s*/i, '');
+  const lines = stripped
+    .split(/\r?\n|;/)
+    .map((ln) => ln.replace(/^[-•*\d.)]+\s*/, '').trim())
+    .filter((ln) => ln.length >= 2);
+
+  const curYear = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric' }).format(new Date());
+  const items = [];
+
+  for (const origLine of lines) {
+    let line = origLine;
+    let forcedTarget = null;
+    const prefixMatch = line.match(/^(ceramah|dakwah|kajian|kampus|kerja|kerjaan|kuliah|tugas|todo)\s*[:\-]\s*(.+)$/i);
+    if (prefixMatch) {
+      const p = prefixMatch[1].toLowerCase();
+      if (/ceramah|dakwah|kajian/.test(p)) forcedTarget = 'ceramah';
+      else if (/kampus|kerja|kuliah/.test(p)) forcedTarget = 'kampus';
+      else forcedTarget = 'tugas';
+      line = prefixMatch[2].trim();
+    }
+
+    // Ekstrak tanggal bila disebutkan
+    let tanggal = '';
+    const isoMatch = line.match(/\b(\d{4}-\d{2}-\d{2})\b/);
+    const dmyMatch = line.match(/\b(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?\b/);
+    const dayMatch = line.match(/\b(besok|lusa|hari ini|senin|selasa|rabu|kamis|jumat|jum'at|sabtu|minggu|ahad)\b/i);
+
+    if (isoMatch) {
+      tanggal = isoMatch[1];
+    } else if (dmyMatch) {
+      const dd = String(dmyMatch[1]).padStart(2, '0');
+      const mm = String(dmyMatch[2]).padStart(2, '0');
+      let yy = dmyMatch[3] ? String(dmyMatch[3]) : curYear;
+      if (yy.length === 2) yy = `20${yy}`;
+      tanggal = `${yy}-${mm}-${dd}`;
+    } else if (dayMatch) {
+      const w = dayMatch[1].toLowerCase();
+      if (w === 'besok') tanggal = addDaysWibIso(1);
+      else if (w === 'lusa') tanggal = addDaysWibIso(2);
+      else if (w === 'hari ini') tanggal = addDaysWibIso(0);
+      else tanggal = resolveWeekdayIso(w);
+    }
+
+    // Ekstrak jam bila ada (format 19:30, 08.00, jam 9, ba'da isya/maghrib/subuh)
+    let jam = '';
+    const jamMatch = line.match(/(?:jam|pukul|pkl)?\s*\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/i);
+    const badaMatch = line.match(/\b(ba'?da\s+(?:subuh|dzuhur|ashar|maghrib|isya))\b/i);
+    if (jamMatch) {
+      jam = `${String(jamMatch[1]).padStart(2, '0')}:${jamMatch[2]}`;
+    } else if (badaMatch) {
+      jam = badaMatch[1];
+    }
+
+    // Ekstrak tempat bila memakai pemisah "| lokasi" atau "di <tempat>"
+    let tempat = '';
+    const partsPipe = line.split('|').map((p) => p.trim()).filter(Boolean);
+    if (partsPipe.length >= 2) {
+      tempat = partsPipe[partsPipe.length - 1];
+      line = partsPipe.slice(0, -1).join(' ');
+    } else {
+      const diMatch = line.match(/\s+di\s+([^,;]+)$/i);
+      if (diMatch) {
+        tempat = diMatch[1].trim();
+        line = line.slice(0, diMatch.index).trim();
+      }
+    }
+
+    // Tentukan target tab sheet secara otomatis
+    const low = origLine.toLowerCase();
+    let target = forcedTarget;
+    if (!target) {
+      if (/(ceramah|dakwah|pengajian|khutbah|kajian|majelis|tabligh|maulid|masjid|mushola|tausiah|tausiyah)/.test(low)) {
+        target = 'ceramah';
+      } else if (/(kampus|kuliah|mengajar|ngajar|rapat|prodi|dosen|mahasiswa|skripsi|tesis|jurnal|penelitian|artikel|administrasi|kerja|kerjaan|kantor|uin|fakultas|seminar|sidang|bimbingan)/.test(low)) {
+        target = 'kampus';
+      } else {
+        target = 'tugas';
+      }
+    }
+
+    // Jika masuk CERAMAH/KAMPUS tanpa tanggal eksplisit saat membalas prompt 20:00, otomatis isi tanggal besok
+    if (!tanggal && defaultTomorrowIfDated && (target === 'ceramah' || target === 'kampus')) {
+      tanggal = addDaysWibIso(1);
+    }
+
+    // Rapikan judul agar bersih dari token tanggal/jam yang sudah dipisah
+    const titleClean = line
+      .replace(/\b\d{4}-\d{2}-\d{2}\b/g, '')
+      .replace(/\b\d{1,2}[\/\-]\d{1,2}(?:[\/\-]\d{2,4})?\b/g, '')
+      .replace(/(?:jam|pukul|pkl)?\s*\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/gi, '')
+      .replace(/\b(besok|lusa|hari ini)\b/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim() || origLine;
+
+    items.push({ target, title: titleClean.slice(0, 160), tanggal, jam, tempat: tempat.slice(0, 100) });
+  }
+  return items;
+}
+
+

@@ -18,6 +18,7 @@ import {
   isRamadanNow,
   isRedisConfigured,
   mainReplyKeyboard,
+  parseAgendaLines,
   removeButtonFromMessage,
   safeEqual,
   saveDailyState,
@@ -292,7 +293,54 @@ async function handleBotUtama(update, token) {
     );
     return;
   }
-  await sendMenuUtama(token, 'Perintah aktif: `/menu`, `/rekap`, `/nasehat`, `/agenda`, `/hp`, `/wirid`, `/ramadan`, `minum`, `english`, `tafsir ...`, atau kirim angka wirid.');
+  // Perintah manual /besok untuk memunculkan form isian agenda besok kapan saja
+  if (low === '/besok' || low === 'besok') {
+    await sendMsg(
+      token,
+      [
+        `🌙 *TULIS AGENDA BESOK*`,
+        `Apa agenda yang ingin kamu lakukan besok?`,
+        '',
+        `Balas pesan ini (boleh banyak baris sekaligus):`,
+        `• *TUGAS* (tanpa tanggal): \`Bayar tagihan listrik\``,
+        `• *CERAMAH*: \`Ceramah ba'da isya | Masjid Al-Ikhlas\``,
+        `• *KAMPUS*: \`Rapat prodi 09:00 | Ruang Dekan\``,
+        '',
+        `_Tanggal opsional: \`besok\`, \`lusa\`, \`senin\`, \`02/01\`, atau \`2027-01-02\`._`,
+      ].join('\n'),
+      { replyMarkup: { force_reply: true, input_field_placeholder: 'Tulis agenda besok...' } }
+    );
+    return;
+  }
+
+  // Tangkap balasan dari pertanyaan malam jam 20:00 WIB ATAU pesan berawalan agenda:/besok:/tugas:/ceramah:/kampus:/kerja:/kuliah:
+  const replyTxt = String(update.message?.reply_to_message?.text || '');
+  const isReplyToAgendaPrompt = /agenda yang ingin kamu lakukan|AGENDA BESOK|TULIS AGENDA BESOK/i.test(replyTxt);
+  const hasAgendaPrefix = /^(agenda|besok|tugas|ceramah|dakwah|kajian|kampus|kuliah|kerja|kerjaan)\s*[:\-]/i.test(text);
+  if (isReplyToAgendaPrompt || hasAgendaPrefix) {
+    const items = parseAgendaLines(text, isReplyToAgendaPrompt);
+    if (items.length === 0) {
+      await sendMsg(token, 'Format agenda belum terbaca. Contoh: `Ceramah 19:30 | Masjid Raya` atau `Rapat prodi 09:00`.', { replyMarkup: mainReplyKeyboard() });
+      return;
+    }
+    const savedLines = [];
+    for (const item of items.slice(0, 10)) {
+      const resp = isSheetBridgeConfigured()
+        ? await postSheetAction('add_agenda_item', item)
+        : { ok: false, sheet: item.target.toUpperCase() };
+      const tabName = resp?.sheet || item.target.toUpperCase();
+      const meta = [item.tanggal, item.jam, item.tempat ? `📍 ${item.tempat}` : ''].filter(Boolean).join(' • ');
+      savedLines.push(`${resp?.ok ? '✅' : '⚠️'} *[${escapeMd(tabName)}]* ${escapeMd(item.title)}${meta ? `\n   _${escapeMd(meta)}_` : ''}`);
+    }
+    await sendMsg(
+      token,
+      `📝 *${items.length} Agenda Tersimpan ke Sheet:*\n\n${savedLines.join('\n')}\n\n_Otomatis terhubung ke /agenda & Briefing AI besok pagi._`,
+      { replyMarkup: mainReplyKeyboard() }
+    );
+    return;
+  }
+
+  await sendMenuUtama(token, 'Perintah aktif: `/menu`, `/rekap`, `/nasehat`, `/agenda`, `/besok`, `/hp`, `/wirid`, `/ramadan`, `minum`, `english`, `tafsir ...`, atau balas pertanyaan agenda 20:00 WIB.');
 }
 
 async function handleBotMurojaah(update, token) {

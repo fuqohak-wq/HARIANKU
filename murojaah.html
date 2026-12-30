@@ -461,9 +461,9 @@
   const GSCRIPT_GET_URL = "https://script.google.com/macros/s/AKfycbzFmHspd31V3Kh1W3dO9x4ncQ81v-2y_04UdUpnKqttF3xLE6tBpfVx1wTI2eO5-12y/exec";
   const ROUTINE_SYNC_URL = "/api/sync-murojaah";
 
-  const SEGMENT_ROTATE_MS = 7 * 60 * 1000; // 7 menit per segmen (lebih tajam, minim ayat hilang & minim gagal verifikasi AI)
-  const MAX_BATCH_SOFT_MS = 9 * 60 * 1000; // maks 9 menit per file upload agar AI tidak timeout/drop tengah ayat
-  const MIN_BATCH_MERGE_MS = 5 * 60 * 1000;
+  const SEGMENT_ROTATE_MS = 12 * 60 * 1000; // 12 menit per segmen (minim potong tengah ayat)
+  const MAX_BATCH_SOFT_MS = 15 * 60 * 1000; // maks 15 menit per upload; backend memotong cerdas di jeda napas/waqaf
+  const MIN_BATCH_MERGE_MS = 8 * 60 * 1000;
   const CHUNK_SIZE = 1.5 * 1024 * 1024; // 1.5 MB per upload chunk
   const AUTO_SILENCE_MS = 10 * 1000; // 10 detik hening berturut-turut -> jeda otomatis (bila fitur diaktifkan)
   const AUTO_SILENCE_KEY = 'murojaah_auto_silence_10s';
@@ -1968,7 +1968,7 @@
 
       rotateFinalizePromise = (async () => {
         try {
-          await new Promise((r) => setTimeout(r, 150));
+          await new Promise((r) => setTimeout(r, 1500)); // overlap 1,5 dtk antar segmen agar suku kata tidak terputus
           await stopRecorderSafely(oldRecorder, 2500);
           const sealedBlob = new Blob(oldChunks, { type: mime });
           if (sealedBlob.size > 0) {
