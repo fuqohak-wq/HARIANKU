@@ -3,12 +3,12 @@ import {
   answerCallback,
   askGeminiCoach,
   buildAgendaFromSnapshot,
+  buildExecutiveRadarCard,
   buildMenuKeyboardFromSnapshot,
   buildMurojaahKeyboard,
   buildOlahragaKeyboard,
   buildRekapFromSnapshot,
   escapeMd,
-  generateFullNasehatAI,
   getBotToken,
   getDailyState,
   getEnv,
@@ -58,6 +58,11 @@ async function handleBotUtama(update, token) {
     const chatId = cb.message?.chat?.id;
     const msgId = cb.message?.message_id;
     await answerCallback(token, cb.id, '⚡ Tercatat di Sheet!');
+
+    if (data === 'OPEN_MENU') {
+      await sendMenuUtama(token);
+      return;
+    }
 
     if (data === 'DONE_MINUM' || data === 'DONE_MINUM_2') {
       const amt = data === 'DONE_MINUM_2' ? 2 : 1;
@@ -183,8 +188,12 @@ async function handleBotUtama(update, token) {
   }
   if (low === '/nasehat' || low === 'nasehat' || low === 'ai' || text === '🧠 NASEHAT AI') {
     const snap = await getLiveSnapshot();
-    const advice = await generateFullNasehatAI(snap, 'cek langsung dari Telegram');
-    await sendMsg(token, `🧠 *NASEHAT AI (${timeWib()} WIB)*\n\n${advice}`, { replyMarkup: mainReplyKeyboard() });
+    const stN = await getDailyState();
+    const fitDoneN = Boolean(stN.done?.fitness) || (snap.rows || []).some(
+      (r) => /(fitnes|fitness|gym)/i.test(String(r.kegiatan || '')) && r.status === 'HADIR'
+    );
+    const radar = await buildExecutiveRadarCard(snap, fitDoneN);
+    await sendMsg(token, radar.text, { replyMarkup: radar.replyMarkup });
     return;
   }
   if (low === '/agenda' || low === 'agenda' || low === 'tugas' || low === 'ceramah' || low === 'kampus' || text === '📌 AGENDA') {

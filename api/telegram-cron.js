@@ -2,6 +2,8 @@ import { fetchSheetStatus, isSheetBridgeConfigured, postSheetAction } from './_l
 import {
   askGeminiStrictChase,
   buildAgendaFromSnapshot,
+  buildExecutiveRadarCard,
+  buildHydrationAndTaskCard,
   buildMenuKeyboardFromSnapshot,
   buildMurojaahKeyboard,
   buildOlahragaKeyboard,
@@ -10,7 +12,6 @@ import {
   currentWibMinutes,
   escapeMd,
   generateFullNasehatAI,
-  generateHourlyShortageAI,
   getBotToken,
   getDailyState,
   getLiveSnapshot,
@@ -18,6 +19,7 @@ import {
   getWaterScheduleSlots,
   isRamadanNow,
   mainReplyKeyboard,
+  makeProgressBar,
   parseStartMinutes,
   sendMsg,
   tgCall,
@@ -94,7 +96,16 @@ export default async function handler(req, res) {
     const rows = buildMenuKeyboardFromSnapshot(snap);
     const advice = await generateFullNasehatAI(snap, 'pagi hari — pembuka semangat, rasa tanggung jawab tugas, kampus, ceramah, & kesehatan');
     const { text: agText } = buildAgendaFromSnapshot(snap);
-    const headerMsg = `🌅 *ASSALAMU'ALAIKUM — AWALI HARI (${snap.tanggal})*\n\n🧠 *Nasehat AI Pagi:*\n${advice}\n\n📊 Rutinitas: *${snap.hadir}/${snap.total}* • Tugas: *${snap.tugasCount}* • Ceramah: *${snap.ceramahCount}* • Kampus: *${snap.kampusCount}* • HP kemarin/ini: *${snap.hpMinutes} mnt*`;
+    const div = '━━━━━━━━━━━━━━━━━━';
+    const headerMsg = [
+      `🌅 *BRIEFING PAGI*  •  ${snap.tanggal}`,
+      div,
+      `\`Rutinitas  ${makeProgressBar(snap.hadir, snap.total, 8)} ${snap.hadir}/${snap.total}\``,
+      `\`Tugas      ${snap.tugasCount} pending  •  Ceramah ${snap.ceramahCount}  •  Kampus ${snap.kampusCount}\``,
+      `\`Layar HP   ${snap.hpMinutes || 0} / 120 mnt\``,
+      div,
+      `🧠 _“${escapeMd(advice)}”_`,
+    ].join('\n');
 
     // Kirim briefing pagi ke Bot Utama
     await sendMsg(tokUtama, headerMsg, { replyMarkup: mainReplyKeyboard() });
@@ -120,12 +131,12 @@ export default async function handler(req, res) {
       });
     }
   } else if (job === 'nasehat' || job === 'siang') {
-    const advice = await generateFullNasehatAI(snap, job === 'siang' ? 'siang hari — evaluasi progres, tugas, ceramah & HP' : 'pengingat harian');
-    result = await sendMsg(
-      tokUtama,
-      `🧠 *NASEHAT AI (${timeWib()} WIB)*\n\n${advice}\n\n📊 Rutinitas: *${snap.hadir}/${snap.total}* • Tugas: *${snap.tugasCount}* • Ceramah: *${snap.ceramahCount}* • Kampus: *${snap.kampusCount}* • HP: *${snap.hpMinutes} mnt*`,
-      { replyMarkup: mainReplyKeyboard() }
+    const dayStateN = await getDailyState();
+    const fitDoneN = Boolean(dayStateN.done?.fitness) || (snap.rows || []).some(
+      (r) => /(fitnes|fitness|gym)/i.test(String(r.kegiatan || '')) && r.status === 'HADIR'
     );
+    const card = await buildExecutiveRadarCard(snap, fitDoneN);
+    result = await sendMsg(tokUtama, card.text, { replyMarkup: card.replyMarkup });
   } else if (job === 'jadwal') {
     const nowMin = currentWibMinutes();
     const sentParts = [];
@@ -183,48 +194,46 @@ export default async function handler(req, res) {
       }
     }
 
-    // 2. Pengingat Air Minum 10 Gelas AKTIF (Ramadan-aware + tetap ngejar tiap ~30 menit s/d 21:00 WIB bila < 10!)
-    if ((snap.minum || 0) < 10) {
-      const ram = await isRamadanNow();
+    // 2. KARTU GABUNGAN: AIR MINUM 10 GELAS + TUGAS HARI INI (selalu diingatkan berulang!)
+    //    - Jika air < 10 & tertinggal: tiap ~30 menit (06:00–21:00 WIB; Ramadan 18:10–04:20 WIB)
+    //    - Jika air sudah 10/10 tapi masih ada tugas/ceramah/kampus: tetap ingatkan tiap ~60 menit (07:00–21:00 WIB)
+    const ram = await isRamadanNow();
+    const curMinum = snap.minum || 0;
+    const openTaskCount = (snap.tugasCount || 0) + (snap.ceramahCount || 0) + (snap.kampusCount || 0);
+    const inHydrationWindow = ram.active
+      ? (nowMin >= 18 * 60 + 5 || nowMin <= 4 * 60 + 20)
+      : (nowMin >= 6 * 60 && nowMin <= 21 * 60);
+
+    let waterDue = false;
+    let expectedCount = 10;
+    if (curMinum < 10 && inHydrationWindow) {
       const slots = getWaterScheduleSlots(ram.active);
-      const inHydrationWindow = ram.active
-        ? (nowMin >= 18 * 60 + 5 || nowMin <= 4 * 60 + 20)
-        : (nowMin >= 6 * 60 && nowMin <= 21 * 60);
-      if (inHydrationWindow) {
-        const expectedCount = ram.active
-          ? slots.filter((s) => {
-              const evening = nowMin >= 18 * 60;
-              const slotEvening = s.min >= 18 * 60;
-              if (evening) return slotEvening && nowMin >= s.min;
-              return slotEvening || nowMin >= s.min;
-            }).length
-          : (nowMin >= 17 * 60 + 15 ? 10 : slots.filter((s) => nowMin >= s.min).length);
-        const curMinum = snap.minum || 0;
-        const behind = Math.max(0, expectedCount - curMinum);
-        const slotBucket = Math.floor(nowMin / 30);
-        if (behind > 0) {
-          const claimed = await claimDailySlot(`water_nudge_${ram.active ? 'ram' : 'std'}_${slotBucket}`);
-          if (claimed) {
-            const modeLabel = ram.active
-              ? '🌙 Mode Ramadan (18:10–04:10 WIB)'
-              : (nowMin >= 18 * 60 ? '🌆 Ngejar Target Malam (minum bertahap, maks 21:00)' : '☀️ Target Siang (06:00–18:00 WIB)');
-            const urgency = behind >= 3 ? '⚠️ *TERTINGGAL! SEGERA MINUM*' : '💧 *Waktunya Minum!*';
-            const wRes = await sendMsg(
-              tokUtama,
-              `🚰 ${urgency} (${timeWib()} WIB)\n${modeLabel}\nProgress: *${curMinum}/10* gelas • Target jam ini: *${expectedCount}/10* _(kurang ${behind} gelas)_`,
-              {
-                replyMarkup: {
-                  inline_keyboard: [[
-                    { text: '🚰 +1 Gelas', callback_data: 'DONE_MINUM' },
-                    { text: '🚰 +2 Gelas', callback_data: 'DONE_MINUM_2' },
-                  ]],
-                },
-              }
-            );
-            if (!result?.ok) result = wRes;
-            sentParts.push(`water_nudge:${curMinum}/${expectedCount}`);
-          }
-        }
+      expectedCount = ram.active
+        ? slots.filter((s) => {
+            const evening = nowMin >= 18 * 60;
+            const slotEvening = s.min >= 18 * 60;
+            if (evening) return slotEvening && nowMin >= s.min;
+            return slotEvening || nowMin >= s.min;
+          }).length
+        : (nowMin >= 17 * 60 + 15 ? 10 : slots.filter((s) => nowMin >= s.min).length);
+      waterDue = Math.max(0, expectedCount - curMinum) > 0;
+    }
+
+    const taskOnlyDue = !waterDue && openTaskCount > 0 && nowMin >= 7 * 60 && nowMin <= 21 * 60;
+    if (waterDue || taskOnlyDue) {
+      const bucket = waterDue ? Math.floor(nowMin / 30) : Math.floor(nowMin / 60);
+      const claimKey = waterDue
+        ? `water_task_${ram.active ? 'ram' : 'std'}_${bucket}`
+        : `task_only_${bucket}`;
+      if (await claimDailySlot(claimKey)) {
+        const card = await buildHydrationAndTaskCard(snap, {
+          ramActive: ram.active,
+          expectedCount,
+          eveningCatchup: !ram.active && nowMin >= 18 * 60,
+        });
+        const wRes = await sendMsg(tokUtama, card.text, { replyMarkup: card.replyMarkup });
+        if (!result?.ok) result = wRes;
+        sentParts.push(waterDue ? `water_task:${curMinum}/${expectedCount}` : `task_nudge:${openTaskCount}`);
       }
     }
 
@@ -274,16 +283,12 @@ export default async function handler(req, res) {
       }
     }
 
-    // 5. Nasehat AI Evaluasi Kekurangan SETIAP 1 JAM (07:00–21:00 WIB)
+    // 5. RADAR EKSEKUTIF AI PER JAM (07:00–21:00 WIB) — visual, berprogress bar, tajam!
     if (nowMin >= 7 * 60 && nowMin <= 21 * 60 + 5) {
       const hourBucket = Math.floor(nowMin / 60);
       if (await claimDailySlot(`hourly_shortage_${hourBucket}`)) {
-        const hourlyMsg = await generateHourlyShortageAI(snap, fitnessDoneToday);
-        const hrRes = await sendMsg(
-          tokUtama,
-          `🧠 *EVALUASI & NASEHAT AI PER JAM (${timeWib()} WIB)*\n\n${hourlyMsg}\n\n📊 Rutinitas: *${snap.hadir}/${snap.total}* • Air: *${snap.minum || 0}/10* • Wirid: *${Number(snap.wiridTotal || 0).toLocaleString('id-ID')}* • HP: *${snap.hpMinutes || 0} mnt*`,
-          { replyMarkup: mainReplyKeyboard() }
-        );
+        const radarCard = await buildExecutiveRadarCard(snap, fitnessDoneToday);
+        const hrRes = await sendMsg(tokUtama, radarCard.text, { replyMarkup: radarCard.replyMarkup });
         if (!result?.ok) result = hrRes;
         sentParts.push(`hourly_ai:${hourBucket}`);
       }
@@ -292,18 +297,20 @@ export default async function handler(req, res) {
     // 6. Pertanyaan Malam Jam 20:00 WIB: "Apa agenda yang ingin kamu lakukan besok?"
     if (nowMin >= 20 * 60 && nowMin <= 20 * 60 + 55) {
       if (await claimDailySlot('agenda_besok_2000')) {
+        const div = '━━━━━━━━━━━━━━━━━━';
         const agRes = await sendMsg(
           tokUtama,
           [
-            `🌙 *AGENDA BESOK — (${timeWib()} WIB)*`,
+            `🌙 *AGENDA BESOK*  •  ${timeWib()} WIB`,
+            div,
             `Apa agenda yang ingin kamu lakukan besok?`,
             '',
-            `Balas pesan ini (boleh banyak baris sekaligus), sistem otomatis memilah ke tab yang tepat:`,
-            `• *TUGAS* (tanpa tanggal/umum): \`Beli obat asam urat\``,
-            `• *CERAMAH* (kata ceramah/kajian/khutbah/masjid): \`Ceramah ba'da isya | Masjid Al-Ikhlas\``,
-            `• *KAMPUS* (kata kampus/kuliah/rapat/mengajar/kerja): \`Rapat prodi 09:00 | Ruang Dekan\``,
-            '',
-            `_Tip: Boleh tambahkan tanggal seperti \`besok\`, \`lusa\`, \`jumat\`, atau \`02/01\` dan pakai tanda \`|\` untuk lokasi._`,
+            `Balas pesan ini _(boleh banyak baris sekaligus)_:`,
+            `📝 *TUGAS*  ▸  \`Beli obat asam urat\``,
+            `🎤 *CERAMAH*  ▸  \`Ceramah ba'da isya | Masjid Al-Ikhlas\``,
+            `🎓 *KAMPUS*  ▸  \`Rapat prodi 09:00 | Ruang Dekan\``,
+            div,
+            `_Tambahkan tanggal bila perlu: \`besok\`, \`lusa\`, \`jumat\`, atau \`02/01\`._`,
           ].join('\n'),
           { replyMarkup: { force_reply: true, input_field_placeholder: 'Tulis agenda besok di sini...' } }
         );
@@ -322,27 +329,19 @@ export default async function handler(req, res) {
     const nowMin = currentWibMinutes();
     if (ram.active && nowMin >= 4 * 60 + 25 && nowMin < 18 * 60) {
       result = { ok: true, skipped: 'Mode Ramadan: pengingat minum siang hari dijeda sampai waktu berbuka.' };
-    } else if ((snap.minum || 0) < 10) {
+    } else if ((snap.minum || 0) < 10 || (snap.tugasCount || 0) > 0) {
       const slots = getWaterScheduleSlots(ram.active);
       const expectedCount = ram.active
         ? slots.filter((s) => (nowMin >= 18 * 60 ? (s.min >= 18 * 60 && nowMin >= s.min) : (s.min >= 18 * 60 || nowMin >= s.min))).length
-        : slots.filter((s) => nowMin >= s.min).length;
-      const curMinum = snap.minum || 0;
-      const behind = Math.max(0, expectedCount - curMinum);
-      result = await sendMsg(
-        tokUtama,
-        `🚰 *Pengingat Minum Air (${timeWib()} WIB)*${ram.active ? '\n🌙 Mode Ramadan (di luar jam puasa)' : ''}\nProgress: *${curMinum}/10* gelas • Target jam ini: *${Math.max(1, expectedCount)}/10*${behind > 0 ? ` _(kurang ${behind} gelas!)_` : ''}`,
-        {
-          replyMarkup: {
-            inline_keyboard: [[
-              { text: '🚰 +1 Gelas', callback_data: 'DONE_MINUM' },
-              { text: '🚰 +2 Gelas', callback_data: 'DONE_MINUM_2' },
-            ]],
-          },
-        }
-      );
+        : (nowMin >= 17 * 60 + 15 ? 10 : slots.filter((s) => nowMin >= s.min).length);
+      const card = await buildHydrationAndTaskCard(snap, {
+        ramActive: ram.active,
+        expectedCount,
+        eveningCatchup: !ram.active && nowMin >= 18 * 60,
+      });
+      result = await sendMsg(tokUtama, card.text, { replyMarkup: card.replyMarkup });
     } else {
-      result = { ok: true, skipped: 'Target minum sudah tuntas' };
+      result = { ok: true, skipped: 'Target minum & tugas sudah tuntas' };
     }
   } else if (job === 'olahraga') {
     const belumOlahraga = (snap.belum || []).some((r) => /olahraga|fitness|fitnes|gym|sepeda|jalan/i.test(r.kegiatan));

@@ -432,8 +432,8 @@ export async function generateFullNasehatAI(snap, fokus = 'harian') {
   if (!apiKey) return fallback;
 
   const prompt = [
-    'Kamu adalah asisten dan mentor pribadi Mas Fuqohak yang hangat, cerdas, ringkas, dan tegas soal disiplin waktu, kesehatan, serta spiritualitas Islam.',
-    'Tulis dalam Bahasa Indonesia alami tanpa salam pembuka panjang, maksimal 4 kalimat pendek, langsung ke aksi nyata.',
+    'Kamu adalah mentor pribadi Mas Fuqohak yang kharismatik, hangat, cerdas, tajam, dan bergaya bahasa berkelas (bukan robot kaku).',
+    'Tulis dalam Bahasa Indonesia alami yang "greget" dan mengena di hati — maksimal 2-3 kalimat pendek & padat (seperti kutipan mentor eksekutif, BUKAN paragraf panjang).',
     `Fokus waktu: ${fokus} (pukul ${jam} WIB, tanggal ${snap.tanggal}).`,
     `Data live hari ini:`,
     `- Rutinitas HADIR: ${snap.hadir}/${snap.total}`,
@@ -444,7 +444,7 @@ export async function generateFullNasehatAI(snap, fokus = 'harian') {
     `- Tugas tertunda (${snap.tugasCount}): ${topTugas}`,
     `- Jadwal ceramah (${snap.ceramahCount}): ${topCeramah}`,
     `- Agenda/tugas kampus (${snap.kampusCount}): ${topKampus}`,
-    'Singgung secara alami hal yang paling mendesak (terutama jika pemakaian HP mulai tinggi, ada ceramah dekat, tugas tertunda, atau minum/wiridan masih kurang).',
+    'Jangan mengulang angka mentah-mentah seperti laporan. Langsung beri kalimat pemantik semangat yang tajam pada hal paling mendesak.',
   ].join('\n');
 
   try {
@@ -455,7 +455,7 @@ export async function generateFullNasehatAI(snap, fokus = 'harian') {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.8, maxOutputTokens: 280 },
+          generationConfig: { temperature: 0.9, maxOutputTokens: 220 },
         }),
       }
     );
@@ -638,38 +638,223 @@ export async function askGeminiStrictChase(kind, snap, extraInfo = '') {
   return fallbackFit;
 }
 
+export function makeProgressBar(current, target, width = 10) {
+  const safeTarget = Math.max(1, Number(target) || 1);
+  const ratio = Math.max(0, Math.min(1, (Number(current) || 0) / safeTarget));
+  const filled = Math.round(ratio * width);
+  return '▓'.repeat(filled) + '░'.repeat(Math.max(0, width - filled));
+}
+
+function pctLabel(current, target) {
+  const safeTarget = Math.max(1, Number(target) || 1);
+  return `${Math.round(Math.max(0, Math.min(1, (Number(current) || 0) / safeTarget)) * 100)}%`.padStart(4, ' ');
+}
+
+function buildCompactTaskLines(snap) {
+  const lines = [];
+  for (const t of (snap.tugas || []).slice(0, 3)) {
+    const dl = t.deadline ? `  \`${escapeMd(t.deadline)}\`` : '';
+    lines.push(`▸ ${escapeMd(String(t.tugas || '').slice(0, 46))}${dl}`);
+  }
+  for (const c of (snap.ceramah || []).slice(0, 1)) {
+    const when = [c.tanggal, c.jam].filter(Boolean).join(' ');
+    lines.push(`🎤 ${escapeMd(String(c.tema || 'Ceramah').slice(0, 40))}${when ? ` _(${escapeMd(when)})_` : ''}`);
+  }
+  for (const k of (snap.kampus || []).slice(0, 1)) {
+    const when = [k.tanggal, k.jam].filter(Boolean).join(' ');
+    lines.push(`🎓 ${escapeMd(String(k.kegiatan || 'Kampus').slice(0, 40))}${when ? ` _(${escapeMd(when)})_` : ''}`);
+  }
+  return lines;
+}
+
+/**
+ * Kartu visual gabungan AIR MINUM + TUGAS HARI INI (berulang tiap 30-60 menit).
+ * Rapi, ada progress bar, tombol centang air & tombol selesai tugas langsung dalam 1 kartu!
+ */
+export async function buildHydrationAndTaskCard(snap, opts = {}) {
+  const ramActive = Boolean(opts.ramActive);
+  const curMinum = Number(snap.minum || 0);
+  const expectedCount = Math.max(curMinum, Number(opts.expectedCount || 10));
+  const behind = Math.max(0, expectedCount - curMinum);
+  const totalOpenTasks = (snap.tugasCount || 0) + (snap.ceramahCount || 0) + (snap.kampusCount || 0);
+  const div = '━━━━━━━━━━━━━━━━━━';
+
+  let header = `💧 *CHECK-IN MISI & AIR*  •  ${timeWib()} WIB`;
+  if (curMinum >= 10) header = `🎯 *PENGINGAT TUGAS*  •  ${timeWib()} WIB`;
+  else if (behind >= 3) header = `🔥 *ALARM HIDRASI & TUGAS!*  •  ${timeWib()} WIB`;
+  else if (ramActive) header = `🌙 *HIDRASI RAMADAN & MISI*  •  ${timeWib()} WIB`;
+
+  const modeNote = ramActive
+    ? '_Mode Ramadan (18:10–04:10 WIB)_'
+    : (curMinum < 10 && opts.eveningCatchup ? '_Kejar target malam bertahap s/d 21:00_' : '');
+
+  const lines = [header, div];
+  lines.push(`\`Air    ${makeProgressBar(curMinum, 10, 10)}  ${curMinum}/10\`${behind > 0 && curMinum < 10 ? ` _(-${behind})_` : (curMinum >= 10 ? ' ✅' : '')}`);
+  lines.push(`\`Rutin  ${makeProgressBar(snap.hadir, snap.total, 10)}  ${snap.hadir}/${snap.total}\``);
+  if (modeNote) lines.push(modeNote);
+
+  const taskLines = buildCompactTaskLines(snap);
+  lines.push('');
+  if (taskLines.length > 0) {
+    lines.push(`📌 *MISI BELUM TUNTAS (${totalOpenTasks}):*`);
+    lines.push(...taskLines);
+  } else {
+    lines.push('✨ *Daftar tugas, ceramah & kampus bersih!*');
+  }
+
+  // Punchline AI singkat (1 kalimat greget, bukan ceramah panjang!)
+  let punchline = '';
+  if (curMinum < 10 && taskLines.length > 0) {
+    punchline = `Minum segelas sekarang, lalu tuntaskan satu baris tugas di atas tanpa menawar.`;
+  } else if (curMinum < 10) {
+    punchline = `Tubuh yang kurang air gampang lelah dan asam urat naik — isi gelasmu sekarang.`;
+  } else {
+    punchline = `Air sudah tuntas! Sekarang salurkan fokusmu untuk menumbangkan tugas tertunda.`;
+  }
+
+  const apiKey = getEnv('GEMINI_API_KEY');
+  if (apiKey && (curMinum < 10 || taskLines.length > 0)) {
+    const topT = (snap.tugas || []).slice(0, 2).map((t) => t.tugas).join('; ');
+    try {
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{
+              parts: [{
+                text: `Tulis SATU kalimat punchline yang tajam, keren, hangat, dan "greget" (maks 18 kata, Bahasa Indonesia, tanpa tanda kutip, tanpa emoji berlebihan) untuk menyemangati Mas Fuqohak pukul ${timeWib()} WIB. Kondisi: air ${curMinum}/10 gelas${topT ? `, tugas menunggu: ${topT}` : ''}.`,
+              }],
+            }],
+            generationConfig: { temperature: 0.95, maxOutputTokens: 70 },
+          }),
+        }
+      );
+      const json = await resp.json();
+      const out = json?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (out && typeof out === 'string') punchline = out.trim().replace(/^["“”]+|["“”]+$/g, '');
+    } catch {}
+  }
+
+  lines.push(div);
+  lines.push(`💬 _“${escapeMd(punchline)}”_`);
+
+  const inline_keyboard = [];
+  if (curMinum < 10) {
+    inline_keyboard.push([
+      { text: '🚰 +1 Gelas', callback_data: 'DONE_MINUM' },
+      { text: '🚰 +2 Gelas', callback_data: 'DONE_MINUM_2' },
+    ]);
+  }
+  for (const t of (snap.tugas || []).slice(0, 3)) {
+    inline_keyboard.push([{
+      text: `✅ Tuntas: ${String(t.tugas || '').slice(0, 28)}`,
+      callback_data: `TUGAS_DONE_${t.row}`,
+    }]);
+  }
+  inline_keyboard.push([{ text: '📋 Buka Daftar Rutinitas', callback_data: 'OPEN_MENU' }]);
+
+  return { text: lines.join('\n'), replyMarkup: { inline_keyboard } };
+}
+
+/**
+ * Kartu Radar Eksekutif Per Jam (07:00–21:00 WIB) — rapi, visual, & nendang.
+ */
+export async function buildExecutiveRadarCard(snap, fitnessDoneToday = false) {
+  const jam = timeWib();
+  const sisaMur = getPendingMurojaahRows(snap).length;
+  const kurangAir = Math.max(0, 10 - (snap.minum || 0));
+  const wiridDone = Boolean(snap.zikirDone) || (snap.wiridIstighfar || 0) >= 1000 || (snap.wiridSholawat || 0) >= 1000;
+  const div = '━━━━━━━━━━━━━━━━━━';
+
+  const aiQuote = await generateHourlyShortageAI(snap, fitnessDoneToday);
+  const gaps = [];
+  if (!fitnessDoneToday) gaps.push('🏋️ Fitness *belum klik*');
+  if (sisaMur > 0) gaps.push(`📖 Murojaah *sisa ${sisaMur} slot*`);
+  if (kurangAir > 0) gaps.push(`💧 Air *kurang ${kurangAir} gelas*`);
+  if (!wiridDone) gaps.push(`📿 Wirid *belum 1.000*`);
+  if ((snap.hpMinutes || 0) >= 90) gaps.push(`📱 HP *${snap.hpMinutes} mnt!*`);
+  if ((snap.tugasCount || 0) > 0) gaps.push(`📝 Tugas *${snap.tugasCount}*`);
+  if ((snap.ceramahCount || 0) > 0) gaps.push(`🎤 Ceramah *${snap.ceramahCount}*`);
+  if ((snap.kampusCount || 0) > 0) gaps.push(`🎓 Kampus *${snap.kampusCount}*`);
+
+  const lines = [
+    `⚡ *RADAR EKSEKUTIF*  •  ${jam} WIB`,
+    div,
+    `\`Rutinitas  ${makeProgressBar(snap.hadir, snap.total, 8)} ${pctLabel(snap.hadir, snap.total)} (${snap.hadir}/${snap.total})\``,
+    `\`Air Minum  ${makeProgressBar(snap.minum || 0, 10, 8)} ${pctLabel(snap.minum || 0, 10)} (${snap.minum || 0}/10)\``,
+    `\`Wiridan    ${makeProgressBar(snap.wiridTotal || 0, 1000, 8)} ${pctLabel(snap.wiridTotal || 0, 1000)}\``,
+    `\`Layar HP   ${makeProgressBar(snap.hpMinutes || 0, 120, 8)} ${snap.hpMinutes || 0}m/120m\``,
+    div,
+  ];
+
+  if (gaps.length > 0) {
+    lines.push(`🚨 *PR MENDESAK:*`);
+    // Kelompokkan 2 item per baris agar ringkas & artistik
+    for (let i = 0; i < gaps.length; i += 2) {
+      lines.push(gaps.slice(i, i + 2).join('   •   '));
+    }
+  } else {
+    lines.push(`🏆 *SEMUA TARGET UTAMA HARI INI TUNTAS!*`);
+  }
+
+  const taskLines = buildCompactTaskLines(snap);
+  if (taskLines.length > 0) {
+    lines.push('');
+    lines.push(`🎯 *FOKUS TERDEKAT:*`);
+    lines.push(...taskLines.slice(0, 3));
+  }
+
+  lines.push(div);
+  lines.push(`🧠 _“${escapeMd(aiQuote)}”_`);
+
+  const inline_keyboard = [];
+  if (kurangAir > 0) {
+    inline_keyboard.push([
+      { text: '🚰 +1 Gelas', callback_data: 'DONE_MINUM' },
+      { text: '🚰 +2 Gelas', callback_data: 'DONE_MINUM_2' },
+    ]);
+  }
+  if ((snap.tugas || []).length > 0) {
+    const firstT = snap.tugas[0];
+    inline_keyboard.push([{ text: `✅ Tuntas: ${String(firstT.tugas || '').slice(0, 28)}`, callback_data: `TUGAS_DONE_${firstT.row}` }]);
+  }
+  inline_keyboard.push([{ text: '📋 Centang Rutinitas', callback_data: 'OPEN_MENU' }]);
+
+  return { text: lines.join('\n'), replyMarkup: { inline_keyboard } };
+}
+
 export async function generateHourlyShortageAI(snap, fitnessDoneToday = false) {
   const jam = timeWib();
   const sisaMur = getPendingMurojaahRows(snap).length;
   const kurangAir = Math.max(0, 10 - (snap.minum || 0));
   const wiridDone = Boolean(snap.zikirDone) || (snap.wiridIstighfar || 0) >= 1000 || (snap.wiridSholawat || 0) >= 1000;
-  const belumNames = (snap.belum || []).slice(0, 6).map((b) => b.kegiatan).join(', ');
+  const belumNames = (snap.belum || []).slice(0, 4).map((b) => b.kegiatan).join(', ');
 
   const shortages = [];
-  if (kurangAir > 0) shortages.push(`minum air kurang ${kurangAir} gelas (${snap.minum || 0}/10)`);
-  if (!fitnessDoneToday) shortages.push('BELUM fitness hari ini');
-  if (sisaMur > 0) shortages.push(`${sisaMur} slot murojaah belum selesai`);
-  if (!wiridDone) shortages.push(`wiridan belum 1.000 (saat ini ${snap.wiridTotal || 0})`);
-  if ((snap.hpMinutes || 0) >= 90) shortages.push(`pemakaian HP tinggi (${snap.hpMinutes} menit)`);
+  if (kurangAir > 0) shortages.push(`minum kurang ${kurangAir} gelas`);
+  if (!fitnessDoneToday) shortages.push('belum fitness');
+  if (sisaMur > 0) shortages.push(`${sisaMur} slot murojaah tersisa`);
+  if (!wiridDone) shortages.push(`wiridan belum 1.000`);
+  if ((snap.hpMinutes || 0) >= 90) shortages.push(`HP ${snap.hpMinutes} mnt`);
   if ((snap.tugasCount || 0) > 0) shortages.push(`${snap.tugasCount} tugas tertunda`);
-  if ((snap.ceramahCount || 0) > 0) shortages.push(`${snap.ceramahCount} jadwal ceramah menunggu`);
+  if ((snap.ceramahCount || 0) > 0) shortages.push(`${snap.ceramahCount} ceramah`);
   if ((snap.kampusCount || 0) > 0) shortages.push(`${snap.kampusCount} agenda kampus`);
 
   if (shortages.length === 0) {
-    return `MasyaAllah! Pukul ${jam} WIB seluruh target utama hari ini sudah tuntas. Pertahankan konsistensi dan siapkan istirahat berkualitas.`;
+    return `Pukul ${jam} WIB — ritme hari ini bersih tanpa tunggakan. Jaga kualitas istirahatmu!`;
   }
 
-  const fallback = `Evaluasi pukul ${jam} WIB — yang masih kurang: ${shortages.join(' • ')}. ${belumNames ? `Prioritas berikutnya: ${belumNames}.` : ''} Ambil 1 aksi kecil sekarang juga!`;
+  const fallback = `Waktu terus jalan: ${shortages.slice(0, 3).join(', ')} masih menunggu. Pilih satu yang paling cepat diselesaikan dalam 10 menit sekarang!`;
   const apiKey = getEnv('GEMINI_API_KEY');
   if (!apiKey) return fallback;
 
   const prompt = [
-    'Kamu adalah asisten disiplin pribadi Mas Fuqohak yang tegas, peduli, dan langsung ke inti.',
-    `Sekarang pukul ${jam} WIB (${snap.tanggal}).`,
-    `Kekurangan yang belum selesai saat ini:\n- ${shortages.join('\n- ')}`,
-    belumNames ? `Beberapa aktivitas belum HADIR: ${belumNames}` : '',
-    `Skor rutinitas: ${snap.hadir}/${snap.total} HADIR. Mood DASHBOARD: ${snap.moodScore || '-'} (${snap.moodStatus}).`,
-    'Tulis nasehat pengingat per jam dalam Bahasa Indonesia alami, maksimal 3 kalimat pendek: sebutkan kekurangan paling mendesak dan dorong tindakan nyata detik ini (jangan mengulang daftar panjang mentah-mentah).',
+    'Kamu adalah mentor pribadi kelas atas yang kharismatik, tajam, singkat, dan bergaya bahasa hidup (BUKAN laporan robot).',
+    `Sekarang pukul ${jam} WIB. Kekurangan yang belum tuntas: ${shortages.join(', ')}.`,
+    belumNames ? `Slot rutinitas pending: ${belumNames}.` : '',
+    'Tulis HANYA 1–2 kalimat punchline tajam (maks 28 kata, tanpa salam, tanpa bullet, tanpa tanda kutip) yang membuat Mas Fuqohak langsung tergerak bertindak detik ini.',
   ].filter(Boolean).join('\n');
 
   try {
@@ -680,13 +865,13 @@ export async function generateHourlyShortageAI(snap, fitnessDoneToday = false) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.8, maxOutputTokens: 200 },
+          generationConfig: { temperature: 0.92, maxOutputTokens: 110 },
         }),
       }
     );
     const json = await resp.json();
     const out = json?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (out && typeof out === 'string') return out.trim();
+    if (out && typeof out === 'string') return out.trim().replace(/^["“”]+|["“”]+$/g, '');
   } catch {}
   return fallback;
 }
