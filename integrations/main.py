@@ -4,7 +4,9 @@ import json
 import shutil
 import subprocess
 import time
+import base64
 import difflib
+import mimetypes
 from collections import Counter, defaultdict
 import requests
 import uvicorn
@@ -322,13 +324,14 @@ def split_audio_ffmpeg(file_path: str, chunk_sec: int = 210, overlap_sec: int = 
 
 def transcribe_with_groq(audio_path: str):
     """Opsional super-cepat & akurat bila GROQ_API_KEY diisi di Hugging Face Secrets."""
-    if not GROQ_API_KEY:
+    groq_key = _clean_secret(GROQ_API_KEY)
+    if not groq_key:
         return None
     try:
         with open(audio_path, "rb") as f:
             resp = requests.post(
                 "https://api.groq.com/openai/v1/audio/transcriptions",
-                headers={"Authorization": f"Bearer {GROQ_API_KEY}"},
+                headers={"Authorization": f"Bearer {groq_key}"},
                 files={"file": (os.path.basename(audio_path), f)},
                 data={
                     "model": "whisper-large-v3-turbo",
@@ -379,7 +382,166 @@ def parse_timestamped_lines(raw_text: str, offset_sec: float):
     return entries
 
 
-def transcribe_chunk_gemini(client, audio_path: str, offset_sec: float):
+INLINE_AUDIO_MAX_BYTES = 14 * 1024 * 1024  # 14 MB (aman di bawah batas 20 MB generate_content)
+
+GEMINI_KEY_NAMES = (
+    "GEMINI_API_KEY",
+    "GEMINI_API_KEY1",
+    "GEMINI_API_KEY2",
+    "GEMINI_API_KEY3",
+    "GEMINI_API_KEY4",
+    "GEMINI_API_KEY5",
+    "GOOGLE_API_KEY",
+)
+
+
+def _clean_secret(val: str) -> str:
+    """Bersihkan spasi, newline, dan tanda kutip yang tidak sengaja ikut ter-paste di Secrets."""
+    if not val:
+        return ""
+    s = str(val).strip()
+    if len(s) >= 2 and ((s[0] == '"' and s[-1] == '"') or (s[0] == "'" and s[-1] == "'")):
+        s = s[1:-1].strip()
+    return s.replace("\r", "").replace("\n", "").strip()
+
+
+def _classify_key_type(api_key: str) -> str:
+    """Klasifikasi aman jenis kunci tanpa pernah membocorkan isi kunci."""
+    if api_key.startswith("AIza"):
+        return "AIza"
+    if api_key.startswith("AQ."):
+        return "AQ"
+    return "non-AIza"
+
+
+def _summarize_api_error(err: Exception) -> str:
+    msg = str(err)
+    if "ACCESS_TOKEN_TYPE_UNSUPPORTED" in msg:
+        return "401 ACCESS_TOKEN_TYPE_UNSUPPORTED (kunci AQ./token ditolak endpoint atau dibatasi selain Generative Language API)"
+    if "API_KEY_INVALID" in msg or "API key not valid" in msg:
+        return "401 API key tidak valid / dicabut / salah copy"
+    if "PERMISSION_DENIED" in msg or "403" in msg:
+        return "403 izin ditolak (cek pembatasan Generative Language API di Google Cloud)"
+    if "RESOURCE_EXHAUSTED" in msg or "429" in msg:
+        return "429 kuota / rate limit habis"
+    if "404" in msg or "NOT_FOUND" in msg:
+        return "404 model/endpoint tidak ditemukan"
+    return msg[:140].replace("\n", " ")
+
+
+def _guess_audio_mime(audio_path: str) -> str:
+    ext = os.path.splitext(audio_path or "")[1].lower()
+    mapping = {
+        ".mp3": "audio/mpeg",
+        ".webm": "audio/webm",
+        ".ogg": "audio/ogg",
+        ".opus": "audio/ogg",
+        ".m4a": "audio/mp4",
+        ".mp4": "audio/mp4",
+        ".wav": "audio/wav",
+        ".aac": "audio/aac",
+        ".flac": "audio/flac",
+    }
+    if ext in mapping:
+        return mapping[ext]
+    guessed, _ = mimetypes.guess_type(audio_path)
+    if guessed and guessed.startswith("audio/"):
+        return guessed
+    return "audio/mpeg"
+
+
+def _collect_gemini_keys():
+    """Ambil daftar kunci Gemini unik (sudah dibersihkan) dari environment."""
+    out = []
+    seen = set()
+    for key_name in GEMINI_KEY_NAMES:
+        val = _clean_secret(os.environ.get(key_name, ""))
+        if not val or val in seen:
+            continue
+        seen.add(val)
+        out.append((key_name, val, _classify_key_type(val)))
+    return out
+
+
+def transcribe_chunk_gemini_rest(api_key: str, audio_bytes: bytes, mime_type: str, prompt_txt: str, offset_sec: float):
+    """
+    Panggilan REST resmi dengan header `x-goog-api-key` + `inline_data` base64.
+    Kompatibel penuh dengan format kunci BARU Google AI Studio (`AQ.`) maupun lama (`AIza`),
+    dan sepenuhnya melewati `FileService.CreateFile` serta bug SDK lama.
+    """
+    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+    payload = {
+        "system_instruction": {"parts": [{"text": TRANSCRIBE_SYSTEM_PROMPT}]},
+        "contents": [
+            {
+                "parts": [
+                    {
+                        "inline_data": {
+                            "mime_type": mime_type,
+                            "data": base64.b64encode(audio_bytes).decode("ascii"),
+                        }
+                    },
+                    {"text": prompt_txt},
+                ]
+            }
+        ],
+        "generationConfig": {
+            "temperature": 0.0,
+            "maxOutputTokens": 4096,
+        },
+    }
+    resp = requests.post(
+        url,
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key,
+        },
+        json=payload,
+        timeout=150,
+    )
+    if resp.status_code != 200:
+        raise RuntimeError(f"HTTP {resp.status_code}: {resp.text[:300]}")
+    data = resp.json()
+    candidates = data.get("candidates") or []
+    parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
+    text_out = "".join(p.get("text", "") for p in parts if isinstance(p, dict))
+    return parse_timestamped_lines(text_out, offset_sec)
+
+
+def transcribe_chunk_gemini(client, audio_path: str, offset_sec: float, api_key: str = ""):
+    """
+    Transkripsi audio chunk dengan Gemini 2.5 Flash.
+    Prioritas 1: REST langsung pakai header `x-goog-api-key` + inline bytes (<= 14 MB) — aman untuk kunci `AQ.` & `AIza`.
+    Prioritas 2: google-genai SDK inline bytes (<= 14 MB).
+    Prioritas 3: client.files.upload() hanya untuk file besar (> 14 MB).
+    """
+    file_size = os.path.getsize(audio_path)
+    mime_type = _guess_audio_mime(audio_path)
+    prompt_txt = (
+        "Transkripsikan secara verbatim seluruh bacaan Al-Qur'an dalam audio ini ke teks Arab "
+        "apa adanya dengan format [MM:SS] teks arab. Abaikan obrolan non-Al-Qur'an."
+    )
+    gen_cfg = types.GenerateContentConfig(
+        system_instruction=TRANSCRIBE_SYSTEM_PROMPT,
+        temperature=0.0,
+        max_output_tokens=4096,
+    )
+
+    if file_size <= INLINE_AUDIO_MAX_BYTES:
+        with open(audio_path, "rb") as f:
+            audio_bytes = f.read()
+
+        if api_key:
+            return transcribe_chunk_gemini_rest(api_key, audio_bytes, mime_type, prompt_txt, offset_sec)
+
+        audio_part = types.Part.from_bytes(data=audio_bytes, mime_type=mime_type)
+        resp = client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=[audio_part, prompt_txt],
+            config=gen_cfg,
+        )
+        return parse_timestamped_lines(resp.text or "", offset_sec)
+
     uploaded_file = None
     try:
         uploaded_file = client.files.upload(file=audio_path)
@@ -391,15 +553,8 @@ def transcribe_chunk_gemini(client, audio_path: str, offset_sec: float):
 
         resp = client.models.generate_content(
             model="gemini-2.5-flash",
-            contents=[
-                uploaded_file,
-                "Transkripsikan secara verbatim seluruh bacaan Al-Qur'an dalam audio ini ke teks Arab apa adanya dengan format [MM:SS] teks arab. Abaikan obrolan non-Al-Qur'an.",
-            ],
-            config=types.GenerateContentConfig(
-                system_instruction=TRANSCRIBE_SYSTEM_PROMPT,
-                temperature=0.0,
-                max_output_tokens=4096,
-            ),
+            contents=[uploaded_file, prompt_txt],
+            config=gen_cfg,
         )
         return parse_timestamped_lines(resp.text or "", offset_sec)
     finally:
@@ -758,20 +913,20 @@ def sync_murojaah_ke_rutinitas(summary_text: str):
 
 @app.get("/")
 def read_root():
+    detected_keys = _collect_gemini_keys()
     return {
         "status": "ok",
-        "engine": "ASR + Silence-Aware Waqaf Cutter + Full-Mushaf Aligner v5",
+        "engine": "ASR + Silence-Aware Waqaf Cutter + Full-Mushaf Aligner v5.2 (AQ & AIza Ready)",
         "mushaf_loaded": len(_MUSHAF_VERSES),
         "ffmpeg_available": bool(shutil.which("ffmpeg")),
-        "groq_whisper_ready": bool(GROQ_API_KEY),
+        "groq_whisper_ready": bool(_clean_secret(GROQ_API_KEY)),
+        "gemini_keys_count": len(detected_keys),
+        "gemini_keys_info": [{"name": nm, "type": tp} for nm, _val, tp in detected_keys],
     }
 
 
 def proses_audio_pipeline(file_path: str, surah_hint: str = None):
-    keys_to_try = [
-        "GEMINI_API_KEY", "GEMINI_API_KEY1", "GEMINI_API_KEY2",
-        "GEMINI_API_KEY3", "GEMINI_API_KEY4", "GEMINI_API_KEY5",
-    ]
+    available_keys = _collect_gemini_keys()
     if not os.path.exists(file_path) or os.path.getsize(file_path) < 2048:
         if os.path.exists(file_path):
             try:
@@ -784,6 +939,7 @@ def proses_audio_pipeline(file_path: str, surah_hint: str = None):
     parts = split_audio_ffmpeg(file_path, chunk_sec=210, overlap_sec=4)
     all_entries = []
     last_error = None
+    key_errors = {}
     transcribe_success_any = False
 
     try:
@@ -797,20 +953,21 @@ def proses_audio_pipeline(file_path: str, surah_hint: str = None):
 
             # 2) Fallback: Gemini MURNI TRANSKRIPSI ARAB (tanpa menebak surah/ayat!)
             part_done = False
-            for key_name in keys_to_try:
-                api_key = os.environ.get(key_name, "").strip()
-                if not api_key:
-                    continue
+            for key_name, api_key, key_type in available_keys:
                 try:
-                    client = genai.Client(api_key=api_key)
-                    part_entries = transcribe_chunk_gemini(client, part_path, offset_sec)
+                    if os.path.getsize(part_path) <= INLINE_AUDIO_MAX_BYTES:
+                        part_entries = transcribe_chunk_gemini(None, part_path, offset_sec, api_key=api_key)
+                    else:
+                        client = genai.Client(api_key=api_key)
+                        part_entries = transcribe_chunk_gemini(client, part_path, offset_sec, api_key=api_key)
                     all_entries.extend(part_entries)
                     transcribe_success_any = True
                     part_done = True
                     break
                 except Exception as e:
                     last_error = e
-                    print(f"⚠️ Transkripsi gagal pada {key_name}: {e}")
+                    key_errors[key_name] = f"{key_name} [{key_type}]: {_summarize_api_error(e)}"
+                    print(f"⚠️ Transkripsi gagal pada {key_name} [{key_type}]: {e}")
                     continue
             if not part_done and last_error:
                 print(f"⚠️ Bagian {format_mmss(offset_sec)} gagal ditranskripsi.")
@@ -830,7 +987,14 @@ def proses_audio_pipeline(file_path: str, surah_hint: str = None):
                 pass
 
     if not transcribe_success_any:
-        error_msg = f"Seluruh mesin transkripsi gagal / kuota habis. Detail terakhir: {str(last_error)}"
+        if not available_keys and not _clean_secret(GROQ_API_KEY):
+            error_msg = (
+                "Tidak ada API key Gemini yang terbaca di Hugging Face Space Secrets. "
+                "Tambahkan GEMINI_API_KEY (format AQ. atau AIza dari Google AI Studio)."
+            )
+        else:
+            ringkasan = " | ".join(key_errors.values()) if key_errors else str(last_error)
+            error_msg = f"Seluruh mesin transkripsi gagal / kuota habis. Ringkasan per kunci: {ringkasan}"
         try:
             requests.post(GSCRIPT_URL, json={"menit": "ERROR SYSTEM", "bacaan_saya": error_msg}, timeout=20)
         except Exception:
