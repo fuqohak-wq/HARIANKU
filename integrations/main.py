@@ -430,15 +430,64 @@ def _classify_key_type(api_key: str) -> str:
 
 
 GEMINI_MODELS_PRIORITY = (
+    "gemini-3.5-transcribe",
+    "gemini-helium",
+    "gemini-3.5-flash-lite",
     "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
-    "gemini-2.0-flash",
 )
+
+_SKIP_MODEL_TOKENS = (
+    "image", "tts", "embedding", "live", "omni", "lyria", "genie",
+    "decision", "veo", "imagen", "aqa", "robotics", "computer-use",
+    "gemini-1.5", "gemini-2.0", "gemini-pro",
+)
+
+
+def _rank_model_name(name: str) -> tuple:
+    if name in GEMINI_MODELS_PRIORITY:
+        return (0, GEMINI_MODELS_PRIORITY.index(name), name)
+    if "transcribe" in name:
+        return (1, 0, name)
+    if "flash-lite" in name:
+        return (1, 1, name)
+    if "helium" in name:
+        return (1, 2, name)
+    if "flash" in name:
+        return (1, 3, name)
+    return (2, 0, name)
+
+
+def _discover_available_models(api_key: str) -> list:
+    """Tanya langsung ke /v1beta/models model Flash/Transcribe apa yang benar-benar AKTIF pada kunci ini."""
+    try:
+        r = requests.get(
+            "https://generativelanguage.googleapis.com/v1beta/models",
+            headers={"x-goog-api-key": api_key},
+            timeout=15,
+        )
+        if r.status_code != 200:
+            return []
+        items = r.json().get("models") or []
+        found = []
+        for it in items:
+            methods = it.get("supportedGenerationMethods") or []
+            if "generateContent" not in methods:
+                continue
+            raw_name = (it.get("name") or "").replace("models/", "").strip()
+            low = raw_name.lower()
+            if not raw_name or any(tok in low for tok in _SKIP_MODEL_TOKENS):
+                continue
+            if ("flash" in low) or ("transcribe" in low) or ("helium" in low):
+                found.append(raw_name)
+        found = sorted(set(found), key=_rank_model_name)
+        return found[:8]
+    except Exception:
+        return []
 
 
 def _is_daily_quota_error(msg: str) -> bool:
     low = (msg or "").lower()
-    return ("perday" in low) or ("per day" in low) or ("daily" in low) or ("requestsperday" in low)
+    return ("perday" in low) or ("per day" in low) or ("daily" in low) or ("requestsperday" in low) or ("limit: 0" in low)
 
 
 def _extract_retry_delay_sec(msg: str) -> float:
@@ -466,6 +515,8 @@ def _summarize_api_error(err: Exception) -> str:
     if "PERMISSION_DENIED" in msg or "403" in msg:
         return "403 izin ditolak (cek pembatasan Generative Language API di Google Cloud)"
     if "RESOURCE_EXHAUSTED" in msg or "429" in msg:
+        if "limit: 0" in msg.lower():
+            return "429 limit: 0 (kuota model ini 0 di project gratis ini)"
         if _is_daily_quota_error(msg):
             return "429 kuota HARIAN habis (reset 15:00 WIB / 00:00 PT)"
         return "429 rate limit sementara (per menit / TPM)"
@@ -980,7 +1031,7 @@ def read_root():
     detected_keys = _collect_gemini_keys()
     return {
         "status": "ok",
-        "engine": "ASR + Silence-Aware Waqaf Cutter + Multi-Model Pool v5.3",
+        "engine": "ASR + Silence-Aware Waqaf Cutter + Auto-Discover Model Pool v5.4",
         "models_priority": list(GEMINI_MODELS_PRIORITY),
         "mushaf_loaded": len(_MUSHAF_VERSES),
         "ffmpeg_available": bool(shutil.which("ffmpeg")),
@@ -993,13 +1044,20 @@ def read_root():
 
 @app.get("/test-keys")
 def test_gemini_keys():
-    """Cek cepat status seluruh kunci & model Gemini di browser tanpa membocorkan isi kunci."""
+    """Cek cepat model aktif (auto-discover) & status kuota tiap kunci Gemini tanpa membocorkan isi kunci."""
     detected_keys = _collect_gemini_keys()
     results = []
     ready_pairs = 0
     for key_name, api_key, key_type in detected_keys:
-        row = {"name": key_name, "type": key_type, "models": {}}
-        for model_name in GEMINI_MODELS_PRIORITY:
+        discovered = _discover_available_models(api_key)
+        candidates = discovered[:6] if discovered else list(GEMINI_MODELS_PRIORITY)
+        row = {
+            "name": key_name,
+            "type": key_type,
+            "discovered_models": discovered,
+            "models": {},
+        }
+        for model_name in candidates:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
             try:
                 r = requests.post(
@@ -1012,7 +1070,12 @@ def test_gemini_keys():
                     row["models"][model_name] = "OK (SIAP)"
                     ready_pairs += 1
                 else:
-                    row["models"][model_name] = _summarize_api_error(RuntimeError(f"HTTP {r.status_code}: {r.text[:400]}"))
+                    summary = _summarize_api_error(RuntimeError(f"HTTP {r.status_code}: {r.text[:600]}"))
+                    if r.status_code == 429:
+                        detail = re.sub(r"\s+", " ", r.text or "")[:180]
+                        row["models"][model_name] = f"{summary} | {detail}"
+                    else:
+                        row["models"][model_name] = summary
             except Exception as e:
                 row["models"][model_name] = _summarize_api_error(e)
         results.append(row)
@@ -1043,6 +1106,17 @@ def proses_audio_pipeline(file_path: str, surah_hint: str = None):
     transcribe_success_any = False
     n_keys = len(available_keys)
 
+    # Auto-discover model Flash/Transcribe yang benar-benar aktif per kunci
+    models_by_key = {}
+    all_candidate_models = list(GEMINI_MODELS_PRIORITY)
+    for key_name, api_key, _key_type in available_keys:
+        disc = _discover_available_models(api_key)
+        models_by_key[key_name] = disc if disc else list(GEMINI_MODELS_PRIORITY)
+        for m in disc:
+            if m not in all_candidate_models:
+                all_candidate_models.append(m)
+    all_candidate_models.sort(key=_rank_model_name)
+
     try:
         for p_idx, (part_path, offset_sec, is_temp) in enumerate(parts):
             # 1) Coba Groq Whisper dulu (jika GROQ_API_KEY diset)
@@ -1052,7 +1126,7 @@ def proses_audio_pipeline(file_path: str, surah_hint: str = None):
                 all_entries.extend([(offset_sec + s, t) for s, t in part_entries])
                 continue
 
-            # 2) Multi-model + round-robin keys (tiap model punya kuota terpisah!)
+            # 2) Multi-model auto-discover + round-robin keys (tiap model punya kuota terpisah!)
             if p_idx > 0:
                 time.sleep(1.5)
 
@@ -1060,12 +1134,14 @@ def proses_audio_pipeline(file_path: str, surah_hint: str = None):
             is_inline = os.path.getsize(part_path) <= INLINE_AUDIO_MAX_BYTES
             for attempt in range(2):
                 retry_wait_sec = 0.0
-                for model_name in GEMINI_MODELS_PRIORITY:
+                for model_name in all_candidate_models:
                     if part_done:
                         break
                     for k_offset in range(n_keys):
                         key_name, api_key, key_type = available_keys[(p_idx + k_offset) % n_keys]
                         if key_name in dead_keys or (key_name, model_name) in exhausted_pairs:
+                            continue
+                        if model_name not in models_by_key.get(key_name, ()):
                             continue
                         try:
                             client = None if is_inline else genai.Client(api_key=api_key)
