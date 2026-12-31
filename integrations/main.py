@@ -61,14 +61,15 @@ SURAH_NAMES_ID = {
 # Prompt MURNI TRANSKRIPSI ARAB (TIDAK meminta AI menebak nomor surah/ayat!)
 TRANSCRIBE_SYSTEM_PROMPT = (
     "Anda adalah mesin transkripsi (speech-to-text) khusus bacaan Al-Qur'an.\n"
-    "Tugas SATU-SATUNYA: ketik ulang kata-kata Arab yang BENAR-BENAR diucapkan pembaca secara APA ADANYA "
-    "(verbatim, termasuk jika pembaca salah ucap, melompat, atau mengulang kata).\n"
+    "Tugas SATU-SATUNYA: ketik ulang SEMUA kata Arab yang BENAR-BENAR diucapkan pembaca secara KRONOLOGIS & APA ADANYA "
+    "(verbatim, mulai dari detik pertama sampai detik terakhir, termasuk saat pembaca mengulang kata/ayat untuk mengingat hafalan).\n"
     "ATURAN KETAT:\n"
     "1. JANGAN PERNAH memperbaiki bacaan pembaca ke versi Mushaf jika ia memang salah ucap — tulis persis apa yang terdengar!\n"
-    "2. JANGAN menulis nomor surah, nomor ayat, penjelasan, atau teks Latin/Indonesia/terjemahan.\n"
-    "3. ABAIKAN obrolan harian (Bahasa Indonesia/Jawa/Inggris), sapaan, batuk, tertawa, TV, atau suara orang lain di latar.\n"
-    "4. Gunakan penanda waktu kasar per ~15-30 detik dengan format baris: `[MM:SS] teks arab yang terdengar`.\n"
-    "5. Jika benar-benar tidak ada bacaan Al-Qur'an sama sekali di potongan audio ini, balas persis: KOSONG"
+    "2. JANGAN meringkas, JANGAN melewati ayat, dan JANGAN menghapus pengulangan — ketik seluruh pengulangan secara berurutan agar sistem dapat memeriksa apakah hasil akhir bacaannya sudah benar.\n"
+    "3. JANGAN menulis nomor surah, nomor ayat, penjelasan, atau teks Latin/Indonesia/terjemahan.\n"
+    "4. ABAIKAN obrolan harian (Bahasa Indonesia/Jawa/Inggris), sapaan, batuk, tertawa, TV, atau suara orang lain di latar.\n"
+    "5. Gunakan penanda waktu kasar per ~20-30 detik dengan format baris: `[MM:SS] teks arab yang terdengar`.\n"
+    "6. Jika benar-benar tidak ada bacaan Al-Qur'an sama sekali di potongan audio ini, balas persis: KOSONG"
 )
 
 _MUSHAF_VERSES = []         # list of dicts: {idx, surah, ayah, name, uthmani, clean, norm, words}
@@ -229,11 +230,12 @@ def detect_silence_midpoints(file_path: str, noise_db: str = "-32dB", min_dur: f
         return []
 
 
-def split_audio_ffmpeg(file_path: str, chunk_sec: int = 540, overlap_sec: int = 4):
+def split_audio_ffmpeg(file_path: str, chunk_sec: int = 3000, overlap_sec: int = 8):
     """
-    Potong audio secara CERDAS di titik jeda napas / waqaf (silence-aware) sekitar tiap 9 menit
-    dengan overlap aman 4 detik & kompresi suara 32k mono 16kHz (~2.2 MB per 9 menit).
-    Mengurangi jumlah panggilan API ~3x lipat (jauh lebih hemat kuota!) sekaligus meminimalkan potongan kalimat.
+    Utamakan 1 FILE UTUH tanpa dipotong untuk rekaman hingga ~58 menit!
+    (Pada 32kbps mono 16kHz MP3, rekaman 42 menit hanya ~10 MB dan 55 menit hanya ~13,2 MB —
+    masuk dalam 1 panggilan AI utuh sehingga tidak ada ayat terpotong atau timestamp meloncat!)
+    Hanya potong (silence-aware di jeda waqaf) jika durasi > ~58 menit.
     """
     if not shutil.which("ffmpeg"):
         return [(file_path, 0, False)]
@@ -254,8 +256,8 @@ def split_audio_ffmpeg(file_path: str, chunk_sec: int = 540, overlap_sec: int = 
         except Exception:
             dur_sec = 0.0
 
-    # Audio <= 11 menit tidak perlu dipotong (cukup kompres jika > 10 MB agar aman inline!)
-    if dur_sec > 0 and dur_sec <= chunk_sec + 120:
+    # Audio <= 58 menit TIDAK dipotong sama sekali (cukup kompres jika > 10 MB agar muat 1 panggilan inline!)
+    if dur_sec > 0 and dur_sec <= chunk_sec + 480:
         if os.path.getsize(file_path) > 10 * 1024 * 1024:
             comp_p = os.path.join(out_dir, "part_000.mp3")
             try:
@@ -575,7 +577,7 @@ def transcribe_chunk_gemini_rest(
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
     gen_config = {
         "temperature": 0.0,
-        "maxOutputTokens": 8192,
+        "maxOutputTokens": 32768,
     }
     if model_name == "gemini-2.5-flash":
         gen_config["thinkingConfig"] = {"thinkingBudget": 0}
@@ -604,12 +606,26 @@ def transcribe_chunk_gemini_rest(
             "x-goog-api-key": api_key,
         },
         json=payload,
-        timeout=180,
+        timeout=300,
     )
+    # Fallback aman bila model menolak maxOutputTokens > 8192
+    if resp.status_code == 400 and "maxOutputTokens" in (resp.text or ""):
+        payload["generationConfig"]["maxOutputTokens"] = 8192
+        resp = requests.post(
+            url,
+            headers={
+                "Content-Type": "application/json",
+                "x-goog-api-key": api_key,
+            },
+            json=payload,
+            timeout=300,
+        )
     if resp.status_code != 200:
         raise RuntimeError(f"HTTP {resp.status_code}: {resp.text[:500]}")
     data = resp.json()
     candidates = data.get("candidates") or []
+    if candidates and candidates[0].get("finishReason") == "MAX_TOKENS":
+        print(f"⚠️ Peringatan: transkripsi {model_name} menyentuh batas MAX_TOKENS!")
     parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
     text_out = "".join(p.get("text", "") for p in parts if isinstance(p, dict))
     return parse_timestamped_lines(text_out, offset_sec)
@@ -637,7 +653,7 @@ def transcribe_chunk_gemini(
     gen_cfg = types.GenerateContentConfig(
         system_instruction=TRANSCRIBE_SYSTEM_PROMPT,
         temperature=0.0,
-        max_output_tokens=8192,
+        max_output_tokens=32768,
     )
 
     if file_size <= INLINE_AUDIO_MAX_BYTES:
@@ -681,17 +697,17 @@ def transcribe_chunk_gemini(
 
 
 def build_word_timeline(entries):
-    """Ubah list (sec, teks) menjadi list token (norm_word, sec) dengan deduplikasi overlap."""
+    """Ubah list (sec, teks) menjadi list token (norm_word, sec) dengan deduplikasi overlap antar potongan besar."""
     tokens = []
     for sec, txt in entries:
         words = normalisasi_arab(txt).split()
         if not words:
             continue
-        # Buang overlap 3-8 kata yang sama persis dengan ujung potongan sebelumnya
-        if len(tokens) >= 4 and len(words) >= 4:
-            prev_tail = [t[0] for t in tokens[-18:]]
+        # Buang overlap 4-24 kata yang sama persis dengan ujung potongan sebelumnya (hanya jika transisi overlap)
+        if len(tokens) >= 5 and len(words) >= 5:
+            prev_tail = [t[0] for t in tokens[-32:]]
             matched_ov = 0
-            max_k = min(10, len(prev_tail), len(words))
+            max_k = min(24, len(prev_tail), len(words))
             for k in range(max_k, 3, -1):
                 if prev_tail[-k:] == words[:k]:
                     matched_ov = k
@@ -795,207 +811,425 @@ def phrase_recovered_in_window(expected_words, spoken_window) -> bool:
     return (hits / max(1, len(expected_words))) >= 0.65
 
 
-def align_single_cluster(tokens_seg, cluster_idxs):
-    """Selaraskan satu segmen transkrip ke rentang ayat Mushaf secara sangat ramah untuk latihan."""
-    words = [t[0] for t in tokens_seg]
-    first_hit = cluster_idxs[0]
-    last_hit = cluster_idxs[-1]
-    win_start = max(0, first_hit - 4)
-    win_end = min(len(_MUSHAF_VERSES) - 1, last_hit + 5)
+def _extract_anchor_chain(tokens, hint_surahs=None):
+    """
+    Bangun rantai anchor monotonik (token_idx, v_idx) dari SELURUH rekaman secara berurutan.
+    Mencegah lompatan acak ke ayat mutasyabihat (mis. Luqman 6 <-> Luqman 20 atau Al-Ahzab 40 <-> 53)
+    sekaligus mencegah ayat panjang di belakang menenggelamkan ayat pendek di awal bacaan.
+    """
+    global _LAST_VERSE_IDX
+    n = len(tokens)
+    words = [t[0] for t in tokens]
+    anchors = []
 
-    mushaf_words = []
-    mushaf_v_map = []
-    for v_idx in range(win_start, win_end + 1):
-        vw = _MUSHAF_VERSES[v_idx]["words"]
-        mushaf_words.extend(vw)
-        mushaf_v_map.extend([v_idx] * len(vw))
-    if not mushaf_words:
+    # 1) Cari titik awal dari ~14 kata pertama (agar ayat pendek awal seperti Luqman 2-3 tidak tenggelam oleh ayat panjang!)
+    head_len = min(n, 14)
+    head_scored = score_verse_candidates(words[:head_len], anchor_idx=_LAST_VERSE_IDX, hint_surahs=hint_surahs)
+    if not head_scored:
+        head_scored = score_verse_candidates(words[:min(n, 35)], anchor_idx=_LAST_VERSE_IDX, hint_surahs=hint_surahs)
+    if not head_scored:
+        head_scored = score_verse_candidates(words, anchor_idx=_LAST_VERSE_IDX, hint_surahs=hint_surahs)
+    if not head_scored:
+        return []
+
+    # Jika beberapa ayat awal ikut cocok di potongan pembuka, pilih yang paling awal secara kronologis
+    head_candidates = [v_idx for _total, base, v_idx in head_scored[:8] if base >= 1.8]
+    start_v = min(head_candidates) if head_candidates else head_scored[0][2]
+    cursor_v = start_v
+
+    # 2) Pindai kronologis dengan jendela presisi (win=36, step=20)
+    step = 20
+    win = 36
+    pos = 0
+    while pos < n:
+        seg_words = words[pos:pos + win]
+        if len(seg_words) < 3:
+            break
+        scored = score_verse_candidates(seg_words, anchor_idx=cursor_v, hint_surahs=hint_surahs)
+        best_v = None
+        for _total, base, v_idx in scored[:12]:
+            diff = v_idx - cursor_v
+            # Terima maju normal (0..45 ayat) atau ulangan pendek ke belakang (-12..-1 ayat)
+            if -12 <= diff <= 45 and base >= 0.9:
+                best_v = v_idx
+                break
+        if best_v is None and scored:
+            # Cek jika memang melompat jauh (mis. pindah surah/halaman) dengan bukti kuat (>= 9.0)
+            _top_total, top_base, top_v = scored[0]
+            if top_base >= 9.0:
+                best_v = top_v
+
+        if best_v is not None:
+            mid_tok = min(n - 1, pos + len(seg_words) // 2)
+            anchors.append((mid_tok, best_v))
+            if best_v >= cursor_v:
+                cursor_v = best_v
+        if pos + win >= n:
+            break
+        pos += step
+
+    # 2b) Cek khusus ekor transkrip (~25 kata terakhir) agar ayat paling akhir tidak tertinggal oleh jendela sebelumnya
+    tail_words = words[max(0, n - 25):]
+    if len(tail_words) >= 3:
+        tail_scored = score_verse_candidates(tail_words, anchor_idx=cursor_v, hint_surahs=hint_surahs)
+        tail_cands = [
+            v_idx for _total, base, v_idx in tail_scored[:8]
+            if base >= 1.8 and -5 <= (v_idx - cursor_v) <= 25
+        ]
+        if tail_cands:
+            tail_v = max(tail_cands)
+            if not anchors or tail_v > anchors[-1][1]:
+                anchors.append((n - 1, tail_v))
+                if tail_v > cursor_v:
+                    cursor_v = tail_v
+
+    if not anchors:
+        return [(0, start_v)]
+
+    # Pastikan ayat pembuka yg kuat di 14 kata pertama selalu masuk sebagai titik awal
+    if start_v < anchors[0][1] and (anchors[0][1] - start_v) <= 12:
+        anchors.insert(0, (0, start_v))
+
+    # 3) Saring outlier mundur ekstrem
+    cleaned = [anchors[0]]
+    for tok_i, v_i in anchors[1:]:
+        prev_v = cleaned[-1][1]
+        if v_i >= prev_v - 3:
+            cleaned.append((tok_i, v_i))
+    return cleaned
+
+
+_COMMON_AR_STOPWORDS = {
+    "من", "في", "الي", "علي", "عن", "مع", "ان", "لا", "ما", "هو", "هي",
+    "هم", "هن", "كم", "كن", "نا", "يا", "او", "ام", "بل", "قد", "ثم",
+    "لم", "لن", "اذ", "اذا", "كل", "له", "لها", "لهم", "به", "بها", "بهم",
+    "منه", "منها", "منهم", "فيه", "فيها", "فيهم", "عليه", "عليها", "عليهم",
+    "الذي", "الذين", "التي", "هذا", "هذه", "ذلك", "تلك", "كان", "كانوا",
+    "والله", "الله", "قال", "قالوا", "وما", "ولا", "وان", "ومن", "فان", "ولا",
+}
+
+
+def _is_content_word(w: str) -> bool:
+    return bool(w) and len(w) >= 3 and w not in _COMMON_AR_STOPWORDS
+
+
+def _find_best_verse_alignment(v_words, local_words, local_offset, tokens_len):
+    """
+    Cari KEMUNCULAN TERBAIK / TERAKHIR (final attempt) untuk SATU ayat di dalam jendela kronologisnya.
+    Jika pembaca mengulang ayat/kalimat berkali-kali (recall memory), yang dinilai HANYA hasil akhirnya!
+    """
+    if not v_words or not local_words:
         return None
 
-    sm = difflib.SequenceMatcher(None, mushaf_words, words, autojunk=False)
-    blocks = [b for b in sm.get_matching_blocks() if b.size >= 2]
-    if not blocks:
+    m = len(v_words)
+    lw = len(local_words)
+
+    # Seed cluster HANYA dari kata konten (hindari false-match akibat kata umum هم/من/في/لهم dari ayat sebelah!)
+    seed_v_words = [w for w in v_words if _is_content_word(w)]
+    if not seed_v_words:
+        seed_v_words = v_words
+
+    matched_pos = []
+    for j, sw in enumerate(local_words):
+        if any(word_is_close(ew, sw) for ew in seed_v_words):
+            matched_pos.append(j)
+    if not matched_pos:
         return None
 
-    matched_v_start = mushaf_v_map[blocks[0].a]
-    matched_v_end = mushaf_v_map[blocks[-1].a + blocks[-1].size - 1]
-    if matched_v_end < matched_v_start:
+    # Kelompokkan posisi cocok menjadi kandidat percobaan (attempts)
+    gap_limit = max(10, min(26, m + 4))
+    clusters = [[matched_pos[0]]]
+    for p in matched_pos[1:]:
+        if p - clusters[-1][-1] <= gap_limit:
+            clusters[-1].append(p)
+        else:
+            clusters.append([p])
+
+    best_info = None
+    best_score = -1.0
+    for c_idx, c_pos in enumerate(clusters):
+        c_start = max(0, c_pos[0] - 3)
+        c_end = min(lw, c_pos[-1] + 4)
+        span = local_words[c_start:c_end]
+        sm = difflib.SequenceMatcher(None, v_words, span, autojunk=False)
+        cov = 0
+        for tag, i1, i2, j1, j2 in sm.get_opcodes():
+            if tag == "equal":
+                cov += (i2 - i1)
+            elif tag == "replace" and (i2 - i1) == (j2 - j1):
+                cov += sum(1 for e, s in zip(v_words[i1:i2], span[j1:j2]) if word_is_close(e, s))
+        ratio = cov / max(1, m)
+        # Tie-breaker ringan ke percobaan TERAKHIR (hasil ending yang sudah diperbaiki!)
+        recency_bonus = 0.03 * (c_idx / max(1, len(clusters)))
+        score = ratio + recency_bonus
+        if score > best_score:
+            best_score = score
+            best_info = (c_start, c_end, ratio, cov, sm)
+
+    if best_info is None:
         return None
 
-    matched_count = sum(b.size for b in blocks)
-    if matched_count < 4 or (matched_count / max(1, len(words))) < 0.14:
-        return None
-
-    rec_m_words = []
-    rec_m_vmap = []
-    for v_idx in range(matched_v_start, matched_v_end + 1):
-        vw = _MUSHAF_VERSES[v_idx]["words"]
-        rec_m_words.extend(vw)
-        rec_m_vmap.extend([v_idx] * len(vw))
-
-    sm_final = difflib.SequenceMatcher(None, rec_m_words, words, autojunk=False)
-    koreksi = {}
-
-    for tag, i1, i2, j1, j2 in sm_final.get_opcodes():
-        # Abaikan semua 'equal' dan 'insert' (pengulangan / takrir / ta'awwudz / obrolan luar)
-        if tag in ("equal", "insert"):
-            continue
-
-        expected_slice = rec_m_words[i1:i2]
-        spoken_slice = words[j1:j2]
-        if not expected_slice:
-            continue
-
-        # Jendela luas untuk memaafkan call-memory / jeda / pengulangan sebelum benar
-        window_around = words[max(0, j1 - 15):min(len(words), j2 + 30)]
-        lookahead_after = words[j2:min(len(words), j2 + 30)]
-
-        if tag == "replace":
-            # 0) Abaikan kata tepat di tepi batas jendela segmen (rawan terpotong antar segmen)
-            if j1 < 4 or j2 > len(words) - 4:
-                continue
-            # 0b) Gabungkan suku kata yang terpecah oleh pemotong/ASR (mis. 'ارو'+'ايتلا' -> 'اروايتلا')!
-            exp_joined = "".join(expected_slice)
-            spk_joined = "".join(spoken_slice)
-            if word_is_close(exp_joined, spk_joined) or difflib.SequenceMatcher(None, exp_joined, spk_joined).ratio() >= 0.68:
-                continue
-            # 1) Jika semua kata yang dianggap beda sebenarnya dekat secara bunyi/awalan (mis. رسل == الرسل) -> ABAIKAN!
-            if len(expected_slice) == len(spoken_slice) and all(
-                word_is_close(e, s) for e, s in zip(expected_slice, spoken_slice)
-            ):
-                continue
-            exp_txt = " ".join(expected_slice)
-            spk_txt = " ".join(spoken_slice)
-            if difflib.SequenceMatcher(None, exp_txt, spk_txt).ratio() >= 0.62:
-                continue
-            # 2) Jika pembaca akhirnya mengucap BENAR sesudah sempat ragu/salah (islah / call memory) -> ABAIKAN!
-            if phrase_recovered_in_window(expected_slice, lookahead_after):
-                continue
-            # 3) Jika potongan spoken sebenarnya cuma pengulangan (takrir) kata Mushaf di sekitarnya -> ABAIKAN!
-            prev_m = rec_m_words[max(0, i1 - 22):i1 + 3]
-            if spoken_slice and all(any(word_is_close(pm, sw) for pm in prev_m) for sw in spoken_slice):
-                continue
-            # 4) Jika hanya 1 kata pendek/partikel (sangat rawan salah tangkap mic) -> ABAIKAN!
-            if len(expected_slice) == 1 and len(spoken_slice) <= 1 and len(expected_slice[0]) <= 5:
-                continue
-
-            v_idx = rec_m_vmap[min(i1, len(rec_m_vmap) - 1)]
-            sec = tokens_seg[min(j1, len(tokens_seg) - 1)][1]
-            if v_idx not in koreksi:
-                koreksi[v_idx] = (sec, spk_txt[:120], "salah_kata")
-
-        elif tag == "delete":
-            # Hanya laporkan lompatan yang BENAR-BENAR nyata (>= 4 kata berturut-turut hilang di seluruh jendela!)
-            if len(expected_slice) < 4:
-                continue
-            missing_real = [ew for ew in expected_slice if not any(word_is_close(ew, sw) for sw in window_around)]
-            if len(missing_real) < 4:
-                continue
-            v_idx = rec_m_vmap[min(i1, len(rec_m_vmap) - 1)]
-            sec = tokens_seg[min(j1, len(tokens_seg) - 1)][1]
-            if v_idx not in koreksi:
-                label = "Terlewat / perlu murojaah: " + " ".join(missing_real[:8])
-                koreksi[v_idx] = (sec, label, "kurang_kata")
-
+    c_start, c_end, ratio, cov, sm = best_info
+    abs_start = local_offset + c_start
+    abs_end = min(tokens_len, local_offset + c_end)
     return {
-        "v_start": matched_v_start,
-        "v_end": matched_v_end,
-        "koreksi": koreksi,
+        "c_start": c_start,
+        "c_end": c_end,
+        "abs_start": abs_start,
+        "abs_end": abs_end,
+        "ratio": ratio,
+        "cov": cov,
+        "span": local_words[c_start:c_end],
+        "sm": sm,
     }
 
 
-def merge_verse_ranges(ranges):
-    """Gabungkan rentang ayat yang berdekatan atau tumpang tindih (toleransi jeda <= 2 ayat)."""
-    if not ranges:
-        return []
-    ordered = sorted(ranges, key=lambda x: (x[0], x[1]))
-    merged = [list(ordered[0])]
-    for s, e in ordered[1:]:
-        if s <= merged[-1][1] + 3:
-            merged[-1][1] = max(merged[-1][1], e)
-        else:
-            merged.append([s, e])
-    return [(x[0], x[1]) for x in merged]
+def _neighbor_word_pool(v_idx, back=2, fwd=1):
+    """Kumpulkan kata dari ayat sekitar (sebelumnya & sesudahnya) agar takrir transisi antar ayat TIDAK dianggap salah."""
+    pool = []
+    lo = max(0, v_idx - back)
+    hi = min(len(_MUSHAF_VERSES) - 1, v_idx + fwd)
+    for idx in range(lo, hi + 1):
+        pool.extend(_MUSHAF_VERSES[idx]["words"])
+    return pool
+
+
+def _in_word_pool(w, pool):
+    return any(word_is_close(w, pw) for pw in pool)
 
 
 def align_transcript_to_mushaf(tokens, hint_surahs=None):
     """
-    Inti v4 ANTI-HALUSINASI & RAMAH LATIHAN (CALL MEMORY):
-    - Memindai SELURUH transkrip dalam jendela bergeser agar tidak ada hafalan yang tertinggal.
-    - Memaafkan pengulangan (takrir), ragu lalu benar (islah / call memory), awalan ال/و/ف, dan salah ketik kecil ASR.
-    - Hanya menandai kesalahan nyata yang benar-benar belum diperbaiki pembaca.
+    Inti v6 — FULL UTUH, MONOTONIK, PER-AYAT KETAT & RAMAH PEMULA (CALL MEMORY / TAKRIR):
+    1. Menyelaraskan SELURUH transkrip secara kronologis & monotonik (tanpa potongan jendela 90 kata yg meloncat).
+    2. Menilai SETIAP ayat tepat di dalam batas ayatnya sendiri (tidak pernah mencampur ayat sebelah).
+    3. MENGABAIKAN pengulangan kata / kalimat / ayat (takrir / proses recall memory) selama hasil akhirnya benar.
+    4. HANYA melaporkan kesalahan besar:
+       - Ayat terlewat (tidak terbaca sama sekali)
+       - Melompati / mengurangi >= 3 kata penting berurutan dalam satu ayat (belum diperbaiki di ending)
+       - Menambahi >= 3 kata asing berurutan (bukan takrir ayat ini / ayat sekitar)
+       - Salah baca frasa >= 2 kata / ganti kalimat yang belum dibetulkan sampai akhir percobaan
     """
     global _LAST_VERSE_IDX
     if len(tokens) < 4:
         return None
 
-    # Bagi transkrip panjang menjadi segmen ~90 kata (overlap 30 kata) agar SEMUA bagian hafalan tertangkap!
-    win_size = 90
-    step_size = 60
-    segments = []
-    if len(tokens) <= win_size:
-        segments.append(tokens)
-    else:
-        pos = 0
-        while pos < len(tokens):
-            seg = tokens[pos:pos + win_size]
-            if len(seg) >= 6:
-                segments.append(seg)
-            if pos + win_size >= len(tokens):
-                break
-            pos += step_size
+    words = [t[0] for t in tokens]
+    n_tok = len(tokens)
 
-    all_ranges = []
-    all_koreksi = {}
-    anchor = _LAST_VERSE_IDX
-
-    for seg in segments:
-        seg_words = [t[0] for t in seg]
-        scored = score_verse_candidates(seg_words, anchor_idx=anchor, hint_surahs=hint_surahs)
-        if not scored:
-            continue
-
-        top_v_idxs = sorted(x[2] for x in scored[:40])
-        clusters = []
-        for v_idx in top_v_idxs:
-            if not clusters or v_idx - clusters[-1][-1] > 18:
-                clusters.append([v_idx])
-            else:
-                clusters[-1].append(v_idx)
-
-        score_map = {x[2]: x[0] for x in scored}
-        best_cluster = max(clusters, key=lambda c: sum(score_map.get(i, 0) for i in c))
-        res = align_single_cluster(seg, best_cluster)
-        if not res:
-            continue
-
-        all_ranges.append((res["v_start"], res["v_end"]))
-        anchor = res["v_end"]
-        for v_idx, info in res["koreksi"].items():
-            if v_idx not in all_koreksi:
-                all_koreksi[v_idx] = info
-
-    if not all_ranges:
+    anchors = _extract_anchor_chain(tokens, hint_surahs=hint_surahs)
+    if not anchors:
         return None
 
-    merged_ranges = merge_verse_ranges(all_ranges)
-    last_v_idx = merged_ranges[-1][1]
+    # Bangun rentang bacaan kontinu (atau terpisah bila memang melompat antar surah)
+    monotonic_v = [anchors[0][1]]
+    v_to_tok_est = {anchors[0][1]: anchors[0][0]}
+    for tok_i, v_i in anchors[1:]:
+        if v_i >= monotonic_v[-1]:
+            if v_i > monotonic_v[-1]:
+                monotonic_v.append(v_i)
+            v_to_tok_est[v_i] = tok_i
+
+    # Kelompokkan bila ada lompatan surah besar (> 18 ayat tanpa anchor di antaranya)
+    range_blocks = []
+    block_start = monotonic_v[0]
+    block_end = monotonic_v[0]
+    for v_i in monotonic_v[1:]:
+        if v_i - block_end <= 18:
+            block_end = v_i
+        else:
+            range_blocks.append((block_start, block_end))
+            block_start = v_i
+            block_end = v_i
+    range_blocks.append((block_start, block_end))
+
+    # Bangun peta estimasi posisi token untuk setiap ayat dalam tiap blok
+    matched_tok_by_v = {}
+    all_koreksi = {}
+    anchor_tok_map = sorted((v_i, tok_i) for v_i, tok_i in v_to_tok_est.items())
+
+    def estimate_tok_pos(v_idx):
+        if v_idx in v_to_tok_est:
+            return v_to_tok_est[v_idx]
+        left = [a for a in anchor_tok_map if a[0] < v_idx]
+        right = [a for a in anchor_tok_map if a[0] > v_idx]
+        if left and right:
+            lv, lt = left[-1]
+            rv, rt = right[0]
+            frac = (v_idx - lv) / max(1, rv - lv)
+            return int(lt + frac * (rt - lt))
+        if left:
+            return min(n_tok - 1, left[-1][1] + (v_idx - left[-1][0]) * 12)
+        if right:
+            return max(0, right[0][1] - (right[0][0] - v_idx) * 12)
+        return 0
+
+    for b_start, b_end in range_blocks:
+        last_tok_cursor = max(0, estimate_tok_pos(b_start) - 45)
+        for v_idx in range(b_start, b_end + 1):
+            v = _MUSHAF_VERSES[v_idx]
+            v_words = v["words"]
+            m = len(v_words)
+            if m == 0:
+                continue
+
+            est_pos = estimate_tok_pos(v_idx)
+            # Jendela pencarian maju monotonik dari akhir ayat sebelumnya (hanya mundur tipis 10 kata utk takrir transisi)
+            half_pad = max(55, m * 4 + 25)
+            if matched_tok_by_v:
+                win_lo = max(0, last_tok_cursor - 10)
+            else:
+                win_lo = max(0, est_pos - half_pad)
+            win_hi = min(n_tok, max(est_pos + half_pad, win_lo + m * 5 + 60))
+            if win_hi <= win_lo:
+                continue
+
+            local_words = words[win_lo:win_hi]
+            best = _find_best_verse_alignment(v_words, local_words, win_lo, n_tok)
+
+            # Hitung cakupan kata konten kumulatif (abaikan stopword agar tidak ketipu هم/من/في dari ayat sebelah!)
+            content_v = [w for w in v_words if _is_content_word(w)] or v_words
+            cumulative_content = sum(
+                1 for ew in content_v if any(word_is_close(ew, sw) for sw in local_words)
+            ) / max(1, len(content_v))
+
+            # 1) DETEKSI AYAT TERLEWAT PENUH (kesalahan besar!)
+            if (best is None or best["ratio"] < 0.40) and cumulative_content < 0.45:
+                wide_lo = max(0, est_pos - max(130, m * 6))
+                wide_hi = min(n_tok, est_pos + max(130, m * 6))
+                wide_words = words[wide_lo:wide_hi]
+                wide_cov = sum(1 for ew in content_v if any(word_is_close(ew, sw) for sw in wide_words)) / max(1, len(content_v))
+                if wide_cov < 0.45 and m >= 3:
+                    est_sec = tokens[min(n_tok - 1, max(0, est_pos))][1]
+                    all_koreksi[v_idx] = (est_sec, "Ayat terlewat (tidak terbaca)", "ayat_terlewat")
+                continue
+
+            if best is None:
+                continue
+
+            matched_tok_by_v[v_idx] = best["abs_start"]
+            # Geser cursor maju ke dekat akhir ayat yg baru dibaca (hindari menarik ayat berikutnya mundur ke awal!)
+            next_cursor = max(best["abs_start"], best["abs_end"] - 4)
+            if next_cursor > last_tok_cursor:
+                last_tok_cursor = next_cursor
+
+            # Jika ayat secara keseluruhan (termasuk pengulangan recall) sudah sangat akurat >= 90%, jangan cari kesalahan kecil!
+            if best["ratio"] >= 0.90:
+                continue
+
+            # 2) Evaluasi detail HANYA di dalam batas ayat v ini (bukan ayat sebelah!)
+            span = best["span"]
+            sm = best["sm"]
+            neighbor_pool = _neighbor_word_pool(v_idx, back=3, fwd=1)
+            # Jendela lookahead luas setelah akhir percobaan terbaik (untuk memastikan error tidak diperbaiki di ending!)
+            lookahead_pool = words[best["abs_start"]:min(n_tok, best["abs_end"] + max(45, m * 2))]
+
+            real_issues = []
+            for tag, i1, i2, j1, j2 in sm.get_opcodes():
+                if tag == "equal":
+                    continue
+
+                exp_slice = v_words[i1:i2]
+                spk_slice = span[j1:j2]
+
+                # A) Tambahan kata asing di tengah bacaan (abaikan takrir/recall kata ayat ini & 3 ayat sebelumnya!)
+                if tag == "insert":
+                    if len(spk_slice) < 3:
+                        continue
+                    foreign = [sw for sw in spk_slice if not _in_word_pool(sw, neighbor_pool)]
+                    if len(foreign) >= 3:
+                        real_issues.append((
+                            best["abs_start"] + j1,
+                            "Tambahan kata: " + " ".join(foreign[:8]),
+                            "tambah_kata",
+                            len(foreign),
+                        ))
+                    continue
+
+                # B) Kata / kalimat terlewat di dalam ayat ini
+                if tag == "delete":
+                    if len(exp_slice) < 3:
+                        continue
+                    # Abaikan jika kata-kata tsb sebenarnya SUDAH dibaca di percobaan recall/ulang di jendela lokal!
+                    truly_missing = [
+                        ew for ew in exp_slice
+                        if not any(word_is_close(ew, sw) for sw in lookahead_pool)
+                    ]
+                    if len(truly_missing) < 3:
+                        continue
+                    # Untuk ayat panjang, jangan tandai potongan tepi 1-2 kata akibat jeda
+                    if len(truly_missing) == 3 and (i1 == 0 or i2 == m):
+                        continue
+                    real_issues.append((
+                        best["abs_start"] + j1,
+                        "Terlewat: " + " ".join(truly_missing[:8]),
+                        "kurang_kata",
+                        len(truly_missing),
+                    ))
+                    continue
+
+                # C) Salah baca / ganti kalimat (replace) — abaikan salah ucap yg diperbaiki & abaikan takrir!
+                if tag == "replace":
+                    # Gabungkan token yg terpecah spasi ASR
+                    exp_join = "".join(exp_slice)
+                    spk_join = "".join(spk_slice)
+                    if word_is_close(exp_join, spk_join) or difflib.SequenceMatcher(None, exp_join, spk_join).ratio() >= 0.68:
+                        continue
+                    # Jika semua kata yg beda sebenarnya dekat bunyi/awalan Arab
+                    if len(exp_slice) == len(spk_slice) and all(word_is_close(e, s) for e, s in zip(exp_slice, spk_slice)):
+                        continue
+                    exp_txt = " ".join(exp_slice)
+                    spk_txt = " ".join(spk_slice)
+                    if difflib.SequenceMatcher(None, exp_txt, spk_txt).ratio() >= 0.60:
+                        continue
+                    # Jika potongan spoken sebenarnya cuma pengulangan/recall kata dari ayat ini atau 2 ayat sebelumnya -> ABAIKAN!
+                    if spk_slice and all(_in_word_pool(sw, neighbor_pool) for sw in spk_slice):
+                        # Kecuali jika kata yg benar dari ayat ini benar-benar HILANG >= 3 kata (salah sambung ayat belum dikoreksi!)
+                        unrecovered = [ew for ew in exp_slice if not any(word_is_close(ew, sw) for sw in lookahead_pool)]
+                        if len(unrecovered) < 3:
+                            continue
+                    # Jika pembaca akhirnya mengucap BENAR kata-kata yg diharapkan (self-correction / recall memory) -> ABAIKAN!
+                    if phrase_recovered_in_window(exp_slice, lookahead_pool):
+                        continue
+                    # Abaikan beda 1 kata saja (fokus ke kesalahan besar bagi pemula!)
+                    if len(exp_slice) < 2 and len(spk_slice) < 2:
+                        continue
+                    real_issues.append((
+                        best["abs_start"] + j1,
+                        "Salah baca / tertukar: " + spk_txt[:110],
+                        "salah_kata",
+                        max(len(exp_slice), len(spk_slice)),
+                    ))
+
+            if real_issues:
+                # Utamakan kesalahan paling besar (lompat/kurang kata > salah kalimat > tambahan kata asing)
+                prio = {"kurang_kata": 3, "salah_kata": 2, "tambah_kata": 1}
+                real_issues.sort(key=lambda x: (prio.get(x[2], 0), x[3]), reverse=True)
+                tok_pos, note, jenis, _sev = real_issues[0]
+                sec = tokens[min(n_tok - 1, max(0, tok_pos))][1]
+                all_koreksi[v_idx] = (sec, note, jenis)
+
+    last_v_idx = range_blocks[-1][1]
     _LAST_VERSE_IDX = last_v_idx
     v_end = _MUSHAF_VERSES[last_v_idx]
 
     label_parts = []
-    for s_idx, e_idx in merged_ranges:
+    for s_idx, e_idx in range_blocks:
         vs = _MUSHAF_VERSES[s_idx]
         ve = _MUSHAF_VERSES[e_idx]
         label_parts.append(f"{vs['name']} Ayat {vs['ayah']} s/d {ve['name']} Ayat {ve['ayah']}")
     cakupan_label = ", ".join(label_parts)
 
+    # Pastikan urutan ayat & timestamp monotonik naik (tidak ada lagi Menit 05:26 sebelum 01:43!)
     item_koreksi = []
+    last_sec_shown = 0.0
     for v_idx in sorted(all_koreksi.keys()):
         sec, salah_txt, _jenis = all_koreksi[v_idx]
+        safe_sec = max(last_sec_shown, sec)
+        last_sec_shown = safe_sec
         v = _MUSHAF_VERSES[v_idx]
         item_koreksi.append(
-            f"● {v['name']} Ayat {v['ayah']} (Menit {format_mmss(sec)})\n{salah_txt} --- {v['uthmani']}"
+            f"● {v['name']} Ayat {v['ayah']} (Menit {format_mmss(safe_sec)})\n{salah_txt} --- {v['uthmani']}"
         )
 
     blok_koreksi = "\n\n".join(item_koreksi) if item_koreksi else "Lancar Sempurna"
@@ -1097,7 +1331,8 @@ def proses_audio_pipeline(file_path: str, surah_hint: str = None):
         return
 
     mushaf_ok = load_full_mushaf()
-    parts = split_audio_ffmpeg(file_path, chunk_sec=540, overlap_sec=4)
+    # Kirim 1 file audio utuh hingga ~58 menit; hanya potong di jeda waqaf bila > 58 menit
+    parts = split_audio_ffmpeg(file_path, chunk_sec=3000, overlap_sec=8)
     all_entries = []
     last_error = None
     pair_errors = {}

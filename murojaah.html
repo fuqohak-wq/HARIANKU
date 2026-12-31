@@ -4,9 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Koreksi Murojaah AI - Anti Gagal System</title>
-  <meta name="description" content="Sistem Murojaah AI: Rekam hafalan Al-Quran hingga 3 jam non-stop, jeda tahan refresh, kotak arsip harian, pengiriman berurutan per 10 menit, dan laporan koreksi per hari." />
+  <meta name="description" content="Sistem Murojaah AI: Rekam hafalan Al-Quran hingga 3 jam non-stop secara utuh tanpa terpotong, jeda tahan refresh, kotak arsip harian, dan laporan koreksi per hari." />
   <meta property="og:title" content="Asisten Murojaah AI" />
-  <meta property="og:description" content="Sistem Murojaah AI: Rekam hafalan Al-Quran hingga 3 jam non-stop, jeda tahan refresh, kotak arsip harian, pengiriman berurutan per 10 menit, dan laporan koreksi per hari." />
+  <meta property="og:description" content="Sistem Murojaah AI: Rekam hafalan Al-Quran hingga 3 jam non-stop secara utuh tanpa terpotong, jeda tahan refresh, kotak arsip harian, dan laporan koreksi per hari." />
   <meta property="og:type" content="website" />
   <meta name="twitter:card" content="summary_large_image" />
   <script src="https://cdn.tailwindcss.com"></script>
@@ -122,7 +122,7 @@
           <h2 class="text-lg font-semibold text-gray-700 flex items-center gap-2">
             🎙️ Perekam Langsung (Anti Terhenti Saat Layar Mati / Refresh)
           </h2>
-          <p class="text-xs text-gray-400 mt-0.5">Rekam non-stop hingga 3 jam. Klik Selesai langsung masuk arsip &amp; terkirim berurutan per ±10 menit ke AI agar lengkap &amp; urut.</p>
+          <p class="text-xs text-gray-400 mt-0.5">Rekam utuh non-stop hingga 3 jam tanpa terpotong. Klik Selesai langsung masuk arsip &amp; dikirim utuh ke AI (transfer jaringan tetap aman bertahap).</p>
         </div>
         <div class="flex items-center gap-2">
           <span id="networkStatus" class="text-xs px-2.5 py-1 rounded-full font-semibold bg-green-100 text-green-700">🟢 Online</span>
@@ -164,7 +164,7 @@
       <div id="liveRecordingBanner" class="hidden flex flex-wrap items-center justify-between gap-2 bg-emerald-50/70 border border-emerald-200 px-4 py-2.5 rounded-xl text-xs">
         <span class="font-bold text-emerald-800 flex items-center gap-2">
           <span id="liveRecDot" class="w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping"></span>
-          <span id="liveRecText">🔴 Sedang Merekam Bagian ke-1 (Auto-pecah per 10 menit)</span>
+          <span id="liveRecText">🔴 Sedang Merekam Utuh Tanpa Potongan</span>
         </span>
         <span class="text-[11px] font-semibold text-emerald-700">💾 Auto-simpan per 3 detik</span>
       </div>
@@ -355,7 +355,7 @@
             Kotak Arsip Rekaman
             <span id="archiveCountBadge" class="bg-amber-100 text-amber-800 text-xs font-bold px-2.5 py-0.5 rounded-full">0 Hari Ini • 0 Total</span>
           </h2>
-          <p class="text-xs text-gray-400">Setiap selesai merekam otomatis masuk sini (±7 menit/bagian agar koreksi AI lebih utuh &amp; berurutan). Bisa diputar, disimpan, atau dikirim ulang jika error.</p>
+          <p class="text-xs text-gray-400">Setiap selesai merekam otomatis masuk sini secara utuh (tanpa dipecah-pecah). Bisa diputar, disimpan, atau dikirim ulang jika error.</p>
         </div>
       </div>
       <button id="closeArchiveModalBtn" type="button" class="bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold px-4 py-2 rounded-xl transition text-xs sm:text-sm flex items-center gap-1.5 shadow-sm">
@@ -461,12 +461,13 @@
   const GSCRIPT_GET_URL = "https://script.google.com/macros/s/AKfycbzFmHspd31V3Kh1W3dO9x4ncQ81v-2y_04UdUpnKqttF3xLE6tBpfVx1wTI2eO5-12y/exec";
   const ROUTINE_SYNC_URL = "/api/sync-murojaah";
 
-  const SEGMENT_ROTATE_MS = 20 * 60 * 1000; // 20 menit: mulai menunggu jeda napas/waqaf (>= 0,7 dtk) sebelum memotong
-  const SEGMENT_ROTATE_HARD_MS = 25 * 60 * 1000; // batas aman 25 menit bila tanpa jeda sama sekali (tetap overlap 1,5 dtk)
-  const MAX_BATCH_SOFT_MS = 28 * 60 * 1000; // maks ~28 menit per upload (backend memotong presisi di jeda waqaf via ffmpeg)
-  const MIN_BATCH_MERGE_MS = 18 * 60 * 1000;
+  const SEGMENT_ROTATE_MS = 180 * 60 * 1000; // 3 jam: jangan memotong rekaman kontinu di tengah murojaah
+  const SEGMENT_ROTATE_HARD_MS = 185 * 60 * 1000; // batas aman absolut hanya jika melewati 3 jam
+  const MAX_SINGLE_WAV_MS = 55 * 60 * 1000; // gabung seluruh segmen jeda/lanjut menjadi 1 file utuh hingga ~55 menit (aman RAM HP)
+  const MAX_BATCH_SOFT_MS = 55 * 60 * 1000; // hanya pecah jika benar-benar melebihi 55 menit saat pause/resume banyak segmen
+  const MIN_BATCH_MERGE_MS = 45 * 60 * 1000;
   const ROTATE_WAQAF_QUIET_MS = 700; // minimal 0,7 dtk hening sebagai penanda waqaf/napas aman
-  const CHUNK_SIZE = 1.5 * 1024 * 1024; // 1.5 MB per upload chunk
+  const CHUNK_SIZE = 1.5 * 1024 * 1024; // 1.5 MB per paket HTTP (disatukan ulang utuh byte-per-byte di server)
   const AUTO_SILENCE_MS = 10 * 1000; // 10 detik hening berturut-turut -> jeda otomatis (bila fitur diaktifkan)
   const AUTO_SILENCE_KEY = 'murojaah_auto_silence_10s';
 
@@ -1382,36 +1383,49 @@
     const valid = segments.filter((s) => s && s.blob && s.blob.size > 0);
     if (valid.length === 0) return [];
 
-    const groups = [];
-    let currentGroup = [];
-    let currentGroupMs = 0;
-
-    for (const seg of valid) {
-      const segMs = Math.max(1000, seg.durationMs || 0);
-      if (currentGroup.length === 0) {
-        currentGroup.push(seg);
-        currentGroupMs = segMs;
-        continue;
-      }
-      if (currentGroupMs >= MIN_BATCH_MERGE_MS && currentGroupMs + segMs > MAX_BATCH_SOFT_MS) {
-        groups.push(currentGroup);
-        currentGroup = [seg];
-        currentGroupMs = segMs;
-      } else if (segMs >= SEGMENT_ROTATE_MS - 45000) {
-        groups.push(currentGroup);
-        groups.push([seg]);
-        currentGroup = [];
-        currentGroupMs = 0;
-      } else if (currentGroupMs + segMs > MAX_BATCH_SOFT_MS) {
-        groups.push(currentGroup);
-        currentGroup = [seg];
-        currentGroupMs = segMs;
-      } else {
-        currentGroup.push(seg);
-        currentGroupMs += segMs;
-      }
+    const totalValidMs = valid.reduce((acc, s) => acc + Math.max(1000, s.durationMs || 0), 0);
+    // Prioritas utama: kirim 1 file audio UTUH tanpa potongan!
+    if (valid.length === 1) {
+      const dur = Math.max(1000, valid[0].durationMs || 0);
+      return [{
+        startMs: 0,
+        endMs: dur,
+        durationMs: dur,
+        blob: valid[0].blob,
+        partIndex: 1,
+        totalParts: 1,
+        label: `Rekaman Utuh (${formatDurasiMs(dur)})`,
+      }];
     }
-    if (currentGroup.length > 0) groups.push(currentGroup);
+
+    const groups = [];
+    if (totalValidMs <= MAX_SINGLE_WAV_MS) {
+      groups.push(valid);
+    } else {
+      let currentGroup = [];
+      let currentGroupMs = 0;
+      for (const seg of valid) {
+        const segMs = Math.max(1000, seg.durationMs || 0);
+        if (currentGroup.length === 0) {
+          currentGroup.push(seg);
+          currentGroupMs = segMs;
+          continue;
+        }
+        if (currentGroupMs + segMs > MAX_BATCH_SOFT_MS && currentGroupMs >= MIN_BATCH_MERGE_MS) {
+          groups.push(currentGroup);
+          currentGroup = [seg];
+          currentGroupMs = segMs;
+        } else if (currentGroupMs + segMs > MAX_BATCH_SOFT_MS) {
+          groups.push(currentGroup);
+          currentGroup = [seg];
+          currentGroupMs = segMs;
+        } else {
+          currentGroup.push(seg);
+          currentGroupMs += segMs;
+        }
+      }
+      if (currentGroup.length > 0) groups.push(currentGroup);
+    }
 
     const result = [];
     let runningStartMs = 0;
@@ -1434,7 +1448,7 @@
         runningStartMs = endMs;
         result.push({ startMs, endMs, durationMs: grpDurationMs, blob: mergedBlob });
       } else {
-        // Fallback aman: kirim tiap segmen terpisah dalam urutan asli agar NOL audio terpotong/korup
+        // Fallback aman hanya jika browser gagal decode salah satu segmen jeda/lanjut
         for (const seg of grp) {
           const dur = Math.max(1000, seg.durationMs || 0);
           const startMs = runningStartMs;
@@ -1501,7 +1515,9 @@
         volumeLabel.textContent = '⏸️ Dijeda • Mic Bebas Utk Aplikasi Lain';
       } else {
         liveRecDot.className = 'w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping';
-        liveRecText.textContent = `🔴 Sedang Merekam Bagian ke-${currentSegmentIndex + 1} (Auto-pecah per 10 menit)`;
+        liveRecText.textContent = currentSegmentIndex > 0
+          ? `🔴 Sedang Merekam Utuh (Lanjutan ke-${currentSegmentIndex + 1})`
+          : '🔴 Sedang Merekam Utuh Tanpa Potongan';
         pauseBtn.textContent = '⏸️ Jeda Rekaman';
         pauseBtn.className = 'bg-amber-500 hover:bg-amber-600 text-white font-bold py-3 px-4 rounded-xl shadow transition flex justify-center items-center gap-2 text-base w-full';
       }
@@ -2216,7 +2232,7 @@
   async function finalizeSegmentsToArchive(segmentsToSave, sendImmediately = true) {
     if (!segmentsToSave || segmentsToSave.length === 0) return;
 
-    tampilkanStatus('⏳ Memproses Rekaman:', 'Menyiapkan rekaman & mengelompokkan per ±10 menit ke Kotak Arsip...', 'bg-blue-50 border-blue-200 text-blue-700');
+    tampilkanStatus('⏳ Memproses Rekaman:', 'Menyiapkan rekaman utuh ke Kotak Arsip...', 'bg-blue-50 border-blue-200 text-blue-700');
 
     const batches = await packSegmentsInto30MinBatches(segmentsToSave);
     if (batches.length === 0) return;
@@ -2257,7 +2273,7 @@
     setPlaybackBlob(
       batches[0].blob,
       batches.length > 1
-        ? `📦 Rekaman ${formatDurasiMs(totalDurationMs)} dipecah menjadi ${batches.length} bagian (±10 menit/bagian, bebas korup) dan tersimpan di Kotak Arsip.`
+        ? `📦 Rekaman ${formatDurasiMs(totalDurationMs)} tersimpan dalam ${batches.length} bagian di Kotak Arsip (aman tanpa korup).`
         : '💡 Rekaman masuk Kotak Arsip dan tersimpan secara lokal di HP Anda.'
     );
 
@@ -2501,7 +2517,11 @@
 
     const totalSize = part.blob.size;
     const totalChunks = Math.max(1, Math.ceil(totalSize / CHUNK_SIZE));
-    const filename = `${Math.random().toString(36).substring(2, 15)}_${Date.now()}.mp3`;
+    const blobType = (part.blob && part.blob.type) || '';
+    const uploadExt = blobType.includes('wav')
+      ? 'wav'
+      : (blobType.includes('mp4') ? 'm4a' : (blobType.includes('webm') ? 'webm' : 'mp3'));
+    const filename = `${Math.random().toString(36).substring(2, 15)}_${Date.now()}.${uploadExt}`;
 
     try {
       updateUploadProgress(0, `📦 ${prefix}Mempersiapkan berkas audio...`);
@@ -2767,7 +2787,9 @@
 
       const metaP = document.createElement('p');
       metaP.className = 'text-xs text-gray-500';
-      metaP.textContent = `🕒 ${timeLabel} • ⏱️ Total: ${formatDurasiMs(session.totalDurationMs)} • 📦 ${session.parts.length} Bagian (±10 menit/bagian)`;
+      metaP.textContent = session.parts.length > 1
+        ? `🕒 ${timeLabel} • ⏱️ Total: ${formatDurasiMs(session.totalDurationMs)} • 📦 ${session.parts.length} Bagian`
+        : `🕒 ${timeLabel} • ⏱️ Total: ${formatDurasiMs(session.totalDurationMs)} • 📦 1 File Utuh`;
 
       infoCol.appendChild(badgeRow);
       infoCol.appendChild(metaP);
@@ -2810,7 +2832,7 @@
       delBtn.className = 'text-rose-500 hover:text-rose-700 hover:bg-rose-50 disabled:opacity-40 p-2 rounded-xl text-xs font-semibold transition';
       delBtn.textContent = '🗑️';
       delBtn.addEventListener('click', () => {
-        openConfirmModal('🗑️ Hapus Rekaman dari Arsip?', 'Rekaman ini beserta seluruh bagian ±10 menitnya akan dihapus dari Kotak Arsip browser.', '🗑️ Ya, Hapus', async () => {
+        openConfirmModal('🗑️ Hapus Rekaman dari Arsip?', 'Rekaman ini beserta seluruh isinya akan dihapus dari Kotak Arsip browser.', '🗑️ Ya, Hapus', async () => {
           await hapusArsipById(session.id);
           await refreshArchiveList();
         });
