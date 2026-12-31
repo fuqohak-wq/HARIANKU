@@ -229,10 +229,11 @@ def detect_silence_midpoints(file_path: str, noise_db: str = "-32dB", min_dur: f
         return []
 
 
-def split_audio_ffmpeg(file_path: str, chunk_sec: int = 210, overlap_sec: int = 4):
+def split_audio_ffmpeg(file_path: str, chunk_sec: int = 540, overlap_sec: int = 4):
     """
-    Potong audio secara CERDAS di titik jeda napas / waqaf (silence-aware) sekitar tiap 3-4 menit
-    dengan overlap aman 4 detik — mencegah kata terpotong di tengah seperti 'aro... aitalla..'.
+    Potong audio secara CERDAS di titik jeda napas / waqaf (silence-aware) sekitar tiap 9 menit
+    dengan overlap aman 4 detik & kompresi suara 32k mono 16kHz (~2.2 MB per 9 menit).
+    Mengurangi jumlah panggilan API ~3x lipat (jauh lebih hemat kuota!) sekaligus meminimalkan potongan kalimat.
     """
     if not shutil.which("ffmpeg"):
         return [(file_path, 0, False)]
@@ -253,8 +254,22 @@ def split_audio_ffmpeg(file_path: str, chunk_sec: int = 210, overlap_sec: int = 
         except Exception:
             dur_sec = 0.0
 
-    # Audio <= 4,5 menit tidak perlu dipotong sama sekali
-    if dur_sec > 0 and dur_sec <= chunk_sec + 60:
+    # Audio <= 11 menit tidak perlu dipotong (cukup kompres jika > 10 MB agar aman inline!)
+    if dur_sec > 0 and dur_sec <= chunk_sec + 120:
+        if os.path.getsize(file_path) > 10 * 1024 * 1024:
+            comp_p = os.path.join(out_dir, "part_000.mp3")
+            try:
+                subprocess.run(
+                    [
+                        "ffmpeg", "-y", "-i", file_path, "-vn", "-ac", "1", "-ar", "16000",
+                        "-b:a", "32k", comp_p,
+                    ],
+                    capture_output=True, timeout=120, check=True,
+                )
+                if os.path.exists(comp_p) and os.path.getsize(comp_p) > 1024:
+                    return [(comp_p, 0, True)]
+            except Exception as e:
+                print(f"⚠️ Kompresi file utuh gagal, pakai asli: {e}")
         return [(file_path, 0, False)]
 
     # Jika durasi tidak terbaca, fallback segment muxer
@@ -264,7 +279,7 @@ def split_audio_ffmpeg(file_path: str, chunk_sec: int = 210, overlap_sec: int = 
             subprocess.run(
                 [
                     "ffmpeg", "-y", "-i", file_path, "-vn", "-ac", "1", "-ar", "16000",
-                    "-b:a", "48k", "-f", "segment", "-segment_time", str(chunk_sec),
+                    "-b:a", "32k", "-f", "segment", "-segment_time", str(chunk_sec),
                     pattern,
                 ],
                 capture_output=True, timeout=120, check=True,
@@ -281,12 +296,12 @@ def split_audio_ffmpeg(file_path: str, chunk_sec: int = 210, overlap_sec: int = 
     if len(silences) < max(1, int(dur_sec // chunk_sec) - 1):
         silences = detect_silence_midpoints(file_path, noise_db="-28dB", min_dur=0.30)
 
-    # Susun titik potong di jeda napas terdekat dari target chunk_sec (±40 detik)
+    # Susun titik potong di jeda napas terdekat dari target chunk_sec (±60 detik)
     cut_points = [0.0]
     cur = 0.0
-    while cur + chunk_sec + 35 < dur_sec:
+    while cur + chunk_sec + 60 < dur_sec:
         target = cur + chunk_sec
-        candidates = [s for s in silences if (target - 45) <= s <= (target + 45) and s > cur + 60]
+        candidates = [s for s in silences if (target - 60) <= s <= (target + 60) and s > cur + 120]
         if candidates:
             chosen = min(candidates, key=lambda s: abs(s - target))
         else:
@@ -310,9 +325,9 @@ def split_audio_ffmpeg(file_path: str, chunk_sec: int = 210, overlap_sec: int = 
             subprocess.run(
                 [
                     "ffmpeg", "-y", "-ss", f"{start:.2f}", "-t", f"{length:.2f}", "-i", file_path,
-                    "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", out_p,
+                    "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k", out_p,
                 ],
-                capture_output=True, timeout=60, check=True,
+                capture_output=True, timeout=90, check=True,
             )
             if os.path.exists(out_p) and os.path.getsize(out_p) > 1024:
                 parts.append((out_p, start, True))
@@ -414,6 +429,34 @@ def _classify_key_type(api_key: str) -> str:
     return "non-AIza"
 
 
+GEMINI_MODELS_PRIORITY = (
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+    "gemini-2.0-flash",
+)
+
+
+def _is_daily_quota_error(msg: str) -> bool:
+    low = (msg or "").lower()
+    return ("perday" in low) or ("per day" in low) or ("daily" in low) or ("requestsperday" in low)
+
+
+def _extract_retry_delay_sec(msg: str) -> float:
+    m = re.search(r'"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"', msg or "")
+    if m:
+        try:
+            return min(25.0, max(2.0, float(m.group(1))))
+        except Exception:
+            pass
+    m2 = re.search(r"retry in (\d+(?:\.\d+)?)s", msg or "", re.IGNORECASE)
+    if m2:
+        try:
+            return min(25.0, max(2.0, float(m2.group(1))))
+        except Exception:
+            pass
+    return 10.0
+
+
 def _summarize_api_error(err: Exception) -> str:
     msg = str(err)
     if "ACCESS_TOKEN_TYPE_UNSUPPORTED" in msg:
@@ -423,9 +466,11 @@ def _summarize_api_error(err: Exception) -> str:
     if "PERMISSION_DENIED" in msg or "403" in msg:
         return "403 izin ditolak (cek pembatasan Generative Language API di Google Cloud)"
     if "RESOURCE_EXHAUSTED" in msg or "429" in msg:
-        return "429 kuota / rate limit habis"
+        if _is_daily_quota_error(msg):
+            return "429 kuota HARIAN habis (reset 15:00 WIB / 00:00 PT)"
+        return "429 rate limit sementara (per menit / TPM)"
     if "404" in msg or "NOT_FOUND" in msg:
-        return "404 model/endpoint tidak ditemukan"
+        return "404 model tidak tersedia di project ini"
     return msg[:140].replace("\n", " ")
 
 
@@ -463,13 +508,27 @@ def _collect_gemini_keys():
     return out
 
 
-def transcribe_chunk_gemini_rest(api_key: str, audio_bytes: bytes, mime_type: str, prompt_txt: str, offset_sec: float):
+def transcribe_chunk_gemini_rest(
+    api_key: str,
+    audio_bytes: bytes,
+    mime_type: str,
+    prompt_txt: str,
+    offset_sec: float,
+    model_name: str = "gemini-2.5-flash",
+):
     """
     Panggilan REST resmi dengan header `x-goog-api-key` + `inline_data` base64.
     Kompatibel penuh dengan format kunci BARU Google AI Studio (`AQ.`) maupun lama (`AIza`),
     dan sepenuhnya melewati `FileService.CreateFile` serta bug SDK lama.
     """
-    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+    gen_config = {
+        "temperature": 0.0,
+        "maxOutputTokens": 8192,
+    }
+    if model_name == "gemini-2.5-flash":
+        gen_config["thinkingConfig"] = {"thinkingBudget": 0}
+
     payload = {
         "system_instruction": {"parts": [{"text": TRANSCRIBE_SYSTEM_PROMPT}]},
         "contents": [
@@ -485,10 +544,7 @@ def transcribe_chunk_gemini_rest(api_key: str, audio_bytes: bytes, mime_type: st
                 ]
             }
         ],
-        "generationConfig": {
-            "temperature": 0.0,
-            "maxOutputTokens": 4096,
-        },
+        "generationConfig": gen_config,
     }
     resp = requests.post(
         url,
@@ -497,10 +553,10 @@ def transcribe_chunk_gemini_rest(api_key: str, audio_bytes: bytes, mime_type: st
             "x-goog-api-key": api_key,
         },
         json=payload,
-        timeout=150,
+        timeout=180,
     )
     if resp.status_code != 200:
-        raise RuntimeError(f"HTTP {resp.status_code}: {resp.text[:300]}")
+        raise RuntimeError(f"HTTP {resp.status_code}: {resp.text[:500]}")
     data = resp.json()
     candidates = data.get("candidates") or []
     parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
@@ -508,9 +564,15 @@ def transcribe_chunk_gemini_rest(api_key: str, audio_bytes: bytes, mime_type: st
     return parse_timestamped_lines(text_out, offset_sec)
 
 
-def transcribe_chunk_gemini(client, audio_path: str, offset_sec: float, api_key: str = ""):
+def transcribe_chunk_gemini(
+    client,
+    audio_path: str,
+    offset_sec: float,
+    api_key: str = "",
+    model_name: str = "gemini-2.5-flash",
+):
     """
-    Transkripsi audio chunk dengan Gemini 2.5 Flash.
+    Transkripsi audio chunk dengan model Gemini pilihan.
     Prioritas 1: REST langsung pakai header `x-goog-api-key` + inline bytes (<= 14 MB) — aman untuk kunci `AQ.` & `AIza`.
     Prioritas 2: google-genai SDK inline bytes (<= 14 MB).
     Prioritas 3: client.files.upload() hanya untuk file besar (> 14 MB).
@@ -524,7 +586,7 @@ def transcribe_chunk_gemini(client, audio_path: str, offset_sec: float, api_key:
     gen_cfg = types.GenerateContentConfig(
         system_instruction=TRANSCRIBE_SYSTEM_PROMPT,
         temperature=0.0,
-        max_output_tokens=4096,
+        max_output_tokens=8192,
     )
 
     if file_size <= INLINE_AUDIO_MAX_BYTES:
@@ -532,11 +594,13 @@ def transcribe_chunk_gemini(client, audio_path: str, offset_sec: float, api_key:
             audio_bytes = f.read()
 
         if api_key:
-            return transcribe_chunk_gemini_rest(api_key, audio_bytes, mime_type, prompt_txt, offset_sec)
+            return transcribe_chunk_gemini_rest(
+                api_key, audio_bytes, mime_type, prompt_txt, offset_sec, model_name=model_name
+            )
 
         audio_part = types.Part.from_bytes(data=audio_bytes, mime_type=mime_type)
         resp = client.models.generate_content(
-            model="gemini-2.5-flash",
+            model=model_name,
             contents=[audio_part, prompt_txt],
             config=gen_cfg,
         )
@@ -552,7 +616,7 @@ def transcribe_chunk_gemini(client, audio_path: str, offset_sec: float, api_key:
             raise ValueError("Upload audio gagal di server Gemini.")
 
         resp = client.models.generate_content(
-            model="gemini-2.5-flash",
+            model=model_name,
             contents=[uploaded_file, prompt_txt],
             config=gen_cfg,
         )
@@ -916,12 +980,46 @@ def read_root():
     detected_keys = _collect_gemini_keys()
     return {
         "status": "ok",
-        "engine": "ASR + Silence-Aware Waqaf Cutter + Full-Mushaf Aligner v5.2 (AQ & AIza Ready)",
+        "engine": "ASR + Silence-Aware Waqaf Cutter + Multi-Model Pool v5.3",
+        "models_priority": list(GEMINI_MODELS_PRIORITY),
         "mushaf_loaded": len(_MUSHAF_VERSES),
         "ffmpeg_available": bool(shutil.which("ffmpeg")),
         "groq_whisper_ready": bool(_clean_secret(GROQ_API_KEY)),
         "gemini_keys_count": len(detected_keys),
         "gemini_keys_info": [{"name": nm, "type": tp} for nm, _val, tp in detected_keys],
+        "quick_check_url": "/test-keys",
+    }
+
+
+@app.get("/test-keys")
+def test_gemini_keys():
+    """Cek cepat status seluruh kunci & model Gemini di browser tanpa membocorkan isi kunci."""
+    detected_keys = _collect_gemini_keys()
+    results = []
+    ready_pairs = 0
+    for key_name, api_key, key_type in detected_keys:
+        row = {"name": key_name, "type": key_type, "models": {}}
+        for model_name in GEMINI_MODELS_PRIORITY:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+            try:
+                r = requests.post(
+                    url,
+                    headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+                    json={"contents": [{"parts": [{"text": "ok"}]}], "generationConfig": {"maxOutputTokens": 4}},
+                    timeout=15,
+                )
+                if r.status_code == 200:
+                    row["models"][model_name] = "OK (SIAP)"
+                    ready_pairs += 1
+                else:
+                    row["models"][model_name] = _summarize_api_error(RuntimeError(f"HTTP {r.status_code}: {r.text[:400]}"))
+            except Exception as e:
+                row["models"][model_name] = _summarize_api_error(e)
+        results.append(row)
+    return {
+        "status": "ok" if ready_pairs > 0 else "no_ready_quota",
+        "ready_key_model_pairs": ready_pairs,
+        "results": results,
     }
 
 
@@ -936,39 +1034,74 @@ def proses_audio_pipeline(file_path: str, surah_hint: str = None):
         return
 
     mushaf_ok = load_full_mushaf()
-    parts = split_audio_ffmpeg(file_path, chunk_sec=210, overlap_sec=4)
+    parts = split_audio_ffmpeg(file_path, chunk_sec=540, overlap_sec=4)
     all_entries = []
     last_error = None
-    key_errors = {}
+    pair_errors = {}
+    dead_keys = set()        # kunci 401/403 — jangan buang waktu mencoba ulang
+    exhausted_pairs = set()  # (key_name, model) yang kuota harian habis atau 404
     transcribe_success_any = False
+    n_keys = len(available_keys)
 
     try:
-        for part_path, offset_sec, is_temp in parts:
-            # 1) Coba Groq Whisper dulu (jika GROQ_API_KEY diset — paling cepat & bebas kuota Gemini!)
+        for p_idx, (part_path, offset_sec, is_temp) in enumerate(parts):
+            # 1) Coba Groq Whisper dulu (jika GROQ_API_KEY diset)
             part_entries = transcribe_with_groq(part_path)
             if part_entries is not None:
                 transcribe_success_any = True
                 all_entries.extend([(offset_sec + s, t) for s, t in part_entries])
                 continue
 
-            # 2) Fallback: Gemini MURNI TRANSKRIPSI ARAB (tanpa menebak surah/ayat!)
+            # 2) Multi-model + round-robin keys (tiap model punya kuota terpisah!)
+            if p_idx > 0:
+                time.sleep(1.5)
+
             part_done = False
-            for key_name, api_key, key_type in available_keys:
-                try:
-                    if os.path.getsize(part_path) <= INLINE_AUDIO_MAX_BYTES:
-                        part_entries = transcribe_chunk_gemini(None, part_path, offset_sec, api_key=api_key)
-                    else:
-                        client = genai.Client(api_key=api_key)
-                        part_entries = transcribe_chunk_gemini(client, part_path, offset_sec, api_key=api_key)
-                    all_entries.extend(part_entries)
-                    transcribe_success_any = True
-                    part_done = True
+            is_inline = os.path.getsize(part_path) <= INLINE_AUDIO_MAX_BYTES
+            for attempt in range(2):
+                retry_wait_sec = 0.0
+                for model_name in GEMINI_MODELS_PRIORITY:
+                    if part_done:
+                        break
+                    for k_offset in range(n_keys):
+                        key_name, api_key, key_type = available_keys[(p_idx + k_offset) % n_keys]
+                        if key_name in dead_keys or (key_name, model_name) in exhausted_pairs:
+                            continue
+                        try:
+                            client = None if is_inline else genai.Client(api_key=api_key)
+                            part_entries = transcribe_chunk_gemini(
+                                client,
+                                part_path,
+                                offset_sec,
+                                api_key=api_key,
+                                model_name=model_name,
+                            )
+                            all_entries.extend(part_entries)
+                            transcribe_success_any = True
+                            part_done = True
+                            break
+                        except Exception as e:
+                            last_error = e
+                            err_s = str(e)
+                            pair_label = f"{key_name} [{key_type}] / {model_name}"
+                            pair_errors[pair_label] = f"{pair_label}: {_summarize_api_error(e)}"
+                            print(f"⚠️ Transkripsi gagal pada {pair_label}: {err_s[:220]}")
+                            if "401" in err_s or "403" in err_s or "ACCESS_TOKEN_TYPE_UNSUPPORTED" in err_s or "API_KEY_INVALID" in err_s:
+                                dead_keys.add(key_name)
+                            elif "404" in err_s or "NOT_FOUND" in err_s:
+                                exhausted_pairs.add((key_name, model_name))
+                            elif "429" in err_s or "RESOURCE_EXHAUSTED" in err_s:
+                                if _is_daily_quota_error(err_s):
+                                    exhausted_pairs.add((key_name, model_name))
+                                else:
+                                    retry_wait_sec = max(retry_wait_sec, _extract_retry_delay_sec(err_s))
+                            continue
+
+                if part_done or retry_wait_sec <= 0 or attempt == 1:
                     break
-                except Exception as e:
-                    last_error = e
-                    key_errors[key_name] = f"{key_name} [{key_type}]: {_summarize_api_error(e)}"
-                    print(f"⚠️ Transkripsi gagal pada {key_name} [{key_type}]: {e}")
-                    continue
+                print(f"⏳ Rate limit sementara (RPM/TPM). Menunggu {retry_wait_sec:.0f}s lalu coba lagi...")
+                time.sleep(retry_wait_sec)
+
             if not part_done and last_error:
                 print(f"⚠️ Bagian {format_mmss(offset_sec)} gagal ditranskripsi.")
     finally:
@@ -993,8 +1126,8 @@ def proses_audio_pipeline(file_path: str, surah_hint: str = None):
                 "Tambahkan GEMINI_API_KEY (format AQ. atau AIza dari Google AI Studio)."
             )
         else:
-            ringkasan = " | ".join(key_errors.values()) if key_errors else str(last_error)
-            error_msg = f"Seluruh mesin transkripsi gagal / kuota habis. Ringkasan per kunci: {ringkasan}"
+            ringkasan = " | ".join(pair_errors.values()) if pair_errors else str(last_error)
+            error_msg = f"Seluruh mesin transkripsi gagal / kuota habis. Ringkasan per kunci & model: {ringkasan}"
         try:
             requests.post(GSCRIPT_URL, json={"menit": "ERROR SYSTEM", "bacaan_saya": error_msg}, timeout=20)
         except Exception:
