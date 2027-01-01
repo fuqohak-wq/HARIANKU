@@ -632,6 +632,7 @@ function doPost(e) {
       const tanggal = String(body.tanggal || "").trim().slice(0, 30);
       const jam = String(body.jam || "").trim().slice(0, 30);
       const tempat = String(body.tempat || "").trim().slice(0, 120);
+      const noHp = String(body.noHp || "").trim().slice(0, 30);
       if (!title) return jsonOut({ ok: false, error: "Judul agenda kosong" });
 
       let sh = null;
@@ -664,6 +665,7 @@ function doPost(e) {
       const colJam = findHeaderCol(headers, ["jam", "waktu", "time"]);
       const colTitle = findHeaderCol(headers, ["tugas", "tema", "kegiatan", "judul", "nama", "acara", "materi", "deskripsi", "pekerjaan", "mata", "kelas"]);
       const colTempat = findHeaderCol(headers, ["tempat", "lokasi", "masjid", "ruang", "gedung", "alamat"]);
+      const colHp = findHeaderCol(headers, ["hp", "wa", "whatsapp", "telp", "telepon", "kontak", "cp", "nomor"]);
       const colStatus = findHeaderCol(headers, ["status"]);
 
       if (colTitle !== -1) rowValues[colTitle] = title;
@@ -671,6 +673,7 @@ function doPost(e) {
       if (colDate !== -1 && tanggal) rowValues[colDate] = tanggal;
       if (colJam !== -1 && jam) rowValues[colJam] = jam;
       if (colTempat !== -1 && tempat) rowValues[colTempat] = tempat;
+      if (colHp !== -1 && noHp) rowValues[colHp] = noHp;
       if (colStatus !== -1) rowValues[colStatus] = "BELUM";
 
       sh.appendRow(rowValues);
@@ -683,6 +686,7 @@ function doPost(e) {
         tanggal,
         jam,
         tempat,
+        noHp,
       });
     }
 

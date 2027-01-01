@@ -8,11 +8,13 @@ import {
   buildMurojaahKeyboard,
   buildOlahragaKeyboard,
   buildRekapFromSnapshot,
+  clearPendingInputMode,
   escapeMd,
   getBotToken,
   getDailyState,
   getEnv,
   getLiveSnapshot,
+  getPendingInputMode,
   getPendingMurojaahRows,
   getRamadanOverride,
   isRamadanNow,
@@ -23,6 +25,7 @@ import {
   safeEqual,
   saveDailyState,
   sendMsg,
+  setPendingInputMode,
   setRamadanOverride,
   timeWib,
 } from './_lib/telegram.js';
@@ -51,16 +54,123 @@ async function sendMenuUtama(token, prefixText = '') {
   );
 }
 
+async function sendAgendaInputPrompt(token, target, chatId) {
+  await setPendingInputMode(chatId, target);
+  if (target === 'kampus') {
+    return sendMsg(
+      token,
+      [
+        '🎓 *TAMBAH AGENDA KAMPUS*',
+        'Balas pesan ini (atau langsung ketik pesan berikutnya — boleh banyak baris):',
+        '',
+        '• `Rapat prodi besok 09:00 | Ruang Dekan`',
+        '• `Mengajar Fiqih 02/01 08:00 | Gedung D`',
+        '• `Bimbingan skripsi 13:30`',
+        '',
+        '_Tanggal opsional: `besok`, `lusa`, `senin`, `02/01`, atau `2027-01-02`. Ketik /batal untuk batal._',
+      ].join('\n'),
+      { replyMarkup: { force_reply: true, input_field_placeholder: 'Contoh: Rapat prodi besok 09:00 | Ruang Dekan' } }
+    );
+  }
+  if (target === 'ceramah') {
+    return sendMsg(
+      token,
+      [
+        '🎤 *TAMBAH JADWAL CERAMAH*',
+        'Balas pesan ini (atau langsung ketik pesan berikutnya — boleh banyak baris):',
+        '',
+        '• `Maulid Nabi besok ba\'da isya | Masjid Al-Ikhlas`',
+        '• `Khutbah Jumat 08/01 11:45 | Masjid Raya`',
+        '• `Kajian Subuh 10/01 05:00 | Mushola Nur 081234567890`',
+        '',
+        '_Tanggal, jam, `| Tempat`, & No HP opsional. Ketik /batal untuk batal._',
+      ].join('\n'),
+      { replyMarkup: { force_reply: true, input_field_placeholder: 'Contoh: Kajian besok 19:30 | Masjid Al-Ikhlas' } }
+    );
+  }
+  return sendMsg(
+    token,
+    [
+      '📝 *TAMBAH TUGAS BARU*',
+      'Balas pesan ini (atau langsung ketik pesan berikutnya — boleh banyak baris):',
+      '',
+      '• `Bayar tagihan listrik`',
+      '• `Revisi artikel jurnal 05/01`',
+      '• `Beli perlengkapan kantor`',
+      '',
+      '_Deadline opsional (`besok`, `05/01`, atau `2027-01-05`). Ketik /batal untuk batal._',
+    ].join('\n'),
+    { replyMarkup: { force_reply: true, input_field_placeholder: 'Tulis tugas baru...' } }
+  );
+}
+
+async function saveParsedAgendaItems(token, items, labelOverride = '') {
+  const savedLines = [];
+  let okCount = 0;
+  let errNote = '';
+  for (const item of items.slice(0, 10)) {
+    const resp = isSheetBridgeConfigured()
+      ? await postSheetAction('add_agenda_item', item)
+      : { ok: false, sheet: item.target.toUpperCase(), error: 'SHEETS_BRIDGE_URL belum diatur.' };
+    if (resp?.ok) okCount++;
+    else if (!errNote && resp?.error) errNote = String(resp.error);
+    const tabName = resp?.sheet || item.target.toUpperCase();
+    const meta = [
+      item.tanggal,
+      item.jam,
+      item.tempat ? `📍 ${item.tempat}` : '',
+      item.noHp ? `📞 ${item.noHp}` : '',
+    ].filter(Boolean).join(' • ');
+    savedLines.push(`${resp?.ok ? '✅' : '⚠️'} *[${escapeMd(tabName)}]* ${escapeMd(item.title)}${meta ? `\n   _${escapeMd(meta)}_` : ''}`);
+  }
+  const heading = labelOverride
+    ? `${labelOverride} (${okCount}/${items.length})`
+    : `📝 *${okCount}/${items.length} Agenda Tersimpan ke Sheet:*`;
+  const failLine = errNote ? `\n\n⚠️ _Kendala: ${escapeMd(errNote.slice(0, 160))}_` : '';
+  return sendMsg(
+    token,
+    `${heading}\n\n${savedLines.join('\n')}${failLine}\n\n_Otomatis terhubung ke 📌 AGENDA & web tracker._`,
+    {
+      replyMarkup: {
+        inline_keyboard: [
+          [
+            { text: '📝 + Tugas', callback_data: 'ADD_TUGAS' },
+            { text: '🎓 + Kampus', callback_data: 'ADD_KAMPUS' },
+            { text: '🎤 + Ceramah', callback_data: 'ADD_CERAMAH' },
+          ],
+          [{ text: '📌 Lihat Agenda', callback_data: 'OPEN_AGENDA' }],
+        ],
+      },
+    }
+  );
+}
+
 async function handleBotUtama(update, token) {
   if (update.callback_query) {
     const cb = update.callback_query;
     const data = String(cb.data || '');
     const chatId = cb.message?.chat?.id;
     const msgId = cb.message?.message_id;
-    await answerCallback(token, cb.id, '⚡ Tercatat di Sheet!');
+    const isPromptBtn = data === 'ADD_TUGAS' || data === 'ADD_KAMPUS' || data === 'ADD_CERAMAH';
+    await answerCallback(token, cb.id, isPromptBtn ? '✍️ Silakan ketik data baru...' : '⚡ Tercatat di Sheet!');
 
     if (data === 'OPEN_MENU') {
+      await clearPendingInputMode(chatId);
       await sendMenuUtama(token);
+      return;
+    }
+
+    if (data === 'OPEN_AGENDA') {
+      await clearPendingInputMode(chatId);
+      const snap = await getLiveSnapshot();
+      const { text: agText, inlineButtons } = buildAgendaFromSnapshot(snap);
+      await sendMsg(token, agText, { replyMarkup: { inline_keyboard: inlineButtons } });
+      return;
+    }
+
+    if (data === 'ADD_TUGAS' || data === 'ADD_KAMPUS' || data === 'ADD_CERAMAH') {
+      const target = data === 'ADD_KAMPUS' ? 'kampus' : (data === 'ADD_CERAMAH' ? 'ceramah' : 'tugas');
+      await sendAgendaInputPrompt(token, target, chatId);
       return;
     }
 
@@ -173,20 +283,43 @@ async function handleBotUtama(update, token) {
   }
 
   const text = String(update.message?.text || '').trim();
+  const chatId = update.message?.chat?.id;
   const low = text.toLowerCase();
   if (!text) return;
 
+  if (low === '/batal' || low === 'batal' || low === '/cancel') {
+    await clearPendingInputMode(chatId);
+    await sendMsg(token, '👌 Input dibatalkan.', { replyMarkup: mainReplyKeyboard() });
+    return;
+  }
+
+  if (text === '📝 + TUGAS' || low === '/tambah_tugas' || low === '+tugas' || low === 'tambah tugas') {
+    await sendAgendaInputPrompt(token, 'tugas', chatId);
+    return;
+  }
+  if (text === '🎓 + KAMPUS' || low === '/tambah_kampus' || low === '+kampus' || low === 'tambah kampus') {
+    await sendAgendaInputPrompt(token, 'kampus', chatId);
+    return;
+  }
+  if (text === '🎤 + CERAMAH' || low === '/tambah_ceramah' || low === '+ceramah' || low === 'tambah ceramah') {
+    await sendAgendaInputPrompt(token, 'ceramah', chatId);
+    return;
+  }
+
   if (low === '/start' || low === '/menu' || low === 'cek' || text === '📋 BELUM SELESAI') {
+    await clearPendingInputMode(chatId);
     await sendMsg(token, 'Menu utama siap — pilih tombol cepat di bawah kapan saja:', { replyMarkup: mainReplyKeyboard() });
     await sendMenuUtama(token);
     return;
   }
   if (low === 'rekap' || low === '/rekap' || text === '📊 REKAP') {
+    await clearPendingInputMode(chatId);
     const snap = await getLiveSnapshot();
     await sendMsg(token, buildRekapFromSnapshot(snap), { replyMarkup: mainReplyKeyboard() });
     return;
   }
   if (low === '/nasehat' || low === 'nasehat' || low === 'ai' || text === '🧠 NASEHAT AI') {
+    await clearPendingInputMode(chatId);
     const snap = await getLiveSnapshot();
     const stN = await getDailyState();
     const fitDoneN = Boolean(stN.done?.fitness) || (snap.rows || []).some(
@@ -197,12 +330,14 @@ async function handleBotUtama(update, token) {
     return;
   }
   if (low === '/agenda' || low === 'agenda' || low === 'tugas' || low === 'ceramah' || low === 'kampus' || text === '📌 AGENDA') {
+    await clearPendingInputMode(chatId);
     const snap = await getLiveSnapshot();
     const { text: agText, inlineButtons } = buildAgendaFromSnapshot(snap);
-    await sendMsg(token, agText, inlineButtons.length ? { replyMarkup: { inline_keyboard: inlineButtons } } : { replyMarkup: mainReplyKeyboard() });
+    await sendMsg(token, agText, { replyMarkup: { inline_keyboard: inlineButtons } });
     return;
   }
   if (low === '/hp' || low === 'hp' || low === 'gadget' || text === '📱 CEK HP') {
+    await clearPendingInputMode(chatId);
     const snap = await getLiveSnapshot();
     const mins = snap.hpMinutes || 0;
     const statusLabel = mins >= 120 ? '🔴 OVERLIMIT' : (mins >= 60 ? '🟠 WASPADA' : '🟢 AMAN');
@@ -211,6 +346,7 @@ async function handleBotUtama(update, token) {
     return;
   }
   if (low === '/wirid' || low === 'wirid' || low === 'wiridan' || text === '📿 WIRID') {
+    await clearPendingInputMode(chatId);
     const snap = await getLiveSnapshot();
     const ist = Math.max(snap.wiridIstighfar || 0, snap.zikirDone ? 1000 : 0);
     const sho = Math.max(snap.wiridSholawat || 0, snap.zikirDone ? 1000 : 0);
@@ -223,6 +359,86 @@ async function handleBotUtama(update, token) {
         },
       }
     );
+    return;
+  }
+  if (low === '/ramadan' || low === 'ramadan' || low === 'romadhon' || low === 'puasa') {
+    await clearPendingInputMode(chatId);
+    const ram = await isRamadanNow();
+    const override = await getRamadanOverride();
+    const statusTxt = ram.active
+      ? '🌙 *AKTIF* (Minum 10 gelas dialihkan ke malam: *18:10–04:10 WIB*)'
+      : '☀️ *NON-AKTIF* (Minum 10 gelas siang hari: *06:00–17:15 WIB*)';
+    await sendMsg(
+      token,
+      `🌙 *Pengaturan Pengingat Minum Ramadan*\nStatus saat ini: ${statusTxt}\nMode pilihan: \`${override.toUpperCase()}\`\n\nPilih mode (berguna bila ada beda hilal ±1 hari):`,
+      {
+        replyMarkup: {
+          inline_keyboard: [
+            [{ text: '🔄 Otomatis Kalender Hijriah', callback_data: 'RAM_AUTO' }],
+            [{ text: '🌙 Paksa Mode Ramadan', callback_data: 'RAM_ON' }],
+            [{ text: '☀️ Paksa Mode Normal', callback_data: 'RAM_OFF' }],
+          ],
+        },
+      }
+    );
+    return;
+  }
+  // Perintah manual /besok untuk memunculkan form isian agenda besok kapan saja
+  if (low === '/besok' || low === 'besok') {
+    await setPendingInputMode(chatId, 'besok');
+    await sendMsg(
+      token,
+      [
+        `🌙 *TULIS AGENDA BESOK*`,
+        `Apa agenda yang ingin kamu lakukan besok?`,
+        '',
+        `Balas pesan ini (boleh banyak baris sekaligus):`,
+        `• *TUGAS* (tanpa tanggal): \`Bayar tagihan listrik\``,
+        `• *CERAMAH*: \`Ceramah ba'da isya | Masjid Al-Ikhlas\``,
+        `• *KAMPUS*: \`Rapat prodi 09:00 | Ruang Dekan\``,
+        '',
+        `_Tanggal opsional: \`besok\`, \`lusa\`, \`senin\`, \`02/01\`, atau \`2027-01-02\`. Ketik /batal untuk batal._`,
+      ].join('\n'),
+      { replyMarkup: { force_reply: true, input_field_placeholder: 'Tulis agenda besok...' } }
+    );
+    return;
+  }
+
+  // Tangkap balasan dari tombol + TUGAS / + KAMPUS / + CERAMAH, pertanyaan malam 20:00 WIB,
+  // mode pending Redis, atau pesan berawalan tugas:/ceramah:/kampus:/agenda:/besok:
+  // (Dijalankan SEBELUM shortcut kata kunci 'minum'/'baca'/'tafsir'/'english' agar isi tugas tidak salah masuk!)
+  const replyTxt = String(update.message?.reply_to_message?.text || '');
+  let replyTarget = '';
+  if (/TAMBAH TUGAS BARU/i.test(replyTxt)) replyTarget = 'tugas';
+  else if (/TAMBAH AGENDA KAMPUS/i.test(replyTxt)) replyTarget = 'kampus';
+  else if (/TAMBAH JADWAL CERAMAH/i.test(replyTxt)) replyTarget = 'ceramah';
+  else if (/agenda yang ingin kamu lakukan|AGENDA BESOK|TULIS AGENDA BESOK/i.test(replyTxt)) replyTarget = 'besok';
+
+  const pendingMode = replyTarget ? '' : await getPendingInputMode(chatId);
+  const activeTarget = replyTarget || pendingMode;
+  const hasAgendaPrefix = /^(agenda|besok|tugas|ceramah|dakwah|kajian|kampus|kuliah|kerja|kerjaan)\s*[:\-]/i.test(text);
+
+  if (activeTarget || hasAgendaPrefix) {
+    if (activeTarget) await clearPendingInputMode(chatId);
+    const isBesok = activeTarget === 'besok';
+    const forcedDefault = (activeTarget === 'tugas' || activeTarget === 'kampus' || activeTarget === 'ceramah')
+      ? activeTarget
+      : null;
+    const items = parseAgendaLines(text, isBesok, forcedDefault);
+    if (items.length === 0) {
+      await sendMsg(
+        token,
+        'Format belum terbaca. Contoh: `Rapat prodi besok 09:00 | Ruang Dekan` atau `Bayar tagihan listrik`.',
+        { replyMarkup: mainReplyKeyboard() }
+      );
+      return;
+    }
+    const labelMap = {
+      tugas: '📝 *Tugas Baru Tersimpan ke Sheet:*',
+      kampus: '🎓 *Agenda Kampus Tersimpan ke Sheet:*',
+      ceramah: '🎤 *Jadwal Ceramah Tersimpan ke Sheet:*',
+    };
+    await saveParsedAgendaItems(token, items, forcedDefault ? labelMap[forcedDefault] : '');
     return;
   }
   if (low.includes('minum') || low === 'air') {
@@ -249,27 +465,6 @@ async function handleBotUtama(update, token) {
     const res = isSheetBridgeConfigured() ? await postSheetAction('sync_english', { summary: text.slice(0, 120) }) : null;
     const names = Array.isArray(res?.updated) && res.updated.length ? res.updated.map((u) => u.nama).join(', ') : 'ENGLISH';
     await sendMenuUtama(token, `🇬🇧 *Bahasa Inggris ➔ HADIR* (${escapeMd(names)})`);
-    return;
-  }
-  if (low === '/ramadan' || low === 'ramadan' || low === 'romadhon' || low === 'puasa') {
-    const ram = await isRamadanNow();
-    const override = await getRamadanOverride();
-    const statusTxt = ram.active
-      ? '🌙 *AKTIF* (Minum 10 gelas dialihkan ke malam: *18:10–04:10 WIB*)'
-      : '☀️ *NON-AKTIF* (Minum 10 gelas siang hari: *06:00–17:15 WIB*)';
-    await sendMsg(
-      token,
-      `🌙 *Pengaturan Pengingat Minum Ramadan*\nStatus saat ini: ${statusTxt}\nMode pilihan: \`${override.toUpperCase()}\`\n\nPilih mode (berguna bila ada beda hilal ±1 hari):`,
-      {
-        replyMarkup: {
-          inline_keyboard: [
-            [{ text: '🔄 Otomatis Kalender Hijriah', callback_data: 'RAM_AUTO' }],
-            [{ text: '🌙 Paksa Mode Ramadan', callback_data: 'RAM_ON' }],
-            [{ text: '☀️ Paksa Mode Normal', callback_data: 'RAM_OFF' }],
-          ],
-        },
-      }
-    );
     return;
   }
   if (/^\d{1,5}$/.test(text)) {
@@ -302,54 +497,8 @@ async function handleBotUtama(update, token) {
     );
     return;
   }
-  // Perintah manual /besok untuk memunculkan form isian agenda besok kapan saja
-  if (low === '/besok' || low === 'besok') {
-    await sendMsg(
-      token,
-      [
-        `🌙 *TULIS AGENDA BESOK*`,
-        `Apa agenda yang ingin kamu lakukan besok?`,
-        '',
-        `Balas pesan ini (boleh banyak baris sekaligus):`,
-        `• *TUGAS* (tanpa tanggal): \`Bayar tagihan listrik\``,
-        `• *CERAMAH*: \`Ceramah ba'da isya | Masjid Al-Ikhlas\``,
-        `• *KAMPUS*: \`Rapat prodi 09:00 | Ruang Dekan\``,
-        '',
-        `_Tanggal opsional: \`besok\`, \`lusa\`, \`senin\`, \`02/01\`, atau \`2027-01-02\`._`,
-      ].join('\n'),
-      { replyMarkup: { force_reply: true, input_field_placeholder: 'Tulis agenda besok...' } }
-    );
-    return;
-  }
 
-  // Tangkap balasan dari pertanyaan malam jam 20:00 WIB ATAU pesan berawalan agenda:/besok:/tugas:/ceramah:/kampus:/kerja:/kuliah:
-  const replyTxt = String(update.message?.reply_to_message?.text || '');
-  const isReplyToAgendaPrompt = /agenda yang ingin kamu lakukan|AGENDA BESOK|TULIS AGENDA BESOK/i.test(replyTxt);
-  const hasAgendaPrefix = /^(agenda|besok|tugas|ceramah|dakwah|kajian|kampus|kuliah|kerja|kerjaan)\s*[:\-]/i.test(text);
-  if (isReplyToAgendaPrompt || hasAgendaPrefix) {
-    const items = parseAgendaLines(text, isReplyToAgendaPrompt);
-    if (items.length === 0) {
-      await sendMsg(token, 'Format agenda belum terbaca. Contoh: `Ceramah 19:30 | Masjid Raya` atau `Rapat prodi 09:00`.', { replyMarkup: mainReplyKeyboard() });
-      return;
-    }
-    const savedLines = [];
-    for (const item of items.slice(0, 10)) {
-      const resp = isSheetBridgeConfigured()
-        ? await postSheetAction('add_agenda_item', item)
-        : { ok: false, sheet: item.target.toUpperCase() };
-      const tabName = resp?.sheet || item.target.toUpperCase();
-      const meta = [item.tanggal, item.jam, item.tempat ? `📍 ${item.tempat}` : ''].filter(Boolean).join(' • ');
-      savedLines.push(`${resp?.ok ? '✅' : '⚠️'} *[${escapeMd(tabName)}]* ${escapeMd(item.title)}${meta ? `\n   _${escapeMd(meta)}_` : ''}`);
-    }
-    await sendMsg(
-      token,
-      `📝 *${items.length} Agenda Tersimpan ke Sheet:*\n\n${savedLines.join('\n')}\n\n_Otomatis terhubung ke /agenda & Briefing AI besok pagi._`,
-      { replyMarkup: mainReplyKeyboard() }
-    );
-    return;
-  }
-
-  await sendMenuUtama(token, 'Perintah aktif: `/menu`, `/rekap`, `/nasehat`, `/agenda`, `/besok`, `/hp`, `/wirid`, `/ramadan`, `minum`, `english`, `tafsir ...`, atau balas pertanyaan agenda 20:00 WIB.');
+  await sendMenuUtama(token, 'Tombol cepat tersedia di bawah: `📝 + TUGAS`, `🎓 + KAMPUS`, `🎤 + CERAMAH`, atau `/menu`, `/agenda`, `/besok`, `/rekap`, `/nasehat`, `/hp`, `/wirid`, `/ramadan`, `/batal`.');
 }
 
 async function handleBotMurojaah(update, token) {

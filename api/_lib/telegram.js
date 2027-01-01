@@ -169,6 +169,27 @@ export async function setRamadanOverride(mode) {
   return norm;
 }
 
+export async function setPendingInputMode(chatId, mode) {
+  if (!hasRedis() || !chatId) return;
+  const key = `tracker:pending_input:${String(chatId)}`;
+  if (!mode) {
+    await redisCmd(['DEL', key]);
+    return;
+  }
+  await redisCmd(['SET', key, String(mode), 'EX', String(60 * 10)]);
+}
+
+export async function getPendingInputMode(chatId) {
+  if (!hasRedis() || !chatId) return '';
+  const val = await redisCmd(['GET', `tracker:pending_input:${String(chatId)}`]);
+  return ['tugas', 'kampus', 'ceramah', 'besok'].includes(val) ? val : '';
+}
+
+export async function clearPendingInputMode(chatId) {
+  if (!hasRedis() || !chatId) return;
+  await redisCmd(['DEL', `tracker:pending_input:${String(chatId)}`]);
+}
+
 export function detectHijriMonthWib() {
   try {
     const mStr = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', {
@@ -259,6 +280,7 @@ export function mainReplyKeyboard() {
     keyboard: [
       [{ text: '📋 BELUM SELESAI' }, { text: '📊 REKAP' }],
       [{ text: '🧠 NASEHAT AI' }, { text: '📌 AGENDA' }],
+      [{ text: '📝 + TUGAS' }, { text: '🎓 + KAMPUS' }, { text: '🎤 + CERAMAH' }],
       [{ text: '📱 CEK HP' }, { text: '📿 WIRID' }],
     ],
     resize_keyboard: true,
@@ -409,6 +431,11 @@ export function buildAgendaFromSnapshot(snap) {
     text: `✅ Selesai: ${String(t.tugas || '').slice(0, 28)}`,
     callback_data: `TUGAS_DONE_${t.row}`,
   }]));
+  inlineButtons.push([
+    { text: '📝 + Tugas', callback_data: 'ADD_TUGAS' },
+    { text: '🎓 + Kampus', callback_data: 'ADD_KAMPUS' },
+    { text: '🎤 + Ceramah', callback_data: 'ADD_CERAMAH' },
+  ]);
 
   return { text: lines.join('\n'), inlineButtons };
 }
@@ -904,12 +931,12 @@ function resolveWeekdayIso(dayWord) {
  * - Mengandung kata kampus/kuliah/mengajar/rapat/prodi/dosen/mahasiswa/kerja/jurnal/skripsi/uin -> target 'kampus'
  * - Tanpa tanggal / umum -> target 'tugas'
  */
-export function parseAgendaLines(rawText, defaultTomorrowIfDated = false) {
+export function parseAgendaLines(rawText, defaultTomorrowIfDated = false, forcedDefaultTarget = null) {
   const cleaned = String(rawText || '').trim();
   if (!cleaned) return [];
 
   // Buang awalan perintah di awal pesan
-  const stripped = cleaned.replace(/^(agenda|besok|\/besok)\s*[:\-]?\s*/i, '');
+  const stripped = cleaned.replace(/^(agenda|besok|\/besok|\/tambah_tugas|\/tambah_kampus|\/tambah_ceramah)\s*[:\-]?\s*/i, '');
   const lines = stripped
     .split(/\r?\n|;/)
     .map((ln) => ln.replace(/^[-•*\d.)]+\s*/, '').trim())
@@ -976,9 +1003,17 @@ export function parseAgendaLines(rawText, defaultTomorrowIfDated = false) {
       }
     }
 
-    // Tentukan target tab sheet secara otomatis
+    // Ekstrak nomor HP/WA opsional untuk jadwal ceramah (bisa ditulis sebelum atau sesudah "|")
+    let noHp = '';
+    const phoneMatch = origLine.match(/(?:\+?62|0)8\d{7,12}\b/);
+    if (phoneMatch) {
+      noHp = phoneMatch[0];
+      tempat = tempat.replace(noHp, '').replace(/\s+/g, ' ').replace(/[-–,;:\s]+$/, '').trim();
+    }
+
+    // Tentukan target tab sheet (prioritaskan awalan baris, lalu target tombol yang dipilih, lalu deteksi kata kunci)
     const low = origLine.toLowerCase();
-    let target = forcedTarget;
+    let target = forcedTarget || forcedDefaultTarget;
     if (!target) {
       if (/(ceramah|dakwah|pengajian|khutbah|kajian|majelis|tabligh|maulid|masjid|mushola|tausiah|tausiyah)/.test(low)) {
         target = 'ceramah';
@@ -994,16 +1029,19 @@ export function parseAgendaLines(rawText, defaultTomorrowIfDated = false) {
       tanggal = addDaysWibIso(1);
     }
 
-    // Rapikan judul agar bersih dari token tanggal/jam yang sudah dipisah
+    // Rapikan judul agar bersih dari token tanggal/jam/noHp yang sudah dipisah
     const titleClean = line
       .replace(/\b\d{4}-\d{2}-\d{2}\b/g, '')
       .replace(/\b\d{1,2}[\/\-]\d{1,2}(?:[\/\-]\d{2,4})?\b/g, '')
       .replace(/(?:jam|pukul|pkl)?\s*\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/gi, '')
+      .replace(/(?:\+?62|0)8\d{7,12}\b/g, '')
       .replace(/\b(besok|lusa|hari ini)\b/gi, '')
       .replace(/\s+/g, ' ')
       .trim() || origLine;
 
-    items.push({ target, title: titleClean.slice(0, 160), tanggal, jam, tempat: tempat.slice(0, 100) });
+    const item = { target, title: titleClean.slice(0, 160), tanggal, jam, tempat: tempat.slice(0, 100) };
+    if (noHp && target === 'ceramah') item.noHp = noHp;
+    items.push(item);
   }
   return items;
 }
