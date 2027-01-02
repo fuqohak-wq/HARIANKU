@@ -4,191 +4,276 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Fitness Home Gym • Fuqohak Tracker</title>
-<meta name="description" content="Panduan fitness 60-65 menit khusus alat home gym ONETWOFIT lengkap dengan gambar, countdown latar belakang, dan sinkronisasi Telegram otomatis.">
+<meta name="description" content="Player fitness satu layar dengan countdown suara headset, transisi gambar otomatis, dan sinkronisasi Telegram otomatis.">
 <meta name="theme-color" content="#0f172a">
 <link rel="manifest" href="manifest.json">
 <script src="https://cdn.tailwindcss.com"></script>
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800;900&display=swap" rel="stylesheet">
 <style>
-  :root { color-scheme: light; }
-  body {
+  :root { color-scheme: dark; }
+  html, body {
+    height: 100dvh;
+    width: 100%;
+    overflow: hidden;
+    margin: 0;
+    padding: 0;
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-    background: linear-gradient(180deg, #f8fafc 0%, #eef2f6 100%);
-    color: #0f172a;
+    background: #0b1120;
+    color: #f8fafc;
     -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
   }
   .tabular-nums { font-variant-numeric: tabular-nums; }
-  .hero-ring-bg { stroke: rgba(255, 255, 255, 0.14); }
-  .hero-ring-fg {
-    stroke: #34d399;
-    stroke-linecap: round;
-    transition: stroke-dashoffset 0.5s ease;
+  .stage-card {
+    transition: opacity 0.28s ease, transform 0.28s ease;
   }
-  .card-soft {
-    background: #ffffff;
-    border: 1px solid #e2e8f0;
-    box-shadow: 0 2px 12px rgba(15, 23, 42, 0.04);
+  .stage-exit {
+    opacity: 0;
+    transform: scale(0.94) translateY(8px);
   }
-  .active-ex-card {
-    border-color: #10b981;
-    box-shadow: 0 8px 24px rgba(16, 185, 129, 0.14);
+  .rest-glow {
+    background: radial-gradient(circle at 50% 35%, rgba(20, 184, 166, 0.28), rgba(11, 17, 32, 0.96) 70%);
   }
-  .rest-banner {
-    background: linear-gradient(135deg, #0f766e 0%, #0d9488 100%);
-  }
+  .safe-top { padding-top: max(env(safe-area-inset-top), 8px); }
+  .safe-bot { padding-bottom: max(env(safe-area-inset-bottom), 10px); }
 </style>
 </head>
-<body class="min-h-screen pb-28">
-  <div class="max-w-lg mx-auto px-3.5 pt-3 space-y-3.5">
+<body class="flex flex-col">
 
-    <!-- HEADER -->
-    <header class="flex items-center justify-between gap-2">
-      <div class="flex items-center gap-2.5 min-w-0">
-        <a href="index.html" class="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-700 hover:bg-slate-50 active:scale-95 transition shrink-0" title="Kembali ke Beranda">←</a>
+  <!-- MAIN SINGLE-SCREEN APP SHELL (NO VERTICAL SCROLL!) -->
+  <div class="w-full max-w-md mx-auto h-full flex flex-col px-3 safe-top safe-bot gap-2 overflow-hidden">
+
+    <!-- 1. COMPACT TOP BAR -->
+    <header class="shrink-0 flex items-center justify-between gap-2 h-11">
+      <div class="flex items-center gap-2 min-w-0">
+        <a href="index.html" class="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 flex items-center justify-center text-white text-sm font-bold active:scale-95 transition shrink-0" title="Beranda">←</a>
         <div class="min-w-0">
-          <h1 class="text-base font-extrabold tracking-tight text-slate-900 leading-tight truncate">Fitness Home Gym</h1>
-          <p class="text-[11px] font-semibold text-slate-500 truncate">ONETWOFIT • Minimal 60 Menit / Sesi</p>
+          <div class="flex items-center gap-1.5">
+            <span id="hdrCode" class="text-[9px] font-black uppercase tracking-widest text-emerald-300 bg-emerald-500/20 px-1.5 py-0.5 rounded">PUSH</span>
+            <span id="hdrStep" class="text-[11px] font-extrabold text-slate-300 tabular-nums">1 / 6</span>
+          </div>
+          <p id="hdrTitle" class="text-xs font-extrabold text-white truncate leading-tight">Memuat program...</p>
         </div>
       </div>
-      <button type="button" id="btnToggleRig" class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-50 active:scale-95 transition shrink-0">🛠 Alat Saya</button>
+
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button type="button" id="btnSoundToggle" class="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 flex items-center justify-center text-base active:scale-95 transition" title="Suara Headset">🔊</button>
+        <button type="button" id="btnMenuOpen" class="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-white flex items-center justify-center text-sm font-black active:scale-95 transition" title="Jadwal & Pengaturan">☰</button>
+      </div>
     </header>
 
-    <!-- TOAST -->
-    <div id="toastBanner" class="hidden px-3.5 py-2.5 rounded-2xl text-xs font-bold border flex items-center justify-between gap-2">
-      <span id="toastText"></span>
-      <button type="button" id="toastClose" class="opacity-70 hover:opacity-100 font-black px-1">✕</button>
+    <!-- 2. SLIM SESSION PROGRESS BAR + TOTAL CLOCK -->
+    <div class="shrink-0 flex items-center gap-2.5">
+      <div class="flex-1 h-1.5 bg-white/10 rounded-full overflow-hidden">
+        <div id="sessionBarFill" class="h-full bg-gradient-to-r from-emerald-400 to-teal-300 rounded-full transition-all duration-300" style="width: 0%;"></div>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0 text-[11px] font-extrabold tabular-nums">
+        <span id="sessionStatusDot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+        <span id="hdrSessionClock" class="text-emerald-300">65:00</span>
+      </div>
     </div>
 
-    <!-- COLLAPSIBLE USER HOME GYM PHOTO -->
-    <section id="rigCard" class="hidden card-soft rounded-2xl p-3 space-y-2.5">
-      <div class="flex items-center justify-between">
-        <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-700">Foto & Peta Alat Anda</h2>
-        <button type="button" id="btnCloseRig" class="text-xs font-bold text-slate-400 hover:text-slate-700 px-1">Tutup</button>
-      </div>
-      <div class="rounded-xl overflow-hidden bg-slate-100 border border-slate-200">
-        <img src="/fitness-assets/my_home_gym.png" alt="Alat Home Gym ONETWOFIT milik Mas Fuqohak" class="w-full max-h-64 object-cover">
-      </div>
-      <div class="grid grid-cols-2 gap-1.5 text-[11px] text-slate-600">
-        <div class="bg-slate-50 rounded-xl px-2.5 py-1.5 border border-slate-100"><strong class="text-slate-800">Bench + Barbel:</strong> Dada &amp; Bahu</div>
-        <div class="bg-slate-50 rounded-xl px-2.5 py-1.5 border border-slate-100"><strong class="text-slate-800">High Pulley:</strong> Lat Pulldown &amp; Trisep</div>
-        <div class="bg-slate-50 rounded-xl px-2.5 py-1.5 border border-slate-100"><strong class="text-slate-800">Low Pulley:</strong> Seated Cable Row</div>
-        <div class="bg-slate-50 rounded-xl px-2.5 py-1.5 border border-slate-100"><strong class="text-slate-800">Leg Developer:</strong> Extension &amp; Curl</div>
-        <div class="bg-slate-50 rounded-xl px-2.5 py-1.5 border border-slate-100"><strong class="text-slate-800">Preacher Pad:</strong> Bicep Curl</div>
-        <div class="bg-slate-50 rounded-xl px-2.5 py-1.5 border border-slate-100"><strong class="text-slate-800">Mini Stepper:</strong> Pemanasan &amp; Kardio</div>
-      </div>
-    </section>
+    <!-- TOAST (FLOATING, ZERO LAYOUT SHIFT) -->
+    <div id="toast" class="hidden fixed top-14 left-1/2 -translate-x-1/2 z-50 w-[90%] max-w-sm px-3.5 py-2 rounded-2xl text-xs font-bold shadow-2xl border text-center pointer-events-none"></div>
 
-    <!-- DAY / PROGRAM SWITCHER -->
-    <nav id="dayTabs" class="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar" aria-label="Pilih jadwal hari"></nav>
+    <!-- 3. CENTER HERO STAGE (FLEX-1, FILLS EXACTLY 1 SCREEN!) -->
+    <main id="heroStage" class="flex-1 min-h-0 flex flex-col gap-2.5 overflow-hidden relative">
 
-    <!-- MAIN BACKGROUND-PROOF COUNTDOWN HERO -->
-    <section class="rounded-3xl bg-gradient-to-br from-slate-900 via-slate-900 to-teal-950 text-white p-4 shadow-xl border border-slate-800 space-y-3.5">
-      <div class="flex items-start justify-between gap-3">
-        <div class="min-w-0">
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <span id="planCodeBadge" class="text-[10px] font-black tracking-widest uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 px-2 py-0.5 rounded-lg">PUSH</span>
-            <span id="statusBadge" class="text-[10px] font-bold bg-white/10 text-slate-200 px-2 py-0.5 rounded-lg">SIAP MULAI</span>
+      <!-- ACTIVE EXERCISE VIEW -->
+      <div id="activeView" class="stage-card flex-1 min-h-0 flex flex-col gap-2.5 overflow-hidden">
+
+        <!-- ILLUSTRATION BOX (AUTOMATICALLY REPLACED ON NEXT EXERCISE) -->
+        <div class="flex-1 min-h-0 relative rounded-3xl bg-white overflow-hidden shadow-xl border border-white/15 flex items-center justify-center">
+          <img id="exImage" src="/fitness-assets/stepper_warmup.jpg" alt="Ilustrasi Gerakan" class="w-full h-full object-contain p-2 select-none">
+
+          <!-- PHASE BADGE -->
+          <span id="exPhaseBadge" class="absolute top-2.5 left-2.5 text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-lg bg-slate-900/90 text-emerald-300 shadow">PEMANASAN</span>
+
+          <!-- GUIDE BUTTON -->
+          <button type="button" id="btnGuideOpen" class="absolute top-2.5 right-2.5 text-[11px] font-extrabold px-2.5 py-1 rounded-lg bg-slate-900/90 text-white hover:bg-slate-800 active:scale-95 transition shadow flex items-center gap-1">
+            <span>ℹ</span><span>Panduan</span>
+          </button>
+
+          <!-- STATION TAG -->
+          <span id="exStationTag" class="absolute bottom-2.5 left-2.5 text-[10px] font-bold px-2.5 py-1 rounded-lg bg-slate-900/80 text-slate-100 backdrop-blur-sm max-w-[75%] truncate">🛠 Mini Stepper</span>
+
+          <!-- DURATION TAG -->
+          <span id="exDurationTag" class="absolute bottom-2.5 right-2.5 text-[10px] font-black px-2 py-1 rounded-lg bg-emerald-600 text-white tabular-nums">10 mnt</span>
+        </div>
+
+        <!-- EXERCISE INFO + BIG CLEAR TIMER -->
+        <div class="shrink-0 rounded-2xl bg-slate-900/90 border border-white/10 px-3.5 py-2.5 flex flex-col gap-2">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <h2 id="exName" class="text-[15px] font-black text-white leading-tight truncate">Mini Stepper Warm-Up</h2>
+              <p id="exTargetText" class="text-[11px] font-semibold text-slate-300 truncate mt-0.5">4 set × 8–12 repetisi • Istirahat 90 dtk</p>
+            </div>
+            <div class="text-right shrink-0">
+              <p id="bigTimerLabel" class="text-[9px] font-bold uppercase tracking-widest text-emerald-300 leading-none">TIMER</p>
+              <p id="bigTimerValue" class="text-2xl font-black text-white tabular-nums leading-tight">10:00</p>
+            </div>
           </div>
-          <h2 id="planTitle" class="text-base font-extrabold leading-snug mt-1.5">Memuat jadwal latihan...</h2>
-          <p id="planFocus" class="text-[11px] text-slate-300 mt-0.5 leading-snug"></p>
-        </div>
-        <div class="text-right shrink-0">
-          <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Estimasi</p>
-          <p id="planCalories" class="text-sm font-black text-amber-300 tabular-nums">~420 kkal</p>
-          <p id="planDurationBadge" class="text-[10px] font-semibold text-slate-300 tabular-nums">65 mnt</p>
+
+          <!-- QUICK 1-LINE FORM CUE -->
+          <p id="exQuickCue" class="text-[11px] text-teal-200/90 bg-teal-500/10 border border-teal-400/20 rounded-xl px-2.5 py-1.5 leading-snug line-clamp-2"></p>
+
+          <!-- SET INDICATOR PILLS -->
+          <div id="setPillsRow" class="flex items-center gap-1.5"></div>
         </div>
       </div>
 
-      <!-- CIRCULAR TIMER -->
-      <div class="flex items-center justify-center py-1">
-        <div class="relative w-44 h-44 flex items-center justify-center">
+      <!-- REST COUNTDOWN OVERLAY (TAKES OVER SINGLE SCREEN WITH BIG HEADSET-FRIENDLY NUMBERS!) -->
+      <div id="restView" class="hidden stage-card flex-1 min-h-0 rounded-3xl rest-glow border border-teal-400/40 p-4 flex flex-col items-center justify-between text-center overflow-hidden">
+        <div class="space-y-1">
+          <span class="inline-block text-[10px] font-black uppercase tracking-widest bg-teal-400/20 text-teal-200 border border-teal-300/40 px-3 py-1 rounded-full">💧 Istirahat • Minum Air Putih</span>
+          <p id="restHeadline" class="text-xs font-bold text-slate-200">Tarik napas dalam, bersiap ke set berikutnya</p>
+        </div>
+
+        <div class="relative w-48 h-48 flex items-center justify-center">
           <svg class="w-full h-full -rotate-90" viewBox="0 0 180 180">
-            <circle cx="90" cy="90" r="78" fill="none" stroke-width="10" class="hero-ring-bg"></circle>
-            <circle id="heroProgressArc" cx="90" cy="90" r="78" fill="none" stroke-width="10" class="hero-ring-fg" stroke-dasharray="490.09" stroke-dashoffset="0"></circle>
+            <circle cx="90" cy="90" r="78" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="10"></circle>
+            <circle id="restRingFg" cx="90" cy="90" r="78" fill="none" stroke="#2dd4bf" stroke-width="10" stroke-linecap="round" stroke-dasharray="490.09" stroke-dashoffset="0"></circle>
           </svg>
-          <div class="absolute inset-0 flex flex-col items-center justify-center text-center px-4">
-            <p class="text-[10px] font-bold uppercase tracking-widest text-emerald-300">Sisa Waktu Sesi</p>
-            <p id="mainCountdown" class="text-4xl font-black tracking-tight tabular-nums leading-none mt-1">65:00</p>
-            <p id="targetFinishText" class="text-[10px] font-semibold text-slate-300 mt-1.5">Target minimal 60 mnt</p>
+          <div class="absolute inset-0 flex flex-col items-center justify-center">
+            <p class="text-[10px] font-bold uppercase tracking-widest text-teal-200">Sisa Istirahat</p>
+            <p id="restBigClock" class="text-6xl font-black text-white tabular-nums leading-none mt-1">01:15</p>
+            <p id="restAudioCue" class="text-[10px] font-semibold text-teal-200/80 mt-2">🔊 Hitung mundur 5-4-3-2-1</p>
           </div>
         </div>
-      </div>
 
-      <!-- BACKGROUND MODE INFO -->
-      <div class="bg-white/5 border border-white/10 rounded-2xl px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
-        <div class="min-w-0">
-          <p class="font-bold text-emerald-200 leading-tight">Layar HP boleh dikunci</p>
-          <p class="text-[10px] text-slate-300 leading-tight mt-0.5">Timer berbasis jam asli &amp; dikawal push Telegram (menit 30 &amp; selesai).</p>
+        <!-- NEXT UP PREVIEW -->
+        <div class="w-full bg-slate-950/60 border border-white/10 rounded-2xl p-2 flex items-center gap-2.5 text-left">
+          <img id="restNextImg" src="/fitness-assets/bench_press.jpg" alt="Berikutnya" class="w-12 h-12 rounded-xl bg-white object-contain p-0.5 shrink-0">
+          <div class="min-w-0 flex-1">
+            <p class="text-[9px] font-black uppercase tracking-wider text-teal-300">Berikutnya</p>
+            <p id="restNextName" class="text-xs font-extrabold text-white truncate">Set 2</p>
+            <p id="restNextSub" class="text-[10px] text-slate-300 truncate"></p>
+          </div>
         </div>
-        <button type="button" id="btnNotifPerm" class="shrink-0 bg-white/10 hover:bg-white/20 text-white text-[10px] font-bold px-2.5 py-1.5 rounded-xl transition">🔔 Notif</button>
+
+        <div class="w-full grid grid-cols-2 gap-2">
+          <button type="button" id="btnRestPlus15" class="bg-white/15 hover:bg-white/25 text-white font-extrabold text-xs py-2.5 rounded-xl active:scale-95 transition">+15 Detik</button>
+          <button type="button" id="btnRestSkip" class="bg-teal-400 hover:bg-teal-300 text-slate-950 font-black text-xs py-2.5 rounded-xl active:scale-95 transition">Lewati Istirahat ▸</button>
+        </div>
       </div>
 
-      <!-- REST COUNTDOWN BANNER (appears automatically after checking a set) -->
-      <div id="restBanner" class="hidden rest-banner rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-3">
+      <!-- ALL DONE VICTORY VIEW -->
+      <div id="victoryView" class="hidden stage-card flex-1 min-h-0 rounded-3xl bg-gradient-to-br from-emerald-900/90 via-slate-900 to-teal-950 border border-emerald-400/40 p-5 flex flex-col items-center justify-center text-center gap-3 overflow-hidden">
+        <div class="w-20 h-20 rounded-3xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-5xl">🏆</div>
         <div>
-          <p class="text-[10px] font-black uppercase tracking-widest text-teal-100">Istirahat Antar Set • Minum Air 💧</p>
-          <p id="restCountdownText" class="text-2xl font-black tabular-nums leading-none mt-0.5">01:15</p>
+          <h2 class="text-2xl font-black text-white">Semua Gerakan Tuntas!</h2>
+          <p id="victorySub" class="text-xs text-emerald-100 mt-1 leading-relaxed">Luar biasa Mas! Segera minum 1–2 gelas air putih bertahap untuk bantu buang purin &amp; pulihkan otot.</p>
         </div>
-        <div class="flex items-center gap-1.5">
-          <button type="button" id="btnRestPlus15" class="bg-white/20 hover:bg-white/30 text-white text-[11px] font-bold px-2.5 py-1.5 rounded-xl">+15d</button>
-          <button type="button" id="btnRestSkip" class="bg-slate-950/40 hover:bg-slate-950/60 text-white text-[11px] font-bold px-2.5 py-1.5 rounded-xl">Lewati</button>
+        <div class="w-full grid grid-cols-2 gap-2 text-center mt-1">
+          <div class="bg-white/10 rounded-2xl p-3 border border-white/10">
+            <p class="text-[10px] font-bold uppercase text-emerald-300">Durasi</p>
+            <p id="victoryDur" class="text-lg font-black text-white tabular-nums">65 mnt</p>
+          </div>
+          <div class="bg-white/10 rounded-2xl p-3 border border-white/10">
+            <p class="text-[10px] font-bold uppercase text-amber-300">Estimasi Bakar</p>
+            <p id="victoryCal" class="text-lg font-black text-white tabular-nums">~420 kkal</p>
+          </div>
         </div>
-      </div>
-
-      <!-- ACTION CONTROLS -->
-      <div class="grid grid-cols-2 gap-2">
-        <button type="button" id="btnStartPause" class="col-span-2 bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 font-extrabold text-sm py-3 rounded-2xl shadow-lg transition flex items-center justify-center gap-2">
-          <span>▶️</span><span id="btnStartPauseText">Mulai Sesi Fitness (65 Mnt)</span>
+        <button type="button" id="btnVictoryFinish" class="w-full bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-sm py-3.5 rounded-2xl shadow-lg active:scale-95 transition mt-2">
+          ✅ Selesai &amp; Catat HADIR
         </button>
-        <button type="button" id="btnSendGuideTg" class="bg-white/10 hover:bg-white/20 active:scale-[0.98] text-white font-bold text-xs py-2.5 rounded-xl transition">📲 Kirim ke Telegram</button>
-        <button type="button" id="btnWakeLock" class="bg-white/10 hover:bg-white/20 active:scale-[0.98] text-white font-bold text-xs py-2.5 rounded-xl transition">💡 Layar Normal</button>
+        <button type="button" id="btnVictoryRestart" class="text-xs font-bold text-slate-300 hover:text-white underline underline-offset-4">Ulangi sesi dari awal</button>
       </div>
-    </section>
 
-    <!-- PROGRESS & HYDRATION REMINDER -->
-    <section class="card-soft rounded-2xl px-3.5 py-3 space-y-2">
-      <div class="flex items-center justify-between text-xs">
-        <span class="font-extrabold text-slate-800">Progres Gerakan</span>
-        <span id="progressSummary" class="font-black text-emerald-700 tabular-nums">0 / 0 gerakan</span>
+    </main>
+
+    <!-- 4. COMPACT FIXED BOTTOM CONTROLS -->
+    <footer class="shrink-0 space-y-1.5">
+      <div class="flex items-center gap-2">
+        <button type="button" id="btnPrevEx" class="w-12 h-12 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/10 text-white text-xl font-black flex items-center justify-center active:scale-95 transition shrink-0" title="Gerakan Sebelumnya">‹</button>
+        <button type="button" id="btnPrimaryAction" class="flex-1 h-12 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm shadow-lg flex items-center justify-center gap-1.5 active:scale-[0.98] transition px-3 truncate">
+          <span id="btnPrimaryText">▶️ Mulai Sesi (65 mnt)</span>
+        </button>
+        <button type="button" id="btnNextEx" class="w-12 h-12 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/10 text-white text-xl font-black flex items-center justify-center active:scale-95 transition shrink-0" title="Lewati / Ganti Gerakan">›</button>
       </div>
-      <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-        <div id="exerciseProgressBar" class="h-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-300 rounded-full" style="width:0%"></div>
+
+      <div class="grid grid-cols-4 gap-1.5 text-[10px] font-bold">
+        <button type="button" id="btnPauseResume" class="py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 transition truncate">⏸ Jeda</button>
+        <button type="button" id="btnQueueOpen" class="py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 transition truncate">📋 Daftar</button>
+        <button type="button" id="btnSendTg" class="py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 transition truncate">📲 Telegram</button>
+        <button type="button" id="btnFinishTop" class="py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 transition truncate">✅ Selesai</button>
       </div>
-      <p id="coachNoteText" class="text-[11px] text-slate-600 leading-snug"></p>
-    </section>
-
-    <!-- EXERCISE LIST WITH ILLUSTRATIONS & STEP-BY-STEP INSTRUCTIONS -->
-    <section id="exerciseList" class="space-y-3"></section>
-
-    <!-- RESET / CANCEL SESSION -->
-    <div class="flex items-center justify-center gap-3 pt-1">
-      <button type="button" id="btnCancelSession" class="hidden text-xs font-bold text-rose-600 hover:text-rose-700 px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200">Batalkan / Reset Timer</button>
-    </div>
+    </footer>
 
   </div>
 
-  <!-- STICKY BOTTOM COMPLETION BAR -->
-  <div class="fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur-md border-t border-slate-200 px-3.5 py-2.5 z-40">
-    <div class="max-w-lg mx-auto flex items-center gap-2">
-      <div class="min-w-0 flex-1">
-        <p id="bottomLabel" class="text-[10px] font-bold text-slate-500 uppercase tracking-wider truncate">Otomatis Catat ke Sheet & Telegram</p>
-        <p id="bottomTimer" class="text-sm font-black text-slate-900 tabular-nums leading-tight">Target 60+ menit</p>
+  <!-- MODAL: PANDUAN GERAKAN LENGKAP -->
+  <div id="guideModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-3">
+    <div class="bg-slate-900 border border-white/15 text-slate-100 rounded-3xl w-full max-w-md max-h-[82dvh] flex flex-col overflow-hidden shadow-2xl">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-white/10 shrink-0">
+        <h3 id="guideTitle" class="text-sm font-black text-white truncate">Panduan Gerakan</h3>
+        <button type="button" data-close="guideModal" class="w-8 h-8 rounded-xl bg-white/10 text-white font-bold text-xs">✕</button>
       </div>
-      <button type="button" id="btnFinishWorkout" class="bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white font-extrabold text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow-md transition shrink-0">
-        ✅ Selesai &amp; Catat
-      </button>
+      <div class="p-4 overflow-y-auto space-y-3 text-xs leading-relaxed">
+        <p id="guideSetup" class="text-slate-200"><strong class="text-emerald-300">Setup Alat:</strong> —</p>
+        <div>
+          <p class="font-extrabold text-emerald-300 mb-1">Langkah Gerakan:</p>
+          <ol id="guideSteps" class="list-decimal pl-5 space-y-1 text-slate-200"></ol>
+        </div>
+        <p id="guideBreath" class="text-teal-200 bg-teal-500/10 border border-teal-400/20 rounded-xl px-3 py-2"><strong>Napas:</strong> —</p>
+        <p id="guideSafety" class="text-amber-200 bg-amber-500/10 border border-amber-400/25 rounded-xl px-3 py-2"><strong>Tips Aman Sendi:</strong> —</p>
+        <p id="guideMuscles" class="text-[11px] text-slate-400">Target otot: —</p>
+      </div>
     </div>
   </div>
 
-  <!-- COMPLETION MODAL -->
-  <div id="finishModal" class="hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-white rounded-3xl p-5 w-full max-w-sm space-y-3.5 shadow-2xl text-center">
-      <div class="w-14 h-14 mx-auto rounded-2xl bg-emerald-100 flex items-center justify-center text-3xl">🏆</div>
-      <h3 class="text-lg font-extrabold text-slate-900">Konfirmasi Selesai Fitness</h3>
-      <p id="finishModalBody" class="text-xs text-slate-600 leading-relaxed"></p>
+  <!-- MODAL: DAFTAR GERAKAN HARI INI -->
+  <div id="queueModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-3">
+    <div class="bg-slate-900 border border-white/15 text-slate-100 rounded-3xl w-full max-w-md max-h-[82dvh] flex flex-col overflow-hidden shadow-2xl">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-white/10 shrink-0">
+        <h3 class="text-sm font-black text-white">Daftar Latihan Hari Ini</h3>
+        <button type="button" data-close="queueModal" class="w-8 h-8 rounded-xl bg-white/10 text-white font-bold text-xs">✕</button>
+      </div>
+      <div id="queueList" class="p-3 overflow-y-auto space-y-2"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: MENU HARI, SUARA HEADSET, FOTO ALAT & PENGATURAN -->
+  <div id="menuModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-3">
+    <div class="bg-slate-900 border border-white/15 text-slate-100 rounded-3xl w-full max-w-md max-h-[85dvh] flex flex-col overflow-hidden shadow-2xl">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-white/10 shrink-0">
+        <h3 class="text-sm font-black text-white">Jadwal &amp; Pengaturan Fitness</h3>
+        <button type="button" data-close="menuModal" class="w-8 h-8 rounded-xl bg-white/10 text-white font-bold text-xs">✕</button>
+      </div>
+      <div class="p-4 overflow-y-auto space-y-4">
+        <div>
+          <p class="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Pilih Jadwal Hari (60–65 Mnt)</p>
+          <div id="menuDayGrid" class="grid grid-cols-2 gap-1.5"></div>
+        </div>
+
+        <div class="space-y-2">
+          <p class="text-[10px] font-black uppercase tracking-widest text-slate-400">Audio Headset &amp; Latar Belakang</p>
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" id="btnTestVoice" class="bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 font-bold text-xs py-2.5 rounded-xl">🔊 Tes Suara Headset</button>
+            <button type="button" id="btnNotifPerm" class="bg-white/10 hover:bg-white/15 border border-white/10 text-white font-bold text-xs py-2.5 rounded-xl">🔔 Izin Notifikasi</button>
+            <button type="button" id="btnWakeLock" class="bg-white/10 hover:bg-white/15 border border-white/10 text-white font-bold text-xs py-2.5 rounded-xl">💡 Layar Normal</button>
+            <button type="button" id="btnResetSession" class="bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/30 text-rose-200 font-bold text-xs py-2.5 rounded-xl">↺ Reset Timer</button>
+          </div>
+          <p class="text-[10px] text-slate-400 leading-snug">Layar HP boleh dikunci: timer memakai jam asli dan bot Telegram otomatis mengingatkan di menit 30 &amp; saat target tuntas.</p>
+        </div>
+
+        <div>
+          <p class="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Alat Home Gym Anda (ONETWOFIT)</p>
+          <img src="/fitness-assets/my_home_gym.png" alt="Alat Home Gym" class="w-full max-h-44 object-cover rounded-2xl border border-white/10">
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: KONFIRMASI SELESAI -->
+  <div id="finishModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-white/15 text-white rounded-3xl p-5 w-full max-w-sm space-y-3.5 text-center shadow-2xl">
+      <div class="w-14 h-14 mx-auto rounded-2xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-3xl">🏆</div>
+      <h3 class="text-lg font-black">Selesai Fitness Sekarang?</h3>
+      <p id="finishModalBody" class="text-xs text-slate-300 leading-relaxed"></p>
       <div class="grid grid-cols-2 gap-2 pt-1">
-        <button type="button" id="btnFinishCancel" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs py-2.5 rounded-xl">Batal</button>
-        <button type="button" id="btnFinishConfirm" class="bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs py-2.5 rounded-xl">✅ Ya, Catat HADIR!</button>
+        <button type="button" data-close="finishModal" class="bg-white/10 hover:bg-white/15 text-slate-200 font-bold text-xs py-2.5 rounded-xl">Nanti</button>
+        <button type="button" id="btnConfirmFinish" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs py-2.5 rounded-xl">✅ Catat HADIR!</button>
       </div>
     </div>
   </div>
@@ -196,20 +281,24 @@
   <script>
   (() => {
     const LOCAL_KEY = 'fuqohak_fitness_session_v1';
-    const RING_CIRC = 2 * Math.PI * 78; // 490.09
+    const SOUND_KEY = 'fuqohak_fitness_sound_v1';
+    const RING_CIRC = 2 * Math.PI * 78;
     const $ = (id) => document.getElementById(id);
 
     let allPlansMeta = [];
     let currentPlan = null;
-    let activeDayIdx = null;
-    let session = null; // { status, dayIdx, durationMin, startedAt, endsAt, remainingMs, restEndsAt, completedSets: {exId: [true,false...]}, completedIds: [] }
+    let session = null;
+    let currentExIdx = 0;
+    let soundEnabled = localStorage.getItem(SOUND_KEY) !== '0';
     let wakeLockObj = null;
-    let toastTimer = null;
+    let audioCtx = null;
     let worker = null;
     let fallbackInterval = null;
-    let audioCtx = null;
-    let finishAlertPlayed = false;
-    let restAlertPlayed = false;
+    let toastTimer = null;
+    let lastSpokenRestSec = -1;
+    let lastExAlertKey = '';
+    let halfwayAnnounced = false;
+    let finishAnnounced = false;
 
     function todayWibKey() {
       try {
@@ -219,17 +308,6 @@
       } catch {
         const d = new Date();
         return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      }
-    }
-
-    function fmtWibClock(ms) {
-      try {
-        return new Intl.DateTimeFormat('id-ID', {
-          timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', hour12: false,
-        }).format(new Date(ms));
-      } catch {
-        const d = new Date(ms);
-        return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
       }
     }
 
@@ -245,50 +323,89 @@
     }
 
     function showToast(msg, tone = 'ok') {
-      const el = $('toastBanner');
-      $('toastText').textContent = msg;
-      el.className = 'px-3.5 py-2.5 rounded-2xl text-xs font-bold border flex items-center justify-between gap-2';
-      if (tone === 'warn') el.classList.add('bg-amber-50', 'border-amber-200', 'text-amber-900');
-      else if (tone === 'err') el.classList.add('bg-rose-50', 'border-rose-200', 'text-rose-800');
-      else el.classList.add('bg-emerald-50', 'border-emerald-200', 'text-emerald-900');
-      el.classList.remove('hidden');
+      const el = $('toast');
+      el.textContent = msg;
+      el.className = 'fixed top-14 left-1/2 -translate-x-1/2 z-50 w-[90%] max-w-sm px-3.5 py-2 rounded-2xl text-xs font-bold shadow-2xl border text-center pointer-events-none';
+      if (tone === 'warn') el.classList.add('bg-amber-950/95', 'border-amber-400/50', 'text-amber-100');
+      else if (tone === 'err') el.classList.add('bg-rose-950/95', 'border-rose-400/50', 'text-rose-100');
+      else el.classList.add('bg-emerald-950/95', 'border-emerald-400/50', 'text-emerald-100');
       if (toastTimer) clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => el.classList.add('hidden'), 4200);
+      toastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
     }
 
-    function playChime(type = 'rest') {
+    // ==================== AUDIO HEADSET ENGINE (BEEP + VOICE ID) ====================
+    function unlockAudio() {
       try {
-        if (navigator.vibrate) {
-          navigator.vibrate(type === 'done' ? [200, 100, 200, 100, 350] : [120, 60, 120]);
-        }
         const Ctx = window.AudioContext || window.webkitAudioContext;
-        if (!Ctx) return;
-        audioCtx = audioCtx || new Ctx();
-        if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
-        const now = audioCtx.currentTime;
-        const notes = type === 'done' ? [523.25, 659.25, 783.99, 1046.5] : [660, 880];
-        notes.forEach((freq, idx) => {
-          const osc = audioCtx.createOscillator();
-          const gain = audioCtx.createGain();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(freq, now + idx * 0.14);
-          gain.gain.setValueAtTime(0.0001, now + idx * 0.14);
-          gain.gain.exponentialRampToValueAtTime(0.12, now + idx * 0.14 + 0.02);
-          gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.14 + 0.35);
-          osc.connect(gain);
-          gain.connect(audioCtx.destination);
-          osc.start(now + idx * 0.14);
-          osc.stop(now + idx * 0.14 + 0.38);
-        });
+        if (Ctx && !audioCtx) audioCtx = new Ctx();
+        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
       } catch {}
     }
 
-    function fireBrowserNotif(title, body) {
+    function beep(freq = 880, dur = 0.14, gainPeak = 0.16, offset = 0) {
+      if (!soundEnabled) return;
+      try {
+        unlockAudio();
+        if (!audioCtx) return;
+        const now = audioCtx.currentTime + offset;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(gainPeak, now + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + dur + 0.03);
+      } catch {}
+    }
+
+    function playTripleStartBeep() {
+      beep(880, 0.12, 0.16, 0);
+      beep(1174, 0.24, 0.2, 0.14);
+    }
+
+    function playFinishFanfare() {
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => beep(f, 0.28, 0.16, i * 0.14));
+      if (navigator.vibrate) navigator.vibrate([180, 90, 180, 90, 320]);
+    }
+
+    function speakId(text, priority = true) {
+      if (!soundEnabled || !text) return;
+      try {
+        if (!('speechSynthesis' in window)) return;
+        if (priority) window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = 'id-ID';
+        u.rate = 1.03;
+        u.pitch = 1.0;
+        u.volume = 1.0;
+        const voices = window.speechSynthesis.getVoices() || [];
+        const idVoice = voices.find((v) => /^id/i.test(v.lang)) || voices.find((v) => /indo/i.test(v.name));
+        if (idVoice) u.voice = idVoice;
+        window.speechSynthesis.speak(u);
+      } catch {}
+    }
+
+    function updateSoundBtn() {
+      const btn = $('btnSoundToggle');
+      if (soundEnabled) {
+        btn.textContent = '🔊';
+        btn.className = 'w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 flex items-center justify-center text-base active:scale-95 transition';
+      } else {
+        btn.textContent = '🔇';
+        btn.className = 'w-9 h-9 rounded-xl bg-white/10 border border-white/15 text-slate-400 flex items-center justify-center text-base active:scale-95 transition';
+      }
+    }
+
+    function fireNotif(title, body) {
       try {
         if ('Notification' in window && Notification.permission === 'granted') {
           if (navigator.serviceWorker && navigator.serviceWorker.controller) {
             navigator.serviceWorker.ready.then((reg) => {
-              reg.showNotification(title, { body, icon: '/icon-192.png', badge: '/icon-192.png', tag: 'fitness-timer' });
+              reg.showNotification(title, { body, icon: '/icon-192.png', tag: 'fitness-coach' });
             }).catch(() => {});
           } else {
             new Notification(title, { body, icon: '/icon-192.png' });
@@ -297,22 +414,7 @@
       } catch {}
     }
 
-    function updateNotifBtn() {
-      const btn = $('btnNotifPerm');
-      if (!('Notification' in window)) {
-        btn.classList.add('hidden');
-        return;
-      }
-      if (Notification.permission === 'granted') {
-        btn.textContent = '🔔 Aktif';
-        btn.className = 'shrink-0 bg-emerald-500/25 text-emerald-200 border border-emerald-400/40 text-[10px] font-bold px-2.5 py-1.5 rounded-xl';
-      } else if (Notification.permission === 'denied') {
-        btn.textContent = '🔕 Diblokir';
-      } else {
-        btn.textContent = '🔔 Notif';
-      }
-    }
-
+    // ==================== SESSION STORAGE & HELPERS ====================
     function loadLocalSession() {
       try {
         const raw = localStorage.getItem(LOCAL_KEY);
@@ -332,227 +434,8 @@
       } catch {}
     }
 
-    function startBackgroundTicker() {
-      if (worker || fallbackInterval) return;
-      try {
-        const blob = new Blob([
-          'let t = setInterval(() => postMessage(Date.now()), 1000);'
-        ], { type: 'application/javascript' });
-        worker = new Worker(URL.createObjectURL(blob));
-        worker.onmessage = onTick;
-      } catch {
-        fallbackInterval = setInterval(onTick, 1000);
-      }
-    }
-
-    function onTick() {
-      updateTimersUI();
-    }
-
-    function updateTimersUI() {
-      if (!currentPlan) return;
-      const totalDurationMs = Math.max(60, Number((session && session.durationMin) || currentPlan.totalMinutes || 60)) * 60000;
-      let remMs = totalDurationMs;
-      const now = Date.now();
-
-      if (session && session.status === 'running') {
-        remMs = Math.max(0, Number(session.endsAt || now) - now);
-        $('statusBadge').textContent = remMs > 0 ? 'BERJALAN • LATAR BELAKANG' : 'TARGET TUNTAS!';
-        $('statusBadge').className = remMs > 0
-          ? 'text-[10px] font-black bg-emerald-500/25 text-emerald-200 border border-emerald-400/40 px-2 py-0.5 rounded-lg'
-          : 'text-[10px] font-black bg-amber-400 text-slate-950 px-2 py-0.5 rounded-lg animate-pulse';
-        $('targetFinishText').textContent = remMs > 0
-          ? `Selesai pukul ${fmtWibClock(session.endsAt)} WIB`
-          : 'Tekan Selesai & Catat!';
-        $('btnStartPauseText').textContent = '⏸ Jeda Timer';
-        $('btnStartPause').className = 'col-span-2 bg-amber-400 hover:bg-amber-300 active:scale-[0.98] text-slate-950 font-extrabold text-sm py-3 rounded-2xl shadow-lg transition flex items-center justify-center gap-2';
-        $('btnCancelSession').classList.remove('hidden');
-
-        if (remMs === 0 && !finishAlertPlayed) {
-          finishAlertPlayed = true;
-          playChime('done');
-          fireBrowserNotif('🏆 Countdown Fitness Selesai!', `${currentPlan.title} sudah tuntas! Buka untuk catat HADIR.`);
-          showToast('🏆 Target waktu fitness tercapai! Tekan "Selesai & Catat" di bawah.');
-        }
-      } else if (session && session.status === 'paused') {
-        remMs = Math.max(0, Number(session.remainingMs || 0));
-        $('statusBadge').textContent = 'DIJEDA';
-        $('statusBadge').className = 'text-[10px] font-bold bg-amber-500/25 text-amber-200 px-2 py-0.5 rounded-lg';
-        $('targetFinishText').textContent = 'Timer dijeda';
-        $('btnStartPauseText').textContent = '▶️ Lanjutkan Sesi';
-        $('btnStartPause').className = 'col-span-2 bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 font-extrabold text-sm py-3 rounded-2xl shadow-lg transition flex items-center justify-center gap-2';
-        $('btnCancelSession').classList.remove('hidden');
-      } else if (session && session.status === 'completed') {
-        remMs = 0;
-        $('statusBadge').textContent = 'SELESAI & TERCATAT';
-        $('statusBadge').className = 'text-[10px] font-black bg-emerald-400 text-slate-950 px-2 py-0.5 rounded-lg';
-        $('targetFinishText').textContent = `Tercatat ${session.actualMinutes || currentPlan.totalMinutes} mnt hari ini`;
-        $('btnStartPauseText').textContent = '🔄 Mulai Sesi Baru';
-        $('btnStartPause').className = 'col-span-2 bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 font-extrabold text-sm py-3 rounded-2xl shadow-lg transition flex items-center justify-center gap-2';
-        $('btnCancelSession').classList.add('hidden');
-      } else {
-        $('statusBadge').textContent = 'SIAP MULAI';
-        $('statusBadge').className = 'text-[10px] font-bold bg-white/10 text-slate-200 px-2 py-0.5 rounded-lg';
-        $('targetFinishText').textContent = `Target minimal ${currentPlan.totalMinutes} mnt`;
-        $('btnStartPauseText').textContent = `▶️ Mulai Sesi Fitness (${currentPlan.totalMinutes} Mnt)`;
-        $('btnStartPause').className = 'col-span-2 bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 font-extrabold text-sm py-3 rounded-2xl shadow-lg transition flex items-center justify-center gap-2';
-        $('btnCancelSession').classList.add('hidden');
-      }
-
-      const fmt = fmtMMSS(remMs);
-      $('mainCountdown').textContent = fmt;
-      $('bottomTimer').textContent = session && session.status === 'completed'
-        ? '✅ Sudah tercatat HADIR'
-        : (session && session.status === 'running' ? `Sisa ${fmt} • layar boleh dikunci` : `Target ${currentPlan.totalMinutes} menit`);
-
-      const ratio = totalDurationMs > 0 ? Math.min(1, Math.max(0, 1 - remMs / totalDurationMs)) : 0;
-      $('heroProgressArc').setAttribute('stroke-dashoffset', String(RING_CIRC * (1 - ratio)));
-
-      // Rest countdown timer
-      if (session && session.restEndsAt && now < Number(session.restEndsAt)) {
-        const restRem = Number(session.restEndsAt) - now;
-        $('restBanner').classList.remove('hidden');
-        $('restCountdownText').textContent = fmtMMSS(restRem);
-        restAlertPlayed = false;
-      } else if (session && session.restEndsAt) {
-        $('restBanner').classList.add('hidden');
-        if (!restAlertPlayed) {
-          restAlertPlayed = true;
-          session.restEndsAt = 0;
-          saveLocalSession();
-          playChime('rest');
-          fireBrowserNotif('⏱️ Istirahat Selesai!', 'Ayo lanjut set berikutnya dengan teknik rapi.');
-          showToast('⏱️ Waktu istirahat selesai! Lanjut set berikutnya.');
-        }
-      } else {
-        $('restBanner').classList.add('hidden');
-      }
-    }
-
-    function renderDayTabs() {
-      const wrap = $('dayTabs');
-      const order = [1, 2, 3, 4, 5, 6, 0];
-      wrap.innerHTML = '';
-      order.forEach((dIdx) => {
-        const meta = allPlansMeta.find((p) => p.dayIdx === dIdx);
-        if (!meta) return;
-        const active = currentPlan && currentPlan.dayIdx === dIdx;
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = `shrink-0 px-3 py-1.5 rounded-xl text-[11px] font-extrabold border transition ${
-          active
-            ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
-            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-        }`;
-        btn.textContent = `${meta.dayName.slice(0, 3)} · ${meta.code}`;
-        btn.addEventListener('click', () => loadPlan(dIdx));
-        wrap.appendChild(btn);
-      });
-    }
-
-    function isExerciseDone(ex) {
-      if (!session) return false;
-      const doneArr = (session.completedSets && session.completedSets[ex.id]) || [];
-      return doneArr.filter(Boolean).length >= Math.max(1, ex.sets || 1);
-    }
-
-    function renderPlan() {
-      if (!currentPlan) return;
-      $('planCodeBadge').textContent = currentPlan.code;
-      $('planTitle').textContent = currentPlan.title;
-      $('planFocus').textContent = currentPlan.focus;
-      $('planCalories').textContent = `~${currentPlan.estCalories} kkal`;
-      $('planDurationBadge').textContent = `${currentPlan.totalMinutes} mnt`;
-      $('coachNoteText').textContent = `💡 ${currentPlan.coachNote}`;
-
-      const listEl = $('exerciseList');
-      listEl.innerHTML = '';
-      let doneExCount = 0;
-
-      currentPlan.exercises.forEach((ex, idx) => {
-        const doneArr = (session && session.completedSets && session.completedSets[ex.id]) || [];
-        const totalSets = Math.max(1, ex.sets || 1);
-        const completedSets = doneArr.filter(Boolean).length;
-        const isDone = completedSets >= totalSets;
-        if (isDone) doneExCount++;
-
-        const phaseColor = ex.phase === 'Pemanasan'
-          ? 'bg-amber-100 text-amber-800'
-          : (ex.phase === 'Pendinginan' ? 'bg-sky-100 text-sky-800' : 'bg-emerald-100 text-emerald-800');
-
-        const card = document.createElement('article');
-        card.className = `card-soft rounded-3xl overflow-hidden transition ${isDone ? 'opacity-80 border-emerald-300' : (idx === 0 ? 'active-ex-card' : '')}`;
-
-        const setButtonsHtml = Array.from({ length: totalSets }, (_, sIdx) => {
-          const checked = Boolean(doneArr[sIdx]);
-          return `<button type="button" data-ex-id="${escapeHtml(ex.id)}" data-set-idx="${sIdx}" data-rest-sec="${ex.restSec || 0}" class="set-btn flex-1 min-w-[58px] py-2 px-2 rounded-xl text-[11px] font-extrabold border transition active:scale-95 ${
-            checked
-              ? 'bg-emerald-600 text-white border-emerald-600'
-              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-300'
-          }">${checked ? '✓' : ''} Set ${sIdx + 1}</button>`;
-        }).join('');
-
-        const stepsHtml = (ex.steps || []).map((st) => `<li>${escapeHtml(st)}</li>`).join('');
-
-        card.innerHTML = `
-          <div class="bg-white border-b border-slate-100 relative">
-            <img src="${escapeHtml(ex.image)}" alt="${escapeHtml(ex.name)}" loading="lazy" class="w-full h-44 object-contain p-2 bg-white">
-            <span class="absolute top-3 left-3 text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-lg ${phaseColor}">${escapeHtml(ex.phase)}</span>
-            <span class="absolute top-3 right-3 text-[10px] font-black bg-slate-900 text-white px-2.5 py-1 rounded-lg tabular-nums">${ex.durationMin} mnt</span>
-          </div>
-          <div class="p-4 space-y-2.5">
-            <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0">
-                <h3 class="text-sm sm:text-base font-extrabold text-slate-900 leading-snug">${idx + 1}. ${escapeHtml(ex.name)}</h3>
-                <p class="text-[11px] font-semibold text-slate-500 mt-0.5">🛠 ${escapeHtml(ex.station)} • 💪 ${escapeHtml(ex.muscles)}</p>
-              </div>
-              ${isDone ? '<span class="shrink-0 text-[10px] font-black bg-emerald-600 text-white px-2 py-1 rounded-lg">SELESAI</span>' : ''}
-            </div>
-
-            <div class="grid grid-cols-3 gap-1.5 text-center">
-              <div class="bg-slate-50 rounded-xl py-1.5 px-2 border border-slate-100">
-                <p class="text-[9px] font-bold text-slate-400 uppercase">Set</p>
-                <p class="text-xs font-black text-slate-800">${totalSets}x</p>
-              </div>
-              <div class="bg-slate-50 rounded-xl py-1.5 px-2 border border-slate-100">
-                <p class="text-[9px] font-bold text-slate-400 uppercase">Target</p>
-                <p class="text-[11px] font-black text-slate-800 leading-tight">${escapeHtml(ex.reps)}</p>
-              </div>
-              <div class="bg-slate-50 rounded-xl py-1.5 px-2 border border-slate-100">
-                <p class="text-[9px] font-bold text-slate-400 uppercase">Istirahat</p>
-                <p class="text-xs font-black text-teal-700">${ex.restSec ? ex.restSec + ' dtk' : '—'}</p>
-              </div>
-            </div>
-
-            <div class="bg-slate-50 rounded-2xl p-3 space-y-1.5 text-[11px] text-slate-700 border border-slate-100">
-              <p><strong class="text-slate-900">Setup Alat:</strong> ${escapeHtml(ex.setup)}</p>
-              <ol class="list-decimal pl-4 space-y-0.5">${stepsHtml}</ol>
-              <p><strong class="text-teal-800">Napas:</strong> ${escapeHtml(ex.breath)}</p>
-              <p class="text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5"><strong>Tips Aman:</strong> ${escapeHtml(ex.safetyTip)}</p>
-            </div>
-
-            <div class="space-y-1.5 pt-0.5">
-              <p class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Ketuk setiap selesai 1 set (otomatis mulai timer istirahat):</p>
-              <div class="flex flex-wrap gap-1.5">${setButtonsHtml}</div>
-            </div>
-          </div>
-        `;
-        listEl.appendChild(card);
-      });
-
-      listEl.querySelectorAll('.set-btn').forEach((btn) => {
-        btn.addEventListener('click', () => handleToggleSet(btn.dataset.exId, Number(btn.dataset.setIdx), Number(btn.dataset.restSec || 0)));
-      });
-
-      const pct = currentPlan.exercises.length ? Math.round((doneExCount / currentPlan.exercises.length) * 100) : 0;
-      $('progressSummary').textContent = `${doneExCount} / ${currentPlan.exercises.length} gerakan`;
-      $('exerciseProgressBar').style.width = `${pct}%`;
-
-      updateTimersUI();
-    }
-
-    function ensureSessionObj() {
-      if (!session || session.status === 'cancelled' || session.status === 'completed') {
+    function ensureSession() {
+      if (!session || session.status === 'cancelled') {
         const dur = Math.max(60, currentPlan ? currentPlan.totalMinutes : 60);
         session = {
           status: 'idle',
@@ -563,126 +446,532 @@
           endsAt: 0,
           remainingMs: dur * 60000,
           restEndsAt: 0,
+          restTotalMs: 0,
+          exEndsAt: 0,
           completedSets: {},
+          completedExIds: [],
+          updatedAt: Date.now(),
         };
       }
       if (!session.completedSets) session.completedSets = {};
+      if (!Array.isArray(session.completedExIds)) session.completedExIds = [];
       return session;
     }
 
-    async function handleToggleSet(exId, setIdx, restSec) {
-      const s = ensureSessionObj();
-      if (!Array.isArray(s.completedSets[exId])) s.completedSets[exId] = [];
-      const nextVal = !s.completedSets[exId][setIdx];
-      s.completedSets[exId][setIdx] = nextVal;
+    function isExDone(ex) {
+      if (!session || !ex) return false;
+      if ((session.completedExIds || []).includes(ex.id)) return true;
+      const arr = (session.completedSets && session.completedSets[ex.id]) || [];
+      return arr.filter(Boolean).length >= Math.max(1, ex.sets || 1);
+    }
 
-      if (nextVal && restSec > 0) {
-        s.restEndsAt = Date.now() + restSec * 1000;
-        restAlertPlayed = false;
-        showToast(`✓ Set ${setIdx + 1} selesai! Istirahat ${restSec} detik & minum air.`);
-      }
+    function findFirstUnfinishedIdx() {
+      if (!currentPlan) return 0;
+      const idx = currentPlan.exercises.findIndex((ex) => !isExDone(ex));
+      return idx === -1 ? currentPlan.exercises.length : idx;
+    }
+
+    function countDoneExercises() {
+      if (!currentPlan) return 0;
+      return currentPlan.exercises.filter((ex) => isExDone(ex)).length;
+    }
+
+    function countCompletedSets(ex) {
+      if (!session || !ex) return 0;
+      const arr = (session.completedSets && session.completedSets[ex.id]) || [];
+      return arr.filter(Boolean).length;
+    }
+
+    function startExClock(ex) {
+      if (!ex || !session || session.status !== 'running') return;
+      const durMs = Math.max(60, (ex.durationMin || 5) * 60) * 1000;
+      session.exEndsAt = Date.now() + durMs;
+      lastExAlertKey = '';
       saveLocalSession();
-      renderPlan();
+    }
 
-      // Auto-start main session on first set tap if idle
-      if (nextVal && s.status === 'idle') {
-        await startSession();
+    // ==================== SINGLE-SCREEN RENDERER ====================
+    function renderStage(animate = false) {
+      if (!currentPlan) return;
+      const totalEx = currentPlan.exercises.length;
+      const doneEx = countDoneExercises();
+      const allDone = doneEx >= totalEx || (session && session.status === 'completed');
+      const isResting = Boolean(session && session.restEndsAt && Date.now() < Number(session.restEndsAt));
+
+      $('hdrCode').textContent = currentPlan.code;
+      $('hdrTitle').textContent = currentPlan.title;
+      $('hdrStep').textContent = allDone ? `${totalEx}/${totalEx}` : `${Math.min(currentExIdx + 1, totalEx)} / ${totalEx}`;
+      $('sessionBarFill').style.width = `${totalEx ? Math.round((doneEx / totalEx) * 100) : 0}%`;
+
+      if (animate) {
+        $('activeView').classList.add('stage-exit');
+        setTimeout(() => {
+          $('activeView').classList.remove('stage-exit');
+          applyStageViews(allDone, isResting);
+        }, 200);
+      } else {
+        applyStageViews(allDone, isResting);
       }
     }
 
-    async function startSession() {
+    function applyStageViews(allDone, isResting) {
+      const totalEx = currentPlan.exercises.length;
+      $('activeView').classList.toggle('hidden', allDone || isResting);
+      $('restView').classList.toggle('hidden', allDone || !isResting);
+      $('victoryView').classList.toggle('hidden', !allDone);
+
+      if (allDone) {
+        const elapsed = session && session.startedAt
+          ? Math.max(1, Math.round(((session.completedAt || Date.now()) - Number(session.startedAt)) / 60000))
+          : currentPlan.totalMinutes;
+        $('victoryDur').textContent = `${elapsed} mnt`;
+        $('victoryCal').textContent = `~${currentPlan.estCalories} kkal`;
+        if (session && session.status === 'completed') {
+          $('victorySub').textContent = 'Alhamdulillah, sesi ini sudah otomatis tercatat HADIR di Google Sheet & Telegram!';
+          $('btnVictoryFinish').textContent = '✅ Sudah Tercatat HADIR';
+          $('btnVictoryFinish').disabled = true;
+          $('btnVictoryFinish').className = 'w-full bg-emerald-500/30 border border-emerald-400/50 text-emerald-100 font-black text-sm py-3.5 rounded-2xl mt-2';
+        } else {
+          $('btnVictoryFinish').disabled = false;
+          $('btnVictoryFinish').textContent = '✅ Selesai & Catat HADIR';
+          $('btnVictoryFinish').className = 'w-full bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-sm py-3.5 rounded-2xl shadow-lg active:scale-95 transition mt-2';
+        }
+        $('btnPrimaryText').textContent = session && session.status === 'completed' ? '✅ Selesai Tercatat' : '✅ Catat HADIR Sekarang';
+        updateTimersUI();
+        return;
+      }
+
+      if (currentExIdx >= totalEx) currentExIdx = Math.max(0, totalEx - 1);
+      const ex = currentPlan.exercises[currentExIdx];
+
+      // Active Exercise Stage
+      $('exImage').src = ex.image;
+      $('exImage').alt = ex.name;
+      $('exPhaseBadge').textContent = ex.phase.toUpperCase();
+      $('exPhaseBadge').className = `absolute top-2.5 left-2.5 text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-lg shadow ${
+        ex.phase === 'Pemanasan' ? 'bg-amber-500 text-slate-950' : (ex.phase === 'Pendinginan' ? 'bg-sky-400 text-slate-950' : 'bg-slate-900/90 text-emerald-300')
+      }`;
+      $('exStationTag').textContent = `🛠 ${ex.station}`;
+      $('exDurationTag').textContent = `${ex.durationMin} mnt`;
+      $('exName').textContent = ex.name;
+      $('exTargetText').textContent = `${ex.sets} set × ${ex.reps}${ex.restSec ? ` • Istirahat ${ex.restSec} dtk` : ''}`;
+      $('exQuickCue').textContent = `💡 ${ex.steps[0] || ex.setup}`;
+
+      // Set indicator pills
+      const totalSets = Math.max(1, ex.sets || 1);
+      const doneArr = (session && session.completedSets && session.completedSets[ex.id]) || [];
+      const row = $('setPillsRow');
+      row.innerHTML = '';
+      for (let i = 0; i < totalSets; i++) {
+        const done = Boolean(doneArr[i]);
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `flex-1 py-1.5 rounded-xl text-[11px] font-extrabold border transition active:scale-95 ${
+          done
+            ? 'bg-emerald-500 text-slate-950 border-emerald-400'
+            : 'bg-white/5 text-slate-300 border-white/15 hover:bg-white/10'
+        }`;
+        b.textContent = done ? `✓ Set ${i + 1}` : `Set ${i + 1}`;
+        b.addEventListener('click', () => completeSet(i));
+        row.appendChild(b);
+      }
+
+      // Rest View Next-Up Preview
+      const curDoneSets = countCompletedSets(ex);
+      if (curDoneSets < totalSets) {
+        $('restNextImg').src = ex.image;
+        $('restNextName').textContent = `${ex.name} — Set ${curDoneSets + 1}/${totalSets}`;
+        $('restNextSub').textContent = `${ex.reps} • ${ex.station}`;
+      } else {
+        const nextEx = currentPlan.exercises[currentExIdx + 1];
+        if (nextEx) {
+          $('restNextImg').src = nextEx.image;
+          $('restNextName').textContent = nextEx.name;
+          $('restNextSub').textContent = `${nextEx.sets} set × ${nextEx.reps} • ${nextEx.station}`;
+        } else {
+          $('restNextImg').src = '/fitness-assets/cooldown_stretch.jpg';
+          $('restNextName').textContent = 'Pendinginan & Selesai!';
+          $('restNextSub').textContent = 'Siap mencatat HADIR';
+        }
+      }
+
+      // Primary action button label
+      if (!session || session.status === 'idle') {
+        $('btnPrimaryText').textContent = `▶️ Mulai Sesi (${currentPlan.totalMinutes} mnt)`;
+        $('btnPrimaryAction').className = 'flex-1 h-12 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm shadow-lg flex items-center justify-center gap-1.5 active:scale-[0.98] transition px-3 truncate';
+      } else if (isResting) {
+        $('btnPrimaryText').textContent = '⏭ Lewati Istirahat';
+        $('btnPrimaryAction').className = 'flex-1 h-12 rounded-2xl bg-teal-400 hover:bg-teal-300 text-slate-950 font-black text-sm shadow-lg flex items-center justify-center gap-1.5 active:scale-[0.98] transition px-3 truncate';
+      } else {
+        const nextSetNum = Math.min(totalSets, curDoneSets + 1);
+        const label = totalSets > 1
+          ? `✓ Selesai Set ${nextSetNum}/${totalSets}`
+          : '✓ Selesai → Gambar Berikutnya';
+        $('btnPrimaryText').textContent = label;
+        $('btnPrimaryAction').className = 'flex-1 h-12 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm shadow-lg flex items-center justify-center gap-1.5 active:scale-[0.98] transition px-3 truncate';
+      }
+
+      // Pause/Resume button
+      $('btnPauseResume').textContent = (session && session.status === 'paused') ? '▶️ Lanjut' : '⏸ Jeda';
+      updateTimersUI();
+    }
+
+    function updateTimersUI() {
       if (!currentPlan) return;
       const now = Date.now();
-      const dur = Math.max(60, Number(currentPlan.totalMinutes || 60));
-      const totalMs = dur * 60000;
-      const prevSets = (session && session.completedSets) || {};
-      finishAlertPlayed = false;
-      session = {
-        status: 'running',
-        tanggal: todayWibKey(),
-        dayIdx: currentPlan.dayIdx,
-        durationMin: dur,
-        startedAt: now,
-        endsAt: now + totalMs,
-        remainingMs: totalMs,
-        restEndsAt: (session && session.restEndsAt) || 0,
-        completedSets: prevSets,
-      };
-      saveLocalSession();
-      renderPlan();
-      showToast(`⏱️ Countdown ${dur} mnt dimulai! Layar boleh dikunci.`);
+      const totalDurMs = Math.max(60, Number((session && session.durationMin) || currentPlan.totalMinutes || 60)) * 60000;
+      let sessRemMs = totalDurMs;
 
-      try {
-        await fetch('/api/fitness', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'start', dayIdx: currentPlan.dayIdx, durationMin: dur }),
-        });
-      } catch {}
+      if (session && session.status === 'running') {
+        sessRemMs = Math.max(0, Number(session.endsAt || now) - now);
+        $('sessionStatusDot').className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+
+        // Voice halfway alert
+        if (!halfwayAnnounced && sessRemMs > 0 && sessRemMs <= totalDurMs / 2) {
+          halfwayAnnounced = true;
+          beep(784, 0.2, 0.14, 0);
+          speakId('Mantap Mas, sudah setengah jalan! Jaga napas dan minum air putih sedikit.');
+        }
+        // Voice finish alert
+        if (sessRemMs === 0 && !finishAnnounced) {
+          finishAnnounced = true;
+          playFinishFanfare();
+          speakId('Alhamdulillah! Waktu latihan sudah tuntas. Silakan tekan tombol selesai untuk mencatat hadir.');
+          fireNotif('🏆 Fitness Selesai!', `${currentPlan.title} tuntas — tekan Selesai untuk catat HADIR.`);
+          showToast('🏆 Target waktu tercapai! Tekan Selesai.');
+        }
+      } else if (session && session.status === 'paused') {
+        sessRemMs = Math.max(0, Number(session.remainingMs || 0));
+        $('sessionStatusDot').className = 'w-2 h-2 rounded-full bg-amber-400';
+      } else if (session && session.status === 'completed') {
+        sessRemMs = 0;
+        $('sessionStatusDot').className = 'w-2 h-2 rounded-full bg-emerald-400';
+      } else {
+        $('sessionStatusDot').className = 'w-2 h-2 rounded-full bg-slate-500';
+      }
+
+      $('hdrSessionClock').textContent = fmtMMSS(sessRemMs);
+
+      // Active Exercise Timer
+      const ex = currentPlan.exercises[currentExIdx];
+      if (ex && !(session && session.restEndsAt && now < Number(session.restEndsAt))) {
+        if (session && session.status === 'running' && session.exEndsAt) {
+          const exRem = Math.max(0, Number(session.exEndsAt) - now);
+          $('bigTimerLabel').textContent = 'GERAKAN';
+          $('bigTimerValue').textContent = fmtMMSS(exRem);
+          const key30 = `${ex.id}_30`;
+          const key0 = `${ex.id}_0`;
+          if (exRem <= 30000 && exRem > 28000 && lastExAlertKey !== key30) {
+            lastExAlertKey = key30;
+            beep(660, 0.14, 0.12);
+            speakId('Tiga puluh detik tersisa.');
+          }
+          if (exRem === 0 && lastExAlertKey !== key0) {
+            lastExAlertKey = key0;
+            playTripleStartBeep();
+            speakId(`Waktu ${ex.name} habis. Ketuk selesai untuk lanjut.`);
+          }
+        } else {
+          $('bigTimerLabel').textContent = 'DURASI';
+          $('bigTimerValue').textContent = `${ex.durationMin}:00`;
+        }
+      }
+
+      // Rest Countdown Timer + Headset Voice 5-4-3-2-1!
+      if (session && session.restEndsAt) {
+        const restRemMs = Number(session.restEndsAt) - now;
+        if (restRemMs > 0) {
+          const secLeft = Math.ceil(restRemMs / 1000);
+          $('restBigClock').textContent = fmtMMSS(restRemMs);
+          const totalRestMs = Math.max(1000, Number(session.restTotalMs || 60000));
+          const ratio = Math.min(1, Math.max(0, 1 - restRemMs / totalRestMs));
+          $('restRingFg').setAttribute('stroke-dashoffset', String(RING_CIRC * (1 - ratio)));
+
+          if (secLeft !== lastSpokenRestSec) {
+            lastSpokenRestSec = secLeft;
+            if (secLeft === 10) {
+              beep(660, 0.12, 0.12);
+              speakId('Sepuluh detik lagi.');
+            } else if (secLeft >= 1 && secLeft <= 5) {
+              const words = { 5: 'lima', 4: 'empat', 3: 'tiga', 2: 'dua', 1: 'satu' };
+              beep(secLeft === 1 ? 1046 : 740, 0.11, 0.16);
+              speakId(words[secLeft], false);
+            }
+          }
+        } else {
+          // Rest just finished -> automatically return to exercise & announce!
+          session.restEndsAt = 0;
+          lastSpokenRestSec = -1;
+          saveLocalSession();
+          playTripleStartBeep();
+          const curEx = currentPlan.exercises[currentExIdx];
+          if (curEx) {
+            speakId(`Lanjut! ${curEx.name}.`);
+            fireNotif('⏱️ Istirahat Selesai!', `Lanjut: ${curEx.name}`);
+          }
+          showToast('🔥 Lanjut ke gerakan berikutnya!');
+          renderStage(true);
+        }
+      }
     }
 
-    async function toggleStartPause() {
+    // ==================== ACTIONS ====================
+    async function startWorkoutSession() {
       if (!currentPlan) return;
-      if (!session || session.status === 'idle' || session.status === 'completed' || session.status === 'cancelled') {
-        await startSession();
-      } else if (session.status === 'running') {
+      unlockAudio();
+      const s = ensureSession();
+      const now = Date.now();
+      const dur = Math.max(60, Number(currentPlan.totalMinutes || 60));
+      s.status = 'running';
+      s.dayIdx = currentPlan.dayIdx;
+      s.durationMin = dur;
+      s.startedAt = s.startedAt || now;
+      s.endsAt = now + dur * 60000;
+      s.remainingMs = dur * 60000;
+      s.updatedAt = now;
+      halfwayAnnounced = false;
+      finishAnnounced = false;
+      const ex = currentPlan.exercises[currentExIdx];
+      startExClock(ex);
+      saveLocalSession();
+      renderStage(false);
+
+      playTripleStartBeep();
+      speakId(`Mulai latihan ${currentPlan.dayName}. Gerakan pertama, ${ex ? ex.name : 'pemanasan'}. Semangat!`);
+      showToast(`⏱️ Mulai ${dur} mnt! Suara headset aktif.`);
+
+      fetch('/api/fitness', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'start', dayIdx: currentPlan.dayIdx, durationMin: dur }),
+      }).catch(() => {});
+    }
+
+    function completeSet(explicitIdx) {
+      if (!currentPlan) return;
+      unlockAudio();
+      const s = ensureSession();
+      if (s.status === 'idle') {
+        startWorkoutSession();
+        return;
+      }
+      const ex = currentPlan.exercises[currentExIdx];
+      if (!ex) return;
+
+      const totalSets = Math.max(1, ex.sets || 1);
+      if (!Array.isArray(s.completedSets[ex.id])) s.completedSets[ex.id] = [];
+      let setIdx = explicitIdx;
+      if (typeof setIdx !== 'number') {
+        setIdx = s.completedSets[ex.id].findIndex((v) => !v);
+        if (setIdx === -1) setIdx = s.completedSets[ex.id].length < totalSets ? s.completedSets[ex.id].length : totalSets - 1;
+      }
+
+      if (typeof explicitIdx === 'number' && s.completedSets[ex.id][setIdx]) {
+        // Toggle off manually
+        s.completedSets[ex.id][setIdx] = false;
+        s.completedExIds = s.completedExIds.filter((id) => id !== ex.id);
+        saveLocalSession();
+        renderStage(false);
+        return;
+      }
+
+      s.completedSets[ex.id][setIdx] = true;
+      const doneSetsNow = countCompletedSets(ex);
+
+      if (doneSetsNow >= totalSets) {
+        // Exercise DONE -> remove its image & auto-advance to next unfinished exercise!
+        if (!s.completedExIds.includes(ex.id)) s.completedExIds.push(ex.id);
+        const nextIdx = findFirstUnfinishedIdx();
+        const restSec = Math.max(0, Number(ex.restSec || 0));
+
+        if (nextIdx >= currentPlan.exercises.length) {
+          // ALL EXERCISES COMPLETED!
+          s.restEndsAt = 0;
+          saveLocalSession();
+          playFinishFanfare();
+          speakId('Alhamdulillah! Semua gerakan hari ini sudah tuntas. Tekan tombol selesai untuk mencatat hadir.');
+          renderStage(true);
+          return;
+        }
+
+        // Advance immediately so finished image DISAPPEARS and next image replaces it!
+        currentExIdx = nextIdx;
+        const nextEx = currentPlan.exercises[currentExIdx];
+        startExClock(nextEx);
+
+        if (restSec > 0) {
+          s.restTotalMs = restSec * 1000;
+          s.restEndsAt = Date.now() + restSec * 1000;
+          lastSpokenRestSec = -1;
+          beep(660, 0.14, 0.14);
+          speakId(`Latihan selesai! Istirahat ${restSec} detik, minum air. Berikutnya: ${nextEx.name}.`);
+          showToast(`✓ Ganti ke ${nextEx.name} • Istirahat ${restSec} dtk`);
+        } else {
+          playTripleStartBeep();
+          speakId(`Latihan selesai! Lanjut ke ${nextEx.name}.`);
+        }
+        saveLocalSession();
+        renderStage(true);
+      } else {
+        // More sets left on this exercise -> launch REST countdown with voice!
+        const restSec = Math.max(30, Number(ex.restSec || 60));
+        s.restTotalMs = restSec * 1000;
+        s.restEndsAt = Date.now() + restSec * 1000;
+        lastSpokenRestSec = -1;
+        saveLocalSession();
+        beep(660, 0.14, 0.14);
+        speakId(`Set ${doneSetsNow} selesai. Istirahat ${restSec} detik, minum air putih sedikit.`);
+        showToast(`✓ Set ${doneSetsNow}/${totalSets} selesai • Istirahat ${restSec} dtk`);
+        renderStage(true);
+      }
+    }
+
+    function handlePrimaryClick() {
+      if (!currentPlan) return;
+      const doneEx = countDoneExercises();
+      if (doneEx >= currentPlan.exercises.length) {
+        if (session && session.status === 'completed') return;
+        openFinishModal();
+        return;
+      }
+      if (!session || session.status === 'idle') {
+        startWorkoutSession();
+        return;
+      }
+      if (session.restEndsAt && Date.now() < Number(session.restEndsAt)) {
+        skipRest();
+        return;
+      }
+      completeSet();
+    }
+
+    function skipRest() {
+      if (!session) return;
+      session.restEndsAt = 0;
+      lastSpokenRestSec = -1;
+      saveLocalSession();
+      playTripleStartBeep();
+      const ex = currentPlan && currentPlan.exercises[currentExIdx];
+      if (ex) speakId(`Mulai ${ex.name}!`);
+      renderStage(true);
+    }
+
+    function togglePauseResume() {
+      if (!session || session.status === 'idle' || session.status === 'completed') return;
+      if (session.status === 'running') {
         session.remainingMs = Math.max(0, Number(session.endsAt || Date.now()) - Date.now());
         session.status = 'paused';
         saveLocalSession();
-        renderPlan();
-        showToast('⏸ Timer dijeda.');
+        speakId('Timer dijeda.');
+        showToast('⏸ Timer dijeda');
         fetch('/api/fitness', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'pause' }) }).catch(() => {});
       } else if (session.status === 'paused') {
         const rem = Math.max(60000, Number(session.remainingMs || 60 * 60000));
         session.status = 'running';
         session.endsAt = Date.now() + rem;
         saveLocalSession();
-        renderPlan();
-        showToast('▶️ Timer dilanjutkan!');
+        playTripleStartBeep();
+        speakId('Lanjutkan latihan!');
+        showToast('▶️ Dilanjutkan');
         fetch('/api/fitness', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'resume' }) }).catch(() => {});
       }
+      renderStage(false);
     }
 
-    async function cancelSession() {
-      session = null;
-      finishAlertPlayed = false;
-      restAlertPlayed = false;
-      saveLocalSession();
-      renderPlan();
-      showToast('Timer direset.');
-      fetch('/api/fitness', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'cancel' }) }).catch(() => {});
+    function openGuideModal() {
+      const ex = currentPlan && currentPlan.exercises[currentExIdx];
+      if (!ex) return;
+      $('guideTitle').textContent = `${ex.name}`;
+      $('guideSetup').innerHTML = `<strong class="text-emerald-300">Setup Alat:</strong> ${escapeHtml(ex.setup)}`;
+      $('guideSteps').innerHTML = (ex.steps || []).map((st) => `<li>${escapeHtml(st)}</li>`).join('');
+      $('guideBreath').innerHTML = `<strong>Napas:</strong> ${escapeHtml(ex.breath)}`;
+      $('guideSafety').innerHTML = `<strong>Tips Aman Sendi:</strong> ${escapeHtml(ex.safetyTip)}`;
+      $('guideMuscles').textContent = `Target otot: ${ex.muscles}`;
+      $('guideModal').classList.remove('hidden');
     }
 
-    async function sendGuideToTelegram() {
+    function openQueueModal() {
       if (!currentPlan) return;
-      $('btnSendGuideTg').disabled = true;
-      $('btnSendGuideTg').textContent = 'Mengirim...';
-      try {
-        const res = await fetch('/api/fitness', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'send_guide', dayIdx: currentPlan.dayIdx }),
+      const list = $('queueList');
+      list.innerHTML = '';
+      currentPlan.exercises.forEach((ex, idx) => {
+        const done = isExDone(ex);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `w-full p-2 rounded-2xl border flex items-center gap-2.5 text-left transition ${
+          idx === currentExIdx && !done
+            ? 'bg-emerald-500/15 border-emerald-400/50'
+            : (done ? 'bg-white/5 border-white/5 opacity-60' : 'bg-white/5 border-white/10 hover:bg-white/10')
+        }`;
+        btn.innerHTML = `
+          <img src="${escapeHtml(ex.image)}" alt="" class="w-12 h-12 rounded-xl bg-white object-contain p-0.5 shrink-0">
+          <div class="min-w-0 flex-1">
+            <p class="text-xs font-extrabold text-white truncate">${done ? '✓ ' : ''}${escapeHtml(ex.name)}</p>
+            <p class="text-[10px] text-slate-300 truncate">${ex.sets} set × ${escapeHtml(ex.reps)} • ${ex.durationMin} mnt</p>
+          </div>
+          <span class="text-[10px] font-black ${done ? 'text-emerald-300' : 'text-slate-400'} shrink-0">${done ? 'SELESAI' : `${countCompletedSets(ex)}/${ex.sets}`}</span>
+        `;
+        btn.addEventListener('click', () => {
+          currentExIdx = idx;
+          if (session && session.status === 'running') startExClock(ex);
+          $('queueModal').classList.add('hidden');
+          renderStage(true);
         });
-        const data = await res.json();
-        if (data && data.ok) showToast('✅ Panduan 60+ mnt dikirim ke Bot Olahraga Telegram!');
-        else showToast(data?.error || 'Gagal mengirim ke Telegram.', 'err');
-      } catch {
-        showToast('Koneksi gagal saat mengirim ke Telegram.', 'err');
-      } finally {
-        $('btnSendGuideTg').disabled = false;
-        $('btnSendGuideTg').textContent = '📲 Kirim ke Telegram';
-      }
+        list.appendChild(btn);
+      });
+      $('queueModal').classList.remove('hidden');
     }
 
-    async function finishWorkoutConfirmed() {
-      $('finishModal').classList.add('hidden');
+    function openMenuModal() {
+      const grid = $('menuDayGrid');
+      grid.innerHTML = '';
+      [1, 2, 3, 4, 5, 6, 0].forEach((dIdx) => {
+        const meta = allPlansMeta.find((p) => p.dayIdx === dIdx);
+        if (!meta) return;
+        const active = currentPlan && currentPlan.dayIdx === dIdx;
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `px-3 py-2 rounded-xl text-left border transition ${
+          active ? 'bg-emerald-500 text-slate-950 border-emerald-400 font-black' : 'bg-white/5 text-slate-200 border-white/10 hover:bg-white/10 font-bold'
+        }`;
+        b.innerHTML = `<span class="block text-[11px] leading-tight">${escapeHtml(meta.dayName)} • ${escapeHtml(meta.code)}</span><span class="block text-[9px] opacity-80 truncate">${meta.totalMinutes} mnt</span>`;
+        b.addEventListener('click', () => {
+          $('menuModal').classList.add('hidden');
+          loadPlan(dIdx);
+        });
+        grid.appendChild(b);
+      });
+      updateNotifBtn();
+      $('menuModal').classList.remove('hidden');
+    }
+
+    function updateNotifBtn() {
+      const btn = $('btnNotifPerm');
+      if (!('Notification' in window)) {
+        btn.classList.add('hidden');
+        return;
+      }
+      if (Notification.permission === 'granted') btn.textContent = '🔔 Notif Aktif';
+      else if (Notification.permission === 'denied') btn.textContent = '🔕 Notif Diblokir';
+      else btn.textContent = '🔔 Izin Notifikasi';
+    }
+
+    function openFinishModal() {
       if (!currentPlan) return;
-      const elapsedMin = session && session.startedAt
+      const elapsed = session && session.startedAt
         ? Math.max(1, Math.round((Date.now() - Number(session.startedAt)) / 60000))
         : currentPlan.totalMinutes;
+      $('finishModalBody').innerHTML = `Program <strong>${escapeHtml(currentPlan.title)}</strong> (${elapsed} menit, ~${currentPlan.estCalories} kkal) akan otomatis ditandai <strong>HADIR</strong> di Google Sheet &amp; Telegram berhenti mengejar hari ini.`;
+      $('finishModal').classList.remove('hidden');
+    }
 
-      $('btnFinishWorkout').disabled = true;
-      $('btnFinishWorkout').textContent = 'Mencatat...';
+    async function confirmFinish() {
+      $('finishModal').classList.add('hidden');
+      if (!currentPlan) return;
+      const elapsed = session && session.startedAt
+        ? Math.max(1, Math.round((Date.now() - Number(session.startedAt)) / 60000))
+        : currentPlan.totalMinutes;
+      $('btnFinishTop').textContent = '...';
       try {
         const res = await fetch('/api/fitness', {
           method: 'POST',
@@ -691,57 +980,94 @@
             action: 'finish',
             dayIdx: currentPlan.dayIdx,
             planTitle: currentPlan.title,
-            elapsedMinutes: elapsedMin,
+            elapsedMinutes: elapsed,
             estCalories: currentPlan.estCalories,
           }),
         });
         const data = await res.json();
         if (data && data.ok) {
-          session = {
-            ...(session || {}),
-            status: 'completed',
-            tanggal: todayWibKey(),
-            actualMinutes: data.actualMinutes || elapsedMin,
-            completedAt: Date.now(),
-            restEndsAt: 0,
-          };
+          session = ensureSession();
+          session.status = 'completed';
+          session.actualMinutes = data.actualMinutes || elapsed;
+          session.completedAt = Date.now();
+          session.restEndsAt = 0;
           saveLocalSession();
-          renderPlan();
-          playChime('done');
-          showToast(`🏆 Mantap! Fitness (${elapsedMin} mnt) otomatis tercatat HADIR di Sheet & Telegram!`);
+          playFinishFanfare();
+          speakId('Mantap Mas! Fitness sudah tercatat hadir.');
+          showToast('🏆 Fitness otomatis tercatat HADIR!');
+          renderStage(true);
         } else {
           showToast(data?.error || 'Gagal mencatat fitness.', 'err');
         }
       } catch {
-        showToast('Gagal terhubung ke server untuk mencatat fitness.', 'err');
+        showToast('Koneksi gagal saat mencatat.', 'err');
       } finally {
-        $('btnFinishWorkout').disabled = false;
-        $('btnFinishWorkout').textContent = '✅ Selesai & Catat';
+        $('btnFinishTop').textContent = '✅ Selesai';
       }
+    }
+
+    async function sendGuideToTelegram() {
+      if (!currentPlan) return;
+      $('btnSendTg').textContent = '...';
+      try {
+        const res = await fetch('/api/fitness', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'send_guide', dayIdx: currentPlan.dayIdx }),
+        });
+        const data = await res.json();
+        showToast(data?.ok ? '✅ Panduan dikirim ke Telegram!' : (data?.error || 'Gagal kirim Telegram'), data?.ok ? 'ok' : 'err');
+      } catch {
+        showToast('Gagal kirim ke Telegram', 'err');
+      } finally {
+        $('btnSendTg').textContent = '📲 Telegram';
+      }
+    }
+
+    async function resetSession() {
+      session = null;
+      currentExIdx = 0;
+      halfwayAnnounced = false;
+      finishAnnounced = false;
+      lastSpokenRestSec = -1;
+      saveLocalSession();
+      $('menuModal').classList.add('hidden');
+      renderStage(true);
+      showToast('Timer direset.');
+      fetch('/api/fitness', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'cancel' }) }).catch(() => {});
     }
 
     async function toggleWakeLock() {
       try {
         if (!('wakeLock' in navigator)) {
-          showToast('Browser tidak mendukung kunci layar — timer tetap aman di latar belakang.', 'warn');
+          showToast('Browser tidak dukung wake lock', 'warn');
           return;
         }
         if (wakeLockObj) {
           await wakeLockObj.release();
           wakeLockObj = null;
           $('btnWakeLock').textContent = '💡 Layar Normal';
-          showToast('Layar kembali normal (boleh dikunci).');
         } else {
           wakeLockObj = await navigator.wakeLock.request('screen');
           wakeLockObj.addEventListener('release', () => {
             wakeLockObj = null;
             $('btnWakeLock').textContent = '💡 Layar Normal';
           });
-          $('btnWakeLock').textContent = '🔆 Layar Menyala';
-          showToast('Layar dijaga menyala selama sesi.');
+          $('btnWakeLock').textContent = '🔆 Layar Nyala';
         }
       } catch {
-        showToast('Gagal mengaktifkan mode layar menyala.', 'warn');
+        showToast('Gagal aktifkan layar menyala', 'warn');
+      }
+    }
+
+    function startTicker() {
+      if (worker || fallbackInterval) return;
+      try {
+        const blob = new Blob(['setInterval(() => postMessage(Date.now()), 500);'], { type: 'application/javascript' });
+        worker = new Worker(URL.createObjectURL(blob));
+        worker.onmessage = updateTimersUI;
+      } catch {
+        fallbackInterval = setInterval(updateTimersUI, 500);
       }
     }
 
@@ -750,81 +1076,106 @@
       try {
         const res = await fetch(`/api/fitness${qs}`, { cache: 'no-store' });
         const data = await res.json();
-        if (!data || !data.ok) throw new Error('API error');
+        if (!data || !data.ok) throw new Error('err');
         allPlansMeta = Array.isArray(data.plans) ? data.plans : [];
         currentPlan = data.todayPlan;
-        activeDayIdx = currentPlan.dayIdx;
 
-        // Reconcile server Redis session with local session
         const local = loadLocalSession();
         const serverSess = data.session && data.session.tanggal === todayWibKey() ? data.session : null;
         if (serverSess && (!local || Number(serverSess.updatedAt || 0) >= Number(local.updatedAt || 0))) {
           session = {
             ...serverSess,
             completedSets: (local && local.completedSets) || {},
+            completedExIds: (local && local.completedExIds) || [],
             restEndsAt: (local && local.restEndsAt) || 0,
+            restTotalMs: (local && local.restTotalMs) || 0,
+            exEndsAt: (local && local.exEndsAt) || 0,
           };
           saveLocalSession();
         } else if (local) {
           session = local;
         } else if (data.fitnessDoneToday) {
-          session = { status: 'completed', tanggal: todayWibKey(), actualMinutes: currentPlan.totalMinutes, completedSets: {} };
+          session = { status: 'completed', tanggal: todayWibKey(), actualMinutes: currentPlan.totalMinutes, completedSets: {}, completedExIds: [] };
         }
-        renderDayTabs();
-        renderPlan();
+        const firstPending = findFirstUnfinishedIdx();
+        currentExIdx = firstPending < currentPlan.exercises.length ? firstPending : 0;
+        renderStage(false);
       } catch {
-        showToast('Gagal memuat jadwal dari server. Pastikan koneksi aktif.', 'err');
+        showToast('Gagal memuat program fitness', 'err');
       }
     }
 
-    // Event bindings
-    $('toastClose').addEventListener('click', () => $('toastBanner').classList.add('hidden'));
-    $('btnToggleRig').addEventListener('click', () => $('rigCard').classList.toggle('hidden'));
-    $('btnCloseRig').addEventListener('click', () => $('rigCard').classList.add('hidden'));
-    $('btnStartPause').addEventListener('click', toggleStartPause);
-    $('btnCancelSession').addEventListener('click', cancelSession);
-    $('btnSendGuideTg').addEventListener('click', sendGuideToTelegram);
-    $('btnWakeLock').addEventListener('click', toggleWakeLock);
+    // Event wiring
+    $('btnSoundToggle').addEventListener('click', () => {
+      soundEnabled = !soundEnabled;
+      try { localStorage.setItem(SOUND_KEY, soundEnabled ? '1' : '0'); } catch {}
+      updateSoundBtn();
+      if (soundEnabled) {
+        unlockAudio();
+        beep(880, 0.12, 0.14);
+        speakId('Suara aktif.');
+      } else if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    });
+    $('btnTestVoice').addEventListener('click', () => {
+      soundEnabled = true;
+      try { localStorage.setItem(SOUND_KEY, '1'); } catch {}
+      updateSoundBtn();
+      unlockAudio();
+      playTripleStartBeep();
+      speakId('Tes suara headset berhasil! Lima, empat, tiga, dua, satu, lanjut!');
+      showToast('🔊 Memutar tes suara headset...');
+    });
+    $('btnPrimaryAction').addEventListener('click', handlePrimaryClick);
+    $('btnPauseResume').addEventListener('click', togglePauseResume);
+    $('btnPrevEx').addEventListener('click', () => {
+      if (!currentPlan) return;
+      currentExIdx = Math.max(0, currentExIdx - 1);
+      if (session && session.status === 'running') startExClock(currentPlan.exercises[currentExIdx]);
+      renderStage(true);
+    });
+    $('btnNextEx').addEventListener('click', () => {
+      if (!currentPlan) return;
+      currentExIdx = Math.min(currentPlan.exercises.length - 1, currentExIdx + 1);
+      if (session && session.status === 'running') startExClock(currentPlan.exercises[currentExIdx]);
+      renderStage(true);
+    });
     $('btnRestPlus15').addEventListener('click', () => {
       if (session && session.restEndsAt) {
         session.restEndsAt = Math.max(Date.now(), Number(session.restEndsAt)) + 15000;
+        session.restTotalMs = Math.max(Number(session.restTotalMs || 60000), session.restEndsAt - Date.now());
+        lastSpokenRestSec = -1;
         saveLocalSession();
         updateTimersUI();
       }
     });
-    $('btnRestSkip').addEventListener('click', () => {
-      if (session) {
-        session.restEndsAt = 0;
-        restAlertPlayed = true;
-        saveLocalSession();
-        updateTimersUI();
-      }
-    });
+    $('btnRestSkip').addEventListener('click', skipRest);
+    $('btnGuideOpen').addEventListener('click', openGuideModal);
+    $('btnQueueOpen').addEventListener('click', openQueueModal);
+    $('btnMenuOpen').addEventListener('click', openMenuModal);
+    $('btnSendTg').addEventListener('click', sendGuideToTelegram);
+    $('btnFinishTop').addEventListener('click', openFinishModal);
+    $('btnVictoryFinish').addEventListener('click', confirmFinish);
+    $('btnVictoryRestart').addEventListener('click', resetSession);
+    $('btnConfirmFinish').addEventListener('click', confirmFinish);
+    $('btnResetSession').addEventListener('click', resetSession);
+    $('btnWakeLock').addEventListener('click', toggleWakeLock);
     $('btnNotifPerm').addEventListener('click', async () => {
       if (!('Notification' in window)) return;
       await Notification.requestPermission().catch(() => {});
       updateNotifBtn();
     });
-    $('btnFinishWorkout').addEventListener('click', () => {
-      if (!currentPlan) return;
-      const elapsedMin = session && session.startedAt
-        ? Math.max(1, Math.round((Date.now() - Number(session.startedAt)) / 60000))
-        : currentPlan.totalMinutes;
-      $('finishModalBody').innerHTML = `Program <strong>${escapeHtml(currentPlan.title)}</strong> (${elapsedMin} menit, ~${currentPlan.estCalories} kkal) akan otomatis ditandai <strong>HADIR</strong> di tab <code>RUTINITAS</code> &amp; dicatat di <code>OLAHRAGA_LOG</code>. Pengingat fitness hari ini di Telegram juga otomatis berhenti.`;
-      $('finishModal').classList.remove('hidden');
+    document.querySelectorAll('[data-close]').forEach((btn) => {
+      btn.addEventListener('click', () => $(btn.dataset.close).classList.add('hidden'));
     });
-    $('btnFinishCancel').addEventListener('click', () => $('finishModal').classList.add('hidden'));
-    $('btnFinishConfirm').addEventListener('click', finishWorkoutConfirmed);
-
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') {
-        updateTimersUI();
-      }
+      if (document.visibilityState === 'visible') updateTimersUI();
     });
 
     // Init
-    updateNotifBtn();
-    startBackgroundTicker();
+    updateSoundBtn();
+    startTicker();
     const qDay = new URLSearchParams(window.location.search).get('day');
     loadPlan(qDay !== null && qDay !== '' ? Number(qDay) : undefined);
   })();
