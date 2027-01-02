@@ -31,6 +31,7 @@ const SHEET_MINUM_LOG = "MINUM_LOG";
 const SHEET_MUROJAAH_LOG = "MUROJAAH_LOG";
 const SHEET_MEMBACA_LOG = "MEMBACA_LOG";
 const SHEET_OLAHRAGA_LOG = "OLAHRAGA_LOG";
+const SHEET_KALORI_OUT_LOG = "KALORI_OUT_LOG";
 const SHEET_MENULIS_LOG = "MENULIS_LOG";
 const SHEET_ENGLISH_LOG = "ENGLISH_LOG";
 const SHEET_WIRIDAN_LOG = "WIRIDAN_LOG";
@@ -162,7 +163,74 @@ function readDashboardSnapshot(ss) {
     } catch (e) {}
   }
 
+  // Gabungkan dengan KALORI_OUT_LOG hari ini jika lebih besar / belum terhitung rumus
+  try {
+    const loggedKalOut = hitungKaloriOutHariIni(ss);
+    if (loggedKalOut > kaloriKeluar) kaloriKeluar = loggedKalOut;
+  } catch (e) {}
+
   return { map, moodScore, moodStatus, moodRow, hpMinutes, wiridTotal, kaloriMasuk, kaloriKeluar };
+}
+
+function hitungKaloriOutHariIni(ss) {
+  const sh = ss.getSheetByName(SHEET_KALORI_OUT_LOG);
+  if (!sh) return 0;
+  const disp = sh.getDataRange().getDisplayValues();
+  const todayIso = fmtDate("yyyy-MM-dd");
+  const todayId = fmtDate("dd/MM/yyyy");
+  let sum = 0;
+  for (let i = 1; i < disp.length; i++) {
+    const rowDate = String(disp[i][0] || "").trim();
+    if (rowDate === todayIso || rowDate === todayId || rowDate.indexOf(todayIso) === 0) {
+      sum += Number(disp[i][3]) || 0;
+    }
+  }
+  return Math.round(sum);
+}
+
+function upsertKaloriOutLog(ss, sourceKind, calories, durationMin, detail, sessionId) {
+  const cal = Math.max(0, Math.round(Number(calories) || 0));
+  if (cal <= 0) return { logged: false, totalToday: hitungKaloriOutHariIni(ss), cellInfo: { written: false } };
+
+  const sh = ensureLogSheet(ss, SHEET_KALORI_OUT_LOG, ["Tanggal", "Jam", "Sumber", "Kalori", "Durasi_Menit", "Detail", "Session_ID"]);
+  const todayIso = fmtDate("yyyy-MM-dd");
+  const jamNow = fmtDate("HH:mm");
+  const sid = String(sessionId || "").trim().slice(0, 80);
+
+  let updatedRow = false;
+  if (sid && sh.getLastRow() >= 2) {
+    const vals = sh.getDataRange().getDisplayValues();
+    for (let i = vals.length - 1; i >= 1; i--) {
+      if (String(vals[i][6] || "").trim() === sid) {
+        sh.getRange(i + 1, 2, 1, 5).setValues([[jamNow, String(sourceKind || "FITNESS").toUpperCase(), cal, Math.max(0, Math.round(Number(durationMin) || 0)), String(detail || "").slice(0, 200)]]);
+        updatedRow = true;
+        break;
+      }
+    }
+  }
+
+  if (!updatedRow) {
+    sh.appendRow([todayIso, jamNow, String(sourceKind || "FITNESS").toUpperCase(), cal, Math.max(0, Math.round(Number(durationMin) || 0)), String(detail || "").slice(0, 200), sid]);
+  }
+
+  const totalToday = hitungKaloriOutHariIni(ss);
+  const dash = ss.getSheetByName(SHEET_DASHBOARD);
+  let cellInfo = { written: false };
+  if (dash) {
+    const customCalCell = prop("KALORI_OUT_CELL");
+    if (customCalCell) {
+      cellInfo = writeDashboardCellSafe(dash, customCalCell, totalToday);
+    } else {
+      const row = findDashboardRow(dash, ["KALORI KELUAR", "KALORI OUT", "CALORIES OUT", "BAKAR KALORI"]);
+      if (row) {
+        cellInfo = writeDashboardCellSafe(dash, "B" + row, totalToday);
+      } else {
+        cellInfo = { written: false, reason: "Baris KALORI KELUAR tidak ditemukan di DASHBOARD" };
+      }
+    }
+  }
+
+  return { logged: true, updatedRow, caloriesAdded: cal, totalToday, cellInfo };
 }
 
 function hitungMinumHariIni(ss) {
@@ -790,7 +858,26 @@ function doPost(e) {
       }
 
       const alreadyHadir = updated.length === 0 && alreadyDone.length > 0;
-      return jsonOut({ ok: true, action, kind, detail, fitnessMarked, updated, alreadyHadir, alreadyDone });
+      const caloriesOut = Math.max(0, Math.round(Number(body.caloriesOut || body.estCalories || 0)));
+      const durationMin = Math.max(0, Math.round(Number(body.durationMin || 0)));
+      const sessionId = String(body.sessionId || "").trim().slice(0, 80);
+      const kaloriOutResult = caloriesOut > 0
+        ? upsertKaloriOutLog(ss, kind, caloriesOut, durationMin, detail, sessionId)
+        : { logged: false, totalToday: hitungKaloriOutHariIni(ss), cellInfo: { written: false } };
+
+      return jsonOut({
+        ok: true,
+        action,
+        kind,
+        detail,
+        fitnessMarked,
+        updated,
+        alreadyHadir,
+        alreadyDone,
+        caloriesOut: caloriesOut,
+        kaloriOutToday: kaloriOutResult.totalToday,
+        kaloriOutCell: kaloriOutResult.cellInfo,
+      });
     }
 
     if (action === "sync_minum") {
@@ -883,6 +970,8 @@ function doPost(e) {
         if (wiridRow) writeDashboardCellSafe(shDash, "B" + wiridRow, 0);
         const customWiridCell = prop("WIRID_CELL");
         if (customWiridCell) writeDashboardCellSafe(shDash, customWiridCell, 0);
+        const kalOutRow = findDashboardRow(shDash, ["KALORI KELUAR", "KALORI OUT", "CALORIES OUT"]);
+        if (kalOutRow) writeDashboardCellSafe(shDash, "B" + kalOutRow, 0);
       }
 
       return jsonOut({

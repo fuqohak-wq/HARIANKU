@@ -76,6 +76,9 @@ export default async function handler(req, res) {
             status.wiridTotal = Math.max(Number(status.wiridTotal || 0), Number(dayState.zikir || 0), status.wiridIstighfar, status.wiridSholawat);
           }
         }
+        if (Number(dayState.kaloriOut || 0) > Number(status.kaloriKeluar || 0)) {
+          status.kaloriKeluar = Number(dayState.kaloriOut);
+        }
       } catch {}
     }
     return res.status(status.ok ? 200 : 502).json(status);

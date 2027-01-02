@@ -1,13 +1,27 @@
-import { FITNESS_PLANS, formatFitnessGuideTelegram, getFitnessPlanByDay } from './_lib/fitness-plan.js';
+import {
+  DEFAULT_WEIGHT_KG,
+  EXERCISE_CATALOG,
+  FITNESS_PLANS,
+  MUSCLE_GROUPS,
+  WEEK_CYCLES,
+  calculatePlanCalories,
+  formatFitnessGuideTelegram,
+  getCurrentCycleIndex,
+  resolveEffectiveFitnessPlan,
+  sanitizeFitnessConfig,
+} from './_lib/fitness-plan.js';
 import { isSheetBridgeConfigured, postSheetAction } from './_lib/sheets.js';
 import {
   buildOlahragaKeyboard,
+  clearFitnessConfig,
   escapeMd,
   getAppBaseUrl,
   getBotToken,
   getDailyState,
+  getFitnessConfig,
   getFitnessSession,
   saveDailyState,
+  saveFitnessConfig,
   saveFitnessSession,
   sendMsg,
   timeWib,
@@ -46,24 +60,44 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
 
   if (req.method === 'GET') {
-    const dayParam = req.query?.day ?? new URL(req.url || '/', 'http://localhost').searchParams.get('day');
-    const todayPlan = getFitnessPlanByDay(dayParam !== null && dayParam !== undefined && dayParam !== '' ? Number(dayParam) : undefined);
+    const urlObj = new URL(req.url || '/', 'http://localhost');
+    const dayParam = req.query?.day ?? urlObj.searchParams.get('day');
+    const cycleParam = req.query?.cycle ?? urlObj.searchParams.get('cycle');
+    const rawConfig = await getFitnessConfig();
+    const fitnessConfig = sanitizeFitnessConfig(rawConfig || {});
+    const dayIdx = dayParam !== null && dayParam !== undefined && dayParam !== '' ? Number(dayParam) : undefined;
+    const cycleIdx = cycleParam !== null && cycleParam !== undefined && cycleParam !== '' ? Number(cycleParam) : undefined;
+    const todayPlan = resolveEffectiveFitnessPlan({ dayIdx, cycleIdx, config: fitnessConfig });
     const session = await getFitnessSession();
     const daily = await getDailyState();
+    const autoCycleIdx = getCurrentCycleIndex();
+
     return res.status(200).json({
       ok: true,
       tanggal: todayWib(),
       jam: timeWib(),
       fitnessDoneToday: Boolean(daily?.done?.fitness),
+      kaloriOutToday: Number(daily?.kaloriOut || 0),
       todayPlan,
-      plans: FITNESS_PLANS.map((p) => ({
-        dayIdx: p.dayIdx,
-        dayName: p.dayName,
-        code: p.code,
-        title: p.title,
-        totalMinutes: p.totalMinutes,
-        estCalories: p.estCalories,
-      })),
+      autoCycleIdx,
+      cycles: WEEK_CYCLES,
+      muscleGroups: MUSCLE_GROUPS,
+      catalog: EXERCISE_CATALOG,
+      config: fitnessConfig,
+      plans: FITNESS_PLANS.map((p) => {
+        const eff = resolveEffectiveFitnessPlan({ dayIdx: p.dayIdx, cycleIdx, config: fitnessConfig });
+        return {
+          dayIdx: eff.dayIdx,
+          dayName: eff.dayName,
+          code: eff.code,
+          title: eff.title,
+          primaryMuscles: eff.primaryMuscles,
+          avoidMuscles: eff.avoidMuscles,
+          totalMinutes: eff.totalMinutes,
+          estCalories: eff.estCalories,
+          cycleShort: eff.cycleShort,
+        };
+      }),
       session,
       appUrl: getAppBaseUrl(),
     });
@@ -78,20 +112,57 @@ export default async function handler(req, res) {
   const tokOlahraga = getBotToken('olahraga') || getBotToken('utama');
   const tokUtama = getBotToken('utama');
   const appUrl = getAppBaseUrl();
-  const plan = getFitnessPlanByDay(body.dayIdx);
+
+  if (action === 'save_config') {
+    const clean = sanitizeFitnessConfig(body.config || body);
+    await saveFitnessConfig(clean);
+    const todayPlan = resolveEffectiveFitnessPlan({
+      dayIdx: body.dayIdx !== undefined ? Number(body.dayIdx) : undefined,
+      cycleIdx: body.cycleIdx !== undefined ? Number(body.cycleIdx) : undefined,
+      config: clean,
+    });
+    return res.status(200).json({ ok: true, action, config: clean, todayPlan });
+  }
+
+  if (action === 'reset_config') {
+    await clearFitnessConfig();
+    const clean = sanitizeFitnessConfig({ weightKg: DEFAULT_WEIGHT_KG, weekOverride: 'auto' });
+    const todayPlan = resolveEffectiveFitnessPlan({
+      dayIdx: body.dayIdx !== undefined ? Number(body.dayIdx) : undefined,
+      config: clean,
+    });
+    return res.status(200).json({ ok: true, action, config: clean, todayPlan });
+  }
+
+  const rawConfig = await getFitnessConfig();
+  const fitnessConfig = sanitizeFitnessConfig(rawConfig || {});
+  const plan = resolveEffectiveFitnessPlan({
+    dayIdx: body.dayIdx !== undefined ? Number(body.dayIdx) : undefined,
+    cycleIdx: body.cycleIdx !== undefined ? Number(body.cycleIdx) : undefined,
+    config: fitnessConfig,
+  });
 
   if (action === 'start') {
-    const durationMin = Math.max(60, Math.round(Number(body.durationMin || plan.totalMinutes || 60)));
+    const durationMin = Math.max(15, Math.round(Number(body.durationMin || plan.totalMinutes || 60)));
     const now = Date.now();
     const totalMs = durationMin * 60 * 1000;
+    const estCalories = Math.max(
+      50,
+      Math.round(Number(body.estCalories || calculatePlanCalories(plan.exercises, fitnessConfig.weightKg, plan.metFactor)))
+    );
     const session = {
+      sessionId: `fit_${todayWib()}_${now}`,
       status: 'running',
       tanggal: todayWib(),
       dayIdx: plan.dayIdx,
+      cycleIdx: plan.cycleIdx,
+      cycleShort: plan.cycleShort,
       planCode: plan.code,
       planTitle: plan.title,
+      primaryMuscles: plan.primaryMuscles,
       durationMin,
-      estCalories: Number(plan.estCalories || 400),
+      estCalories,
+      weightKg: fitnessConfig.weightKg,
       startedAt: now,
       endsAt: now + totalMs,
       halfwayAt: now + Math.round(totalMs / 2),
@@ -109,15 +180,16 @@ export default async function handler(req, res) {
         tokOlahraga,
         [
           `⏱️ *SESI FITNESS DIMULAI (${timeWib()} WIB)*`,
-          `🔥 Program: *${escapeMd(plan.title)}*`,
-          `🎯 Target Durasi: *${durationMin} menit* (selesai pukul *${fmtWibTimeFromMs(session.endsAt)} WIB*)`,
-          `📲 _Layar HP boleh dikunci! Countdown berjalan di latar belakang & bot akan memberi notifikasi di menit ke-${Math.round(durationMin / 2)} dan saat tuntas._`,
+          `🔥 Program: *${escapeMd(plan.title)}* (${escapeMd(plan.cycleShort)})`,
+          `💪 Fokus Otot: *${escapeMd((plan.primaryMuscles || []).join(', '))}*`,
+          `🎯 Target: *${durationMin} menit* • Estimasi *~${estCalories} kkal keluar* (selesai pukul *${fmtWibTimeFromMs(session.endsAt)} WIB*)`,
+          `✨ _"${escapeMd(plan.motivation)}"_`,
         ].join('\n'),
         {
           replyMarkup: {
             inline_keyboard: [
-              ...(appUrl ? [[{ text: '📖 Buka Panduan Bergambar', url: `${appUrl.replace(/\/+$/, '')}/fitness.html?day=${plan.dayIdx}` }]] : []),
-              [{ text: '✅ Selesai & Catat Fitness', callback_data: 'GYM_FINISH_60' }],
+              ...(appUrl ? [[{ text: '▶️ Buka Timer Suara Headset', url: `${appUrl.replace(/\/+$/, '')}/fitness.html?day=${plan.dayIdx}` }]] : []),
+              [{ text: '✅ Selesai & Catat + Kalori Out', callback_data: 'GYM_FINISH_60' }],
               [{ text: '❌ Batalkan Sesi', callback_data: 'GYM_CANCEL' }],
             ],
           },
@@ -198,43 +270,61 @@ export default async function handler(req, res) {
     const cur = await getFitnessSession();
     const actualMinutes = Math.max(
       1,
-      Math.round(
-        Number(body.elapsedMinutes) ||
-          (cur?.startedAt ? (now - Number(cur.startedAt)) / 60000 : plan.totalMinutes)
+      Math.min(
+        240,
+        Math.round(
+          Number(body.elapsedMinutes) ||
+            (cur?.startedAt ? (now - Number(cur.startedAt)) / 60000 : plan.totalMinutes)
+        )
       )
     );
-    const estCalories = Math.round(Number(body.estCalories || cur?.estCalories || plan.estCalories || 400));
+    const basePlanCal = calculatePlanCalories(plan.exercises, fitnessConfig.weightKg, plan.metFactor);
+    const scaledCal = Math.round(basePlanCal * (actualMinutes / Math.max(1, plan.totalMinutes)));
+    const rawRequestedCal = Number(body.estCalories || cur?.estCalories || 0);
+    const estCalories = Math.max(
+      10,
+      Math.min(2000, Math.round(rawRequestedCal > 0 ? rawRequestedCal : scaledCal))
+    );
     const title = String(body.planTitle || cur?.planTitle || plan.title).slice(0, 120);
-    const detail = `Fitness Home Gym: ${title} (${actualMinutes} mnt, ~${estCalories} kkal)`;
+    const cycleLabel = String(body.cycleShort || cur?.cycleShort || plan.cycleShort || '').slice(0, 30);
+    const muscles = Array.isArray(body.primaryMuscles) && body.primaryMuscles.length
+      ? body.primaryMuscles.join(', ')
+      : (plan.primaryMuscles || []).join(', ');
+    const sessionId = String(body.sessionId || cur?.sessionId || `fit_${todayWib()}_${plan.dayIdx}`).slice(0, 80);
+    const detail = `Fitness ${cycleLabel ? `[${cycleLabel}] ` : ''}${title} (${actualMinutes} mnt, ${estCalories} kkal out)`;
 
-    if (cur) {
-      cur.status = 'completed';
-      cur.completedAt = now;
-      cur.actualMinutes = actualMinutes;
-      cur.updatedAt = now;
-      await saveFitnessSession(cur);
-    } else {
-      await saveFitnessSession({
-        status: 'completed',
-        tanggal: todayWib(),
-        dayIdx: plan.dayIdx,
-        planTitle: title,
-        durationMin: plan.totalMinutes,
-        actualMinutes,
-        estCalories,
-        completedAt: now,
-        updatedAt: now,
-      });
-    }
+    const savedSess = cur || { tanggal: todayWib(), dayIdx: plan.dayIdx, durationMin: plan.totalMinutes };
+    savedSess.sessionId = sessionId;
+    savedSess.status = 'completed';
+    savedSess.planTitle = title;
+    savedSess.cycleShort = cycleLabel;
+    savedSess.completedAt = now;
+    savedSess.actualMinutes = actualMinutes;
+    savedSess.estCalories = estCalories;
+    savedSess.updatedAt = now;
+    await saveFitnessSession(savedSess);
 
     const st = await getDailyState();
     st.done.olahraga = true;
     st.done.fitness = true;
     st.olahragaDetail = detail;
+    st.kaloriOut = Math.max(Number(st.kaloriOut || 0), 0);
+    // Hindari double-count jika sessionId sama
+    const kalLog = st.kaloriOutSessions && typeof st.kaloriOutSessions === 'object' ? st.kaloriOutSessions : {};
+    kalLog[sessionId] = estCalories;
+    st.kaloriOutSessions = kalLog;
+    st.kaloriOut = Object.values(kalLog).reduce((a, b) => a + (Number(b) || 0), 0);
     await saveDailyState(st);
 
     const sheetRes = isSheetBridgeConfigured()
-      ? await postSheetAction('sync_olahraga', { kind: 'fitness', detail })
+      ? await postSheetAction('sync_olahraga', {
+          kind: 'fitness',
+          detail,
+          caloriesOut: estCalories,
+          durationMin: actualMinutes,
+          muscleFocus: muscles,
+          sessionId,
+        })
       : null;
 
     const rowNames = Array.isArray(sheetRes?.updated) && sheetRes.updated.length
@@ -243,25 +333,40 @@ export default async function handler(req, res) {
     const sheetNote = rowNames
       ? `✅ Baris RUTINITAS: *${escapeMd(rowNames)}* ➔ *HADIR*`
       : `📝 Tercatat di *OLAHRAGA_LOG* _(status FITNESS hari ini sudah ditandai selesai)_`;
+    const kalSheetNote = sheetRes?.kaloriOutToday
+      ? `🔥 *KALORI KELUAR* terupdate: *${sheetRes.kaloriOutToday} kkal* ${sheetRes?.kaloriOutCell?.written ? '(Dashboard Sheet tersinkron)' : '(tersimpan di KALORI_OUT_LOG)'}`
+      : `🔥 *KALORI KELUAR* lokal: *${st.kaloriOut} kkal* (+${estCalories} kkal sesi ini)`;
 
     const msg = [
       `🏆 *ALHAMDULILLAH! FITNESS TUNTAS (${timeWib()} WIB)*`,
       `━━━━━━━━━━━━━━━━━━`,
-      `💪 Program: *${escapeMd(title)}*`,
-      `⏱️ Durasi: *${actualMinutes} menit*  •  Estimasi *~${estCalories} kkal* terbakar`,
+      `💪 Program: *${escapeMd(title)}*${cycleLabel ? ` _(${escapeMd(cycleLabel)})_` : ''}`,
+      `🎯 Otot Dilatih: *${escapeMd(muscles || 'Sesuai jadwal')}*`,
+      `⏱️ Durasi: *${actualMinutes} menit*  •  Terbakar *~${estCalories} kkal*`,
       sheetNote,
+      kalSheetNote,
       ``,
-      `💧 *Pesan Pemulihan:* Segera minum 1-2 gelas air putih bertahap (bantu buang asam urat & segarkan otot). Istirahat cukup & pilih lauk rendah purin/rendah santan setelah latihan!`,
+      `✨ *Manfaat Tercapai:* ${escapeMd(plan.benefit || plan.focus)}`,
+      `💧 *Pemulihan:* Minum 1–2 gelas air putih bertahap (bantu buang asam urat & segarkan otot). Istirahat cukup!`,
     ].join('\n');
 
     if (tokOlahraga) {
       await sendMsg(tokOlahraga, msg);
     }
     if (tokUtama && tokUtama !== tokOlahraga) {
-      await sendMsg(tokUtama, `🏅 *Sinkron Fitness Selesai:* ${escapeMd(title)} (${actualMinutes} mnt)\n${sheetNote}`);
+      await sendMsg(tokUtama, `🏅 *Sinkron Fitness + Kalori Out:* ${escapeMd(title)} (${actualMinutes} mnt, *+${estCalories} kkal*)\n${sheetNote}\n${kalSheetNote}`);
     }
 
-    return res.status(200).json({ ok: true, action, detail, actualMinutes, estCalories, sheet: sheetRes });
+    return res.status(200).json({
+      ok: true,
+      action,
+      detail,
+      actualMinutes,
+      estCalories,
+      kaloriOutToday: sheetRes?.kaloriOutToday || st.kaloriOut,
+      kaloriOutCell: sheetRes?.kaloriOutCell || null,
+      sheet: sheetRes,
+    });
   }
 
   return res.status(400).json({ ok: false, error: 'Action tidak dikenal' });

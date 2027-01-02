@@ -1,4 +1,9 @@
-import { FITNESS_PLANS, formatFitnessGuideTelegram, getFitnessPlanByDay } from './_lib/fitness-plan.js';
+import {
+  FITNESS_PLANS,
+  formatFitnessGuideTelegram,
+  resolveEffectiveFitnessPlan,
+  sanitizeFitnessConfig,
+} from './_lib/fitness-plan.js';
 import { fetchSheetStatus, isSheetBridgeConfigured, postSheetAction } from './_lib/sheets.js';
 import {
   answerCallback,
@@ -15,6 +20,7 @@ import {
   getBotToken,
   getDailyState,
   getEnv,
+  getFitnessConfig,
   getFitnessSession,
   getLiveSnapshot,
   getPendingInputMode,
@@ -597,6 +603,14 @@ function fmtWibFromMs(ms) {
   }
 }
 
+async function getActiveTelegramPlan(dayIdxOverride) {
+  const rawCfg = await getFitnessConfig();
+  return resolveEffectiveFitnessPlan({
+    dayIdx: dayIdxOverride,
+    config: sanitizeFitnessConfig(rawCfg || {}),
+  });
+}
+
 async function sendFitnessGuideToBot(token, plan) {
   const baseUrl = getAppBaseUrl();
   const guide = formatFitnessGuideTelegram(plan, baseUrl);
@@ -610,11 +624,11 @@ async function sendFitnessGuideToBot(token, plan) {
   }));
   const kb = [];
   if (baseUrl) {
-    kb.push([{ text: '▶️ Buka Timer & Gambar Gerakan', url: `${baseUrl}/fitness.html?day=${plan.dayIdx}` }]);
+    kb.push([{ text: '▶️ Buka Timer Headset & Atur Latihan', url: `${baseUrl}/fitness.html?day=${plan.dayIdx}` }]);
     kb.push([{ text: '🖼 Kirim Gambar Gerakan ke Chat', callback_data: `GYM_PHOTOS_${plan.dayIdx}` }]);
   }
   kb.push([{ text: `⏱️ Mulai Countdown ${plan.totalMinutes} Mnt`, callback_data: `GYM_START_${plan.dayIdx}` }]);
-  kb.push([{ text: '✅ Selesai & Catat Fitness', callback_data: 'GYM_FINISH_60' }]);
+  kb.push([{ text: '✅ Selesai & Catat + Kalori Out', callback_data: 'GYM_FINISH_60' }]);
   kb.push(daySwitchRow, daySwitchRow2);
   await sendMsg(token, guide, { replyMarkup: { inline_keyboard: kb } });
 }
@@ -626,23 +640,47 @@ async function handleBotOlahraga(update, token) {
     const st = await getDailyState();
     st.done.olahraga = true;
     let finalLabel = label;
+    let caloriesOut = 0;
+    let durationMin = 0;
+    let sessionId = '';
     if (kind === 'fitness') {
       st.done.fitness = true;
       const sess = await getFitnessSession();
       if (sess && (sess.status === 'running' || sess.status === 'paused')) {
         const elapsedMin = Math.max(1, Math.round((Date.now() - Number(sess.startedAt || Date.now())) / 60000));
+        const ratio = Math.min(1.5, Math.max(0.2, elapsedMin / Math.max(1, Number(sess.durationMin || 60))));
+        caloriesOut = Math.round((Number(sess.estCalories || 400)) * ratio);
+        durationMin = elapsedMin;
+        sessionId = sess.sessionId || `fit_${todayWib()}_${sess.dayIdx ?? 0}`;
         sess.status = 'completed';
         sess.completedAt = Date.now();
         sess.actualMinutes = elapsedMin;
+        sess.estCalories = caloriesOut;
         await saveFitnessSession(sess);
         if (label === 'Fitness / Gym' && sess.planTitle) {
-          finalLabel = `Fitness Home Gym: ${sess.planTitle} (${elapsedMin} mnt, ~${sess.estCalories || 400} kkal)`;
+          finalLabel = `Fitness ${sess.cycleShort ? `[${sess.cycleShort}] ` : ''}${sess.planTitle} (${elapsedMin} mnt, ${caloriesOut} kkal out)`;
         }
+      } else {
+        const todayPlan = await getActiveTelegramPlan();
+        caloriesOut = Number(todayPlan.estCalories || 400);
+        durationMin = Number(todayPlan.totalMinutes || 60);
+        sessionId = `fit_${todayWib()}_${todayPlan.dayIdx}`;
+        if (label === 'Fitness / Gym') {
+          finalLabel = `Fitness [${todayPlan.cycleShort}] ${todayPlan.title} (~${durationMin} mnt, ${caloriesOut} kkal out)`;
+        }
+      }
+      if (caloriesOut > 0) {
+        const kalLog = st.kaloriOutSessions && typeof st.kaloriOutSessions === 'object' ? st.kaloriOutSessions : {};
+        kalLog[sessionId] = caloriesOut;
+        st.kaloriOutSessions = kalLog;
+        st.kaloriOut = Object.values(kalLog).reduce((a, b) => a + (Number(b) || 0), 0);
       }
     }
     st.olahragaDetail = finalLabel;
     await saveDailyState(st);
-    const res = isSheetBridgeConfigured() ? await postSheetAction('sync_olahraga', { kind, detail: finalLabel }) : null;
+    const res = isSheetBridgeConfigured()
+      ? await postSheetAction('sync_olahraga', { kind, detail: finalLabel, caloriesOut, durationMin, sessionId })
+      : null;
     const names = Array.isArray(res?.updated) && res.updated.length
       ? res.updated.map((u) => u.nama).join(', ')
       : '';
@@ -661,6 +699,10 @@ async function handleBotOlahraga(update, token) {
     } else {
       sheetNote = `📝 Tercatat di *OLAHRAGA_LOG* _(baris FITNES sengaja TIDAK ikut ditandai HADIR)_`;
     }
+    if (caloriesOut > 0) {
+      const kalTotal = Number(res?.kaloriOutToday || st.kaloriOut || caloriesOut);
+      sheetNote += `\n🔥 *KALORI KELUAR*: *${kalTotal} kkal* (+${caloriesOut} kkal sesi ini)`;
+    }
     const ai = await askGeminiCoach(finalLabel, 'HADIR', 'Jenis olahraga dicatat terpisah agar data jujur.');
     await sendMsg(token, `🏅 *${escapeMd(finalLabel)} Tercatat!*\n${sheetNote}\n\n${ai}`);
     if (utamaTok && utamaTok !== token) {
@@ -669,16 +711,20 @@ async function handleBotOlahraga(update, token) {
   }
 
   async function startBackgroundFitnessSession(dayIdxOverride) {
-    const plan = getFitnessPlanByDay(dayIdxOverride);
-    const durationMin = Math.max(60, Number(plan.totalMinutes || 60));
+    const plan = await getActiveTelegramPlan(dayIdxOverride);
+    const durationMin = Math.max(15, Number(plan.totalMinutes || 60));
     const now = Date.now();
     const totalMs = durationMin * 60 * 1000;
     const session = {
+      sessionId: `fit_${todayWib()}_${now}`,
       status: 'running',
       tanggal: todayWib(),
       dayIdx: plan.dayIdx,
+      cycleIdx: plan.cycleIdx,
+      cycleShort: plan.cycleShort,
       planCode: plan.code,
       planTitle: plan.title,
+      primaryMuscles: plan.primaryMuscles,
       durationMin,
       estCalories: Number(plan.estCalories || 400),
       startedAt: now,
@@ -695,21 +741,22 @@ async function handleBotOlahraga(update, token) {
     const baseUrl = getAppBaseUrl();
     const kb = [];
     if (baseUrl) {
-      kb.push([{ text: '▶️ Buka Timer & Gambar', url: `${baseUrl}/fitness.html?day=${plan.dayIdx}` }]);
+      kb.push([{ text: '▶️ Buka Timer Suara Headset', url: `${baseUrl}/fitness.html?day=${plan.dayIdx}` }]);
     }
     kb.push([{ text: '📋 Lihat Panduan Lengkap', callback_data: `GYM_DAY_${plan.dayIdx}` }]);
-    kb.push([{ text: '✅ Selesai & Catat Fitness', callback_data: 'GYM_FINISH_60' }]);
+    kb.push([{ text: '✅ Selesai & Catat + Kalori Out', callback_data: 'GYM_FINISH_60' }]);
     kb.push([{ text: '❌ Batalkan Sesi', callback_data: 'GYM_CANCEL' }]);
 
     await sendMsg(
       token,
       [
         `⏱️ *COUNTDOWN FITNESS DIMULAI (${timeWib()} WIB)*`,
-        `🔥 Program: *${escapeMd(plan.title)}*`,
-        `🎯 Durasi: *${durationMin} menit* → selesai pukul *${fmtWibFromMs(session.endsAt)} WIB*`,
-        `📲 _Layar HP boleh dimatikan/dikunci! Timer berjalan di latar belakang — bot akan otomatis mengingatkan saat setengah jalan (${Math.round(durationMin / 2)} mnt) dan saat tuntas._`,
+        `🔥 Program: *${escapeMd(plan.title)}* _(${escapeMd(plan.cycleShort)})_`,
+        `💪 Otot Fokus: *${escapeMd((plan.primaryMuscles || []).join(', '))}*`,
+        `🎯 Durasi: *${durationMin} menit* (~${plan.estCalories} kkal out) → selesai pukul *${fmtWibFromMs(session.endsAt)} WIB*`,
+        `✨ _"${escapeMd(plan.motivation)}"_`,
         ``,
-        `Semangat Mas! Awali dengan *${escapeMd(plan.exercises[0]?.name || 'Mini Stepper')}* (${plan.exercises[0]?.durationMin || 10} mnt). 💧`,
+        `Awali dengan *${escapeMd(plan.exercises[0]?.name || 'Mini Stepper')}* (${plan.exercises[0]?.durationMin || 10} mnt). 💧`,
       ].join('\n'),
       { replyMarkup: { inline_keyboard: kb } }
     );
@@ -719,15 +766,15 @@ async function handleBotOlahraga(update, token) {
     const cb = update.callback_query;
     const data = String(cb.data || '');
     if (data === 'GYM_GUIDE') {
-      await answerCallback(token, cb.id, '📋 Mengirim panduan 60+ mnt...');
-      await sendFitnessGuideToBot(token, getFitnessPlanByDay());
+      await answerCallback(token, cb.id, '📋 Mengirim panduan fokus otot...');
+      await sendFitnessGuideToBot(token, await getActiveTelegramPlan());
     } else if (data.startsWith('GYM_DAY_')) {
       const idx = parseInt(data.replace('GYM_DAY_', ''), 10);
       await answerCallback(token, cb.id, '📋 Panduan hari dipilih');
-      await sendFitnessGuideToBot(token, getFitnessPlanByDay(idx));
+      await sendFitnessGuideToBot(token, await getActiveTelegramPlan(idx));
     } else if (data.startsWith('GYM_PHOTOS_')) {
       const idx = parseInt(data.replace('GYM_PHOTOS_', ''), 10);
-      const plan = getFitnessPlanByDay(idx);
+      const plan = await getActiveTelegramPlan(idx);
       const baseUrl = getAppBaseUrl();
       await answerCallback(token, cb.id, '🖼 Mengirim gambar gerakan...');
       if (!baseUrl) {

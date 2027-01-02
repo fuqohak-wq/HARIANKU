@@ -1,4 +1,8 @@
-import { formatFitnessGuideTelegram, getFitnessPlanByDay } from './_lib/fitness-plan.js';
+import {
+  formatFitnessGuideTelegram,
+  resolveEffectiveFitnessPlan,
+  sanitizeFitnessConfig,
+} from './_lib/fitness-plan.js';
 import { fetchSheetStatus, isSheetBridgeConfigured, postSheetAction } from './_lib/sheets.js';
 import {
   askGeminiStrictChase,
@@ -16,6 +20,7 @@ import {
   getAppBaseUrl,
   getBotToken,
   getDailyState,
+  getFitnessConfig,
   getFitnessSession,
   getLiveSnapshot,
   getPendingMurojaahRows,
@@ -300,7 +305,8 @@ export default async function handler(req, res) {
     );
     if (!fitnessDoneToday && nowMin >= 5 * 60 && nowMin <= 6 * 60 + 30) {
       if (await claimDailySlot('fit_guide_daily')) {
-        const plan = getFitnessPlanByDay();
+        const fitCfg = sanitizeFitnessConfig((await getFitnessConfig()) || {});
+        const plan = resolveEffectiveFitnessPlan({ config: fitCfg });
         const guideRes = await sendMsg(tokOlahraga, formatFitnessGuideTelegram(plan, getAppBaseUrl()), {
           replyMarkup: { inline_keyboard: buildOlahragaKeyboard({ dayIdx: plan.dayIdx }) },
         });
@@ -314,11 +320,12 @@ export default async function handler(req, res) {
     if (!fitnessDoneToday && !isActivelyTraining && nowMin >= 6 * 60 && nowMin <= 18 * 60) {
       const fitBucket = Math.floor(nowMin / 50);
       if (await claimDailySlot(`fit_chase_${fitBucket}`)) {
-        const plan = getFitnessPlanByDay();
+        const fitCfg = sanitizeFitnessConfig((await getFitnessConfig()) || {});
+        const plan = resolveEffectiveFitnessPlan({ config: fitCfg });
         const strictFit = await askGeminiStrictChase('fitness', snap);
         const fitRes = await sendMsg(
           tokOlahraga,
-          `🚨 *BELUM FITNESS! (${timeWib()} WIB)*\nJadwal hari ini: *${escapeMd(plan.title)}* (${plan.totalMinutes} mnt)\n\n${strictFit}\n\nKlik *Panduan / Mulai Countdown* atau *Selesai* agar tidak dikejar lagi:`,
+          `🚨 *BELUM FITNESS! (${timeWib()} WIB)*\nJadwal hari ini: *${escapeMd(plan.title)}* _(${escapeMd(plan.cycleShort)} • ${plan.totalMinutes} mnt • ~${plan.estCalories} kkal out)_\n✨ _${escapeMd(plan.motivation)}_\n\n${strictFit}\n\nKlik *Panduan / Mulai Countdown* atau *Selesai* agar tidak dikejar lagi:`,
           { replyMarkup: { inline_keyboard: buildOlahragaKeyboard({ dayIdx: plan.dayIdx }) } }
         );
         if (!result?.ok) result = fitRes;
