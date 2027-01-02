@@ -156,8 +156,8 @@ top: 100%;
 </div>
 </div>
 
-<div class="bg-black/20 rounded-lg p-0.5 border border-white/10 shadow-inner">
-<p id="display-quote" class="text-[8px] font-medium italic text-slate-100 line-clamp-1 text-center">"Kesabaran panjang, menghasilkan kemenangan yang tidak semua orang dapat"</p>
+<div onclick="tampilkanMotivasiAcak()" title="Ketuk untuk kalimat semangat baru" class="bg-black/20 rounded-lg px-1.5 py-0.5 border border-white/10 shadow-inner cursor-pointer hover:bg-black/30 active:scale-[0.99] transition">
+<p id="display-quote" class="text-[8px] font-medium italic text-slate-100 line-clamp-1 text-center">Menyiapkan energi positif hari ini...</p>
 </div>
 </div>
 
@@ -177,14 +177,17 @@ top: 100%;
 </div>
 </div>
 
-<div class="glass-card px-2.5 py-1.5 rounded-xl border-l-4 border-emerald-500 bg-gradient-to-br from-white/95 to-emerald-50/70 flex flex-col justify-between" id="card-out">
+<a href="fitness.html" class="glass-card px-2.5 py-1.5 rounded-xl border-l-4 border-emerald-500 bg-gradient-to-br from-white/95 to-emerald-50/70 cursor-pointer hover:scale-[1.01] active:scale-95 transition flex flex-col justify-between" id="card-out" title="Buka panduan Fitness Home Gym">
+<div class="flex items-center justify-between gap-1">
 <p class="text-[7.5px] font-extrabold text-emerald-700/90 uppercase tracking-wider">🏃‍♂️ Kalori Out</p>
+<span class="text-[6.5px] font-black bg-emerald-500/15 text-emerald-700 border border-emerald-400/40 px-1.5 py-0.5 rounded-full flex items-center gap-0.5 shrink-0">🏋️ Fitness</span>
+</div>
 <div class="flex items-baseline gap-0.5 text-emerald-600 leading-none mt-0.5">
 <h2 class="text-[15px] font-black" id="val-kalori-keluar">0</h2>
 <span class="text-[7px] font-bold text-emerald-500/70">kcal</span>
 </div>
-<p class="text-[6.5px] font-semibold text-emerald-600/70 mt-0.5">Energi terbakar hari ini</p>
-</div>
+<p class="text-[6.5px] font-semibold text-emerald-600/75 mt-0.5 truncate">Ketuk utk mulai Fitness 60m →</p>
+</a>
 
 <div onclick="tambahAir()" class="glass-card px-2.5 py-1.5 rounded-xl border-l-4 border-sky-500 bg-gradient-to-br from-white/95 to-sky-50/75 cursor-pointer hover:scale-[1.01] active:scale-95 transition flex flex-col justify-between" id="card-air">
 <div class="flex items-center justify-between">
@@ -227,18 +230,6 @@ top: 100%;
 </div>
 <p id="hp-subtext" class="text-[6.5px] font-semibold text-indigo-600/75 mt-0.5 truncate">Khusus TikTok/YT/WA via MacroDroid • web ini tidak dihitung</p>
 </div>
-
-<!-- FITNESS HOME GYM 60+ MENIT (PANDUAN BERGAMBAR & COUNTDOWN LATAR BELAKANG) -->
-<a href="fitness.html" class="block bg-gradient-to-r from-slate-900 via-teal-950 to-emerald-950 text-white px-2.5 py-2 rounded-xl border border-emerald-400/30 shadow-sm hover:scale-[1.01] active:scale-95 transition shrink-0 flex items-center justify-between gap-2">
-<div class="flex items-center gap-2 min-w-0">
-<span class="w-7 h-7 rounded-lg bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-sm shrink-0">🏋️</span>
-<div class="min-w-0">
-<p class="text-[9px] font-black tracking-wide text-emerald-300 leading-none truncate">FITNESS HOME GYM • 60–65 MENIT</p>
-<p class="text-[7px] font-medium text-teal-100/85 mt-0.5 truncate">Panduan bergambar ONETWOFIT, timer latar belakang &amp; auto-catat</p>
-</div>
-</div>
-<span class="text-[8px] font-black bg-emerald-500 text-slate-950 px-2 py-1 rounded-lg shrink-0">Mulai ➔</span>
-</a>
 
 <!-- ENGLISH, MENULIS & MEMBACA -->
 <div class="grid grid-cols-2 gap-1.5 shrink-0">
@@ -1022,13 +1013,111 @@ containerLog.appendChild(div);
 }
 }
 
+const MOTIVASI_QUOTES = [
+  "Disiplin hari ini adalah kebebasan tenang yang kamu nikmati esok hari.",
+  "Jangan tunggu mood sempurna—gerak dulu lima menit, semangat akan menyusul.",
+  "Setiap halaman yang kamu tulis dan baca sedang membangun namamu di masa depan.",
+  "Hati yang dekat dengan Allah tak pernah kehabisan tenaga untuk bangkit lagi.",
+  "Langkah kecil yang dijaga setiap hari jauh lebih sakti daripada niat besar yang ditunda.",
+  "Rezeki halal mengikuti keberanian bergerak dan kecerdasan menjaga amanah.",
+  "Ujian tidak datang untuk menjatuhkanmu, ia datang membentuk kelasmu.",
+  "Biarlah orang sibuk mencari alasan, kamu sibuk membangun bukti nyata.",
+  "Fokus pada satu hal yang selesai hari ini lebih berharga dari sepuluh rencana di kepala.",
+  "Ketenangan bukan berarti tanpa masalah, melainkan kuat melangkah bersama doa.",
+  "Jaga tubuhmu sebagai kendaraan ibadah dan karya—sehatmu adalah modal terbesarmu.",
+  "Waktu yang hilang tak kembali, maka berikan hari ini pada hal yang benar-benar penting.",
+  "Ilmu yang diamalkan melahirkan wibawa yang tak perlu berteriak.",
+  "Kebaikan kepada orang terdekat adalah investasi kebahagiaan yang paling cepat berbuah.",
+  "Kemenangan besar sering kali hanya selangkah di balik rasa lelah yang hampir membuatmu berhenti.",
+  "Hemat pada hal yang fana, royal pada ilmu, kesehatan, dan sedekah.",
+  "Mulai dengan bismillah, kerjakan dengan presisi, tutup dengan syukur.",
+  "Pagi yang teratur melahirkan pikiran jernih; pikiran jernih melahirkan keputusan tajam.",
+  "Tidak perlu mengalahkan semua orang—cukup kalahkan versi malas dirimu kemarin.",
+  "Shalat tepat waktu menata langit di atas kepalamu sebelum kamu menata dunia di tanganmu.",
+  "Diamnya orang yang bekerja keras selalu lebih nyaring daripada ributnya penunda.",
+  "Rawat hubungan dengan hangat: kalimat lembut bisa menyembuhkan lelah seharian.",
+  "Satu jam tanpa distraksi hari ini bisa menghemat seminggu penuh penyesalan.",
+  "Kalau targetmu terasa berat, pecah jadi sepuluh menit pertama—lalu mulai sekarang.",
+  "Kesuksesan sejati terasa saat dompet sehat, hati lapang, ibadah terjaga, dan keluarga bahagia.",
+  "Jadilah cahaya yang menenangkan di rumah dan pemimpin yang tegas bagi dirimu sendiri.",
+  "Buku yang selesai dibaca hari ini adalah senjata kebijaksanaanmu di depan banyak orang.",
+  "Istiqomah tidak selalu spektakuler, tapi ia selalu menembus garis finis.",
+  "Berhenti membandingkan perjalananmu dengan orang lain—fokus perbaiki kualitas langkahmu.",
+  "Setiap tetes keringat olahraga hari ini adalah doa syukur untuk tubuh yang Allah titipkan.",
+  "Tulis rencanamu di kertas, tuntaskan dengan tindakan, serahkan hasilnya kepada Allah.",
+  "Orang hebat bukan yang tak pernah lelah, melainkan yang tahu kapan istirahat lalu kembali berlari.",
+];
+
+function tampilkanMotivasiAcak() {
+  const el = document.getElementById("display-quote");
+  if (!el || MOTIVASI_QUOTES.length === 0) return;
+  const lastIdx = parseInt(localStorage.getItem("fuqohak_last_quote_idx") || "-1", 10);
+  let nextIdx = Math.floor(Math.random() * MOTIVASI_QUOTES.length);
+  if (MOTIVASI_QUOTES.length > 1 && nextIdx === lastIdx) {
+    nextIdx = (nextIdx + 1 + Math.floor(Math.random() * (MOTIVASI_QUOTES.length - 1))) % MOTIVASI_QUOTES.length;
+  }
+  localStorage.setItem("fuqohak_last_quote_idx", String(nextIdx));
+  el.innerText = `"${MOTIVASI_QUOTES[nextIdx]}"`;
+}
+
+function selaraskanMoodUI(rawStatus, numericScore) {
+  let score = Number(numericScore);
+  if (!Number.isFinite(score)) score = 0;
+  let cleaned = String(rawStatus || "").replace(/[^\p{L}\p{N}\s]/gu, "").trim().toUpperCase();
+
+  // Jika backend lama masih mengirim STABIL padahal skor >= 70, selaraskan dengan sheet (🔥 SEMANGAT)
+  if (score >= 85 && (!cleaned || cleaned === "STABIL")) cleaned = "OPTIMAL";
+  else if (score >= 70 && (!cleaned || cleaned === "STABIL")) cleaned = "SEMANGAT";
+  else if (!cleaned) {
+    cleaned = score >= 85 ? "OPTIMAL" : (score >= 70 ? "SEMANGAT" : (score >= 55 ? "STABIL" : (score >= 40 ? "KURANG" : "BURUK")));
+  }
+
+  let icon = "🔥";
+  let mustDo = "Fokus kejar target harianmu hari ini!";
+  let mustClass = "text-[7px] font-black text-rose-100 uppercase tracking-tight";
+
+  if (cleaned.indexOf("BURUK") !== -1 || cleaned.indexOf("TURUN") !== -1) {
+    icon = "😞";
+    mustDo = "INGAT: Bangkit selangkah dulu, jangan menyerah!";
+    mustClass = "text-[7px] font-black text-yellow-300 uppercase tracking-tight animate-pulse";
+  } else if (cleaned.indexOf("KURANG") !== -1 || cleaned.indexOf("LELAH") !== -1) {
+    icon = "😐";
+    mustDo = "Ambil napas, minum air & kejar 1 target ringan!";
+    mustClass = "text-[7px] font-black text-amber-200 uppercase tracking-tight";
+  } else if (cleaned.indexOf("STABIL") !== -1) {
+    icon = "😊";
+    mustDo = "Ritme stabil! Jaga konsistensi ibadah & karya.";
+    mustClass = "text-[7px] font-black text-emerald-200 uppercase tracking-tight";
+  } else {
+    icon = "🔥";
+    mustDo = "Energi tinggi! Tuntaskan prioritas terbaik hari ini!";
+    mustClass = "text-[7px] font-black text-yellow-200 uppercase tracking-tight";
+  }
+
+  const label = score > 0 ? `${cleaned} (${score})` : cleaned;
+  currentMoodStatus = label;
+  const moodEl = document.getElementById("user-mood");
+  const mustEl = document.getElementById("user-must-do");
+  if (moodEl) moodEl.innerText = `${icon} ${label}`;
+  if (mustEl) {
+    mustEl.innerText = mustDo;
+    mustEl.className = mustClass;
+  }
+}
+
+document.addEventListener("DOMContentLoaded", tampilkanMotivasiAcak);
+
 function renderDataKeLayar(data) {
 if (data["HIJRIAH_FIXED"]) {
 document.getElementById("date-hijriah").innerText = data["HIJRIAH_FIXED"];
 }
 
-if (data["MOTIVASI"] && data["MOTIVASI"].value) {
-document.getElementById("display-quote").innerText = `"${data["MOTIVASI"].value}"`;
+// Gunakan kutipan acak yang bervariasi; hindari menimpa dengan kalimat monoton statis dari sheet
+const sheetQuote = data["MOTIVASI"] && data["MOTIVASI"].value ? String(data["MOTIVASI"].value).trim() : "";
+if (sheetQuote && !/kesabaran panjang/i.test(sheetQuote) && Math.random() < 0.25) {
+  document.getElementById("display-quote").innerText = `"${sheetQuote}"`;
+} else if (!document.getElementById("display-quote").innerText || /menyiapkan energi/i.test(document.getElementById("display-quote").innerText)) {
+  tampilkanMotivasiAcak();
 }
 
 globalTasks = data["LIST_TUGAS"] || [];
@@ -1095,25 +1184,10 @@ globalKampus.forEach(function(item) {
 });
 localStorage.setItem("fuqohak_completed_kampus", JSON.stringify(locallyCompletedKampus));
 
-const teksMoodAsli = (data["MOOD_STATUS"] && data["MOOD_STATUS"].value) ? data["MOOD_STATUS"].value : "STABIL";
-currentMoodStatus = teksMoodAsli;
-let textMoodElement = document.getElementById("user-mood");
-let textMustDoElement = document.getElementById("user-must-do");
-textMoodElement.innerText = teksMoodAsli;
-
-if (teksMoodAsli.toUpperCase().indexOf("BURUK") !== -1 || teksMoodAsli.toUpperCase().indexOf("TURUN") !== -1) {
-textMoodElement.innerText = "😞 " + teksMoodAsli;
-textMustDoElement.innerText = "INGAT: Kematian bisa datang kapan saja, bangkit!";
-textMustDoElement.className = "text-[7px] font-black text-yellow-300 uppercase tracking-tight animate-pulse";
-} else if (teksMoodAsli.toUpperCase().indexOf("STABIL") !== -1) {
-textMoodElement.innerText = "😊 " + teksMoodAsli;
-textMustDoElement.innerText = "Kondisi Stabil! Jaga ritme ibadah & produktivitas.";
-textMustDoElement.className = "text-[7px] font-black text-emerald-200 uppercase tracking-tight";
-} else {
-textMoodElement.innerText = "🔥 " + teksMoodAsli;
-textMustDoElement.innerText = "Fokus kejar target harianmu hari ini!";
-textMustDoElement.className = "text-[7px] font-black text-rose-200 uppercase tracking-tight";
-}
+const teksMoodAsli = (data["MOOD_STATUS"] && data["MOOD_STATUS"].value) ? String(data["MOOD_STATUS"].value) : "STABIL";
+const moodScoreDariSheet = (data["MOOD"] && data["MOOD"].value) ? Number(String(data["MOOD"].value).replace(",", ".")) : ((data["MOOD_SCORE"] && data["MOOD_SCORE"].value) ? Number(String(data["MOOD_SCORE"].value).replace(",", ".")) : 0);
+window.__sheetMoodLabel = teksMoodAsli;
+selaraskanMoodUI(teksMoodAsli, moodScoreDariSheet);
 
 const aktualJamaah = Number((data["SHALAT JAMAAH"] && data["SHALAT JAMAAH"].value) ? data["SHALAT JAMAAH"].value : 0);
 const aktualMurojaah = Number((data["MUROJAAH"] && data["MUROJAAH"].value) ? data["MUROJAAH"].value : 0);
@@ -1418,66 +1492,86 @@ function bacaAngkaElemen(id) {
   return m ? parseInt(m, 10) : 0;
 }
 
-function bangunNasehatKontekstualHariIni() {
-  perbaruiPillJamNasehat();
-  const now = new Date();
-  const hour = now.getHours();
-  const jamStr = getJamSekarangLabel();
-
-  let sapaan = "Assalamu'alaikum";
-  if (hour >= 4 && hour < 10) sapaan = "Selamat pagi";
-  else if (hour >= 10 && hour < 15) sapaan = "Selamat siang";
-  else if (hour >= 15 && hour < 18) sapaan = "Selamat sore";
-  else sapaan = "Selamat malam";
-
-  const kaloriIn = bacaAngkaElemen("val-kalori");
-  const kaloriOut = bacaAngkaElemen("val-kalori-keluar");
-  const air = bacaAngkaElemen("val-air");
-  const wiridanTotal = bacaWiridanHariIni().todayTotal;
-  const tugas = bacaAngkaElemen("badge-tugas");
-  const kampus = bacaAngkaElemen("badge-kampus");
-  const ceramah = bacaAngkaElemen("badge-ceramah");
+function kumpulkanKonteksLiveAI() {
   const shalatTxt = (document.getElementById("val-shalat") || {}).innerText || "0/7";
   const murojaahTxt = (document.getElementById("val-murojaah") || {}).innerText || "0/3";
-  const shalat = parseInt(shalatTxt.split("/")[0], 10) || 0;
-  const murojaah = parseInt(murojaahTxt.split("/")[0], 10) || 0;
+  const moodScoreMatch = String(currentMoodStatus || "").match(/(\d+(?:\.\d+)?)/);
+  return {
+    moodStatus: String(currentMoodStatus || "STABIL").replace(/\s*\([\d.]+\)\s*/, "").trim() || "STABIL",
+    moodScore: moodScoreMatch ? Number(moodScoreMatch[1]) : 0,
+    kaloriIn: bacaAngkaElemen("val-kalori"),
+    kaloriOut: bacaAngkaElemen("val-kalori-keluar"),
+    air: bacaAngkaElemen("val-air"),
+    wiridan: bacaWiridanHariIni().todayTotal,
+    hp: bacaAngkaElemen("val-hp"),
+    menulis: bacaAngkaElemen("val-menulis"),
+    english: bacaAngkaElemen("val-english"),
+    shalat: parseInt(shalatTxt.split("/")[0], 10) || 0,
+    murojaah: parseInt(murojaahTxt.split("/")[0], 10) || 0,
+    tugas: bacaAngkaElemen("badge-tugas"),
+    kampus: bacaAngkaElemen("badge-kampus"),
+    ceramah: bacaAngkaElemen("badge-ceramah"),
+    saldo: Number((typeof globalKeuangan !== "undefined" && globalKeuangan.saldo) || 0),
+    pemasukan: Number((typeof globalKeuangan !== "undefined" && globalKeuangan.pemasukan) || 0),
+    pengeluaran: Number((typeof globalKeuangan !== "undefined" && globalKeuangan.pengeluaran) || 0),
+  };
+}
+
+function bangunNasehatKontekstualHariIni() {
+  perbaruiPillJamNasehat();
+  const jamStr = getJamSekarangLabel();
+  const ctx = kumpulkanKonteksLiveAI();
+  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  const fmtRp = (n) => "Rp " + Math.round(Number(n || 0)).toLocaleString("id-ID");
 
   const list = [];
 
-  if (murojaah >= 3 && shalat >= 3) {
-    list.push(`${sapaan}, Mas Fuqohak (${jamStr}). MasyaAllah, ibadah hari ini sudah hangat — jamaah ${shalat}/7 dan murojaah ${murojaah}/3! Pertahankan ritme tenang dan jangan lupa istirahat secukupnya.`);
-  } else if (murojaah === 0) {
-    list.push(`${sapaan}, Mas Fuqohak (${jamStr}). Sebelum agenda makin padat, yuk curi waktu 10–15 menit buat murojaah ringan supaya hati lebih adem dan pikiran jernih.`);
-  } else {
-    list.push(`${sapaan}, Mas Fuqohak (${jamStr}). Langkahmu sudah mulai jalan (murojaah ${murojaah}/3, jamaah ${shalat}/7). Sedikit demi sedikit yang istiqomah jauh lebih manis hasilnya.`);
-  }
+  // 1. Evaluasi keseluruhan kegiatan
+  list.push(
+    `📊 Evaluasi (${jamStr}): Mood ${ctx.moodStatus}${ctx.moodScore ? ` (${ctx.moodScore})` : ""} — jamaah ${ctx.shalat}/7, murojaah ${ctx.murojaah}/3, air ${ctx.air}/8, energi ${ctx.kaloriIn} in / ${ctx.kaloriOut} out kcal, HP ${ctx.hp} mnt. Konsistensi kecil yang dijaga jauh lebih berkelas dari sekadar wacana besar!`
+  );
 
-  if (kaloriIn === 0 && hour >= 8 && hour <= 21) {
-    list.push(`Perutmu masih tercatat 0 kcal nih padahal sudah pukul ${jamStr}${kaloriOut > 0 ? `, sementara tenaga sudah keluar ${kaloriOut} kcal` : ""}. Yuk sempatkan makan bergizi lalu foto langsung biar nutrisimu terpantau.`);
-  } else if (kaloriIn > 0 && kaloriOut > 0) {
-    list.push(`Keseimbangan energimu cakep: masuk ${kaloriIn} kcal dan terbakar ${kaloriOut} kcal. Jaga kualitas makan agar badan tetap enteng sampai malam.`);
-  }
-
-  if (air < 4) {
-    list.push(`Minummu baru ${air} gelas sampai jam ${jamStr}. Ambil segelas air putih sekarang ya—kadang rasa penat atau kurang fokus itu cuma karena kurang cairan.`);
-  } else if (air < 8) {
-    list.push(`Hidrasi sudah ${air}/8 gelas, mantap! Tinggal ${8 - air} gelas lagi biar badan tetap segar sepanjang hari.`);
-  } else {
-    list.push(`Target hidrasi ${air} gelas sudah tercapai! Tubuhmu pasti berterima kasih atas perhatian sekecil tapi sekeren ini.`);
-  }
-
-  if (tugas > 0 || kampus > 0 || ceramah > 0) {
+  // 2. Arahan fokus hari ini
+  if (ctx.tugas > 0 || ctx.kampus > 0 || ctx.ceramah > 0) {
     const bagian = [];
-    if (tugas > 0) bagian.push(`${tugas} tugas`);
-    if (kampus > 0) bagian.push(`${kampus} agenda kampus`);
-    if (ceramah > 0) bagian.push(`${ceramah} jadwal ceramah`);
-    list.push(`Saat ini masih ada ${bagian.join(", ")} yang menunggu. Pilih 1 hal paling ringan atau paling penting dulu—selesaikan pelan-pelan tanpa tergesa.`);
+    if (ctx.tugas > 0) bagian.push(`${ctx.tugas} tugas`);
+    if (ctx.kampus > 0) bagian.push(`${ctx.kampus} kampus`);
+    if (ctx.ceramah > 0) bagian.push(`${ctx.ceramah} ceramah`);
+    list.push(`🎯 Fokus Hari Ini: Tersisa ${bagian.join(", ")}. Pilih satu yang paling berdampak, fokus penuh 25 menit tanpa HP, lalu nikmati rasa leganya.`);
+  } else {
+    list.push(`🎯 Fokus Hari Ini: Agenda mendesak sedang bersih! Gunakan waktu emas ini untuk menulis karya terbaikmu atau menyiapkan gagasan besar pekan depan.`);
   }
 
-  if (wiridanTotal === 0) {
-    list.push(`Wiridan hari ini masih kosong. Ketuk kartu Wiridan buat mulai dzikir suara pelan—biar hati makin tenang dan langkah makin berkah.`);
+  // 3. Keuangan & rezeki
+  if (ctx.pemasukan > 0 || ctx.pengeluaran > 0 || ctx.saldo !== 0) {
+    const rasio = ctx.pemasukan > 0 ? Math.round((ctx.pengeluaran / ctx.pemasukan) * 100) : 0;
+    list.push(`💰 Keuangan: Masuk ${fmtRp(ctx.pemasukan)}, keluar ${fmtRp(ctx.pengeluaran)}, saldo ${fmtRp(ctx.saldo)}. ${rasio > 80 ? "Rem belanja impulsif dan jaga dana aman." : "Pertahankan surplus ini untuk sedekah, tabungan & investasi ilmu."}`);
   } else {
-    list.push(`Alhamdulillah, wiridan hari ini sudah tercatat ${wiridanTotal.toLocaleString("id-ID")} kali. Lanjutkan pelan-pelan dengan hati yang hadir.`);
+    list.push(pick([
+      `💰 Keuangan: Catat setiap pengeluaran hari ini—kejelasan angka membawa ketenangan batin dan membuka pintu rezeki yang lebih berkah.`,
+      `💰 Keuangan: Sisihkan porsi tabungan & sedekah di awal, bukan menunggu sisa; kebiasaan kecil ini menumbuhkan ketenangan jangka panjang.`,
+    ]));
+  }
+
+  // 4. Pekerjaan, kampus & karya
+  list.push(
+    ctx.menulis === 0
+      ? `💼 Pekerjaan & Karya: Progres menulismu masih 0—luangkan 15 menit menulis satu paragraf hari ini. Karya besar selalu lahir dari keberanian mulai.`
+      : `💼 Pekerjaan & Karya: Keren, progres menulismu (${ctx.menulis}) sudah jalan! Teruskan ritme ini agar reputasi keilmuan dan dakwahmu terus naik kelas.`
+  );
+
+  // 5. Asmara, keluarga & relasi
+  list.push(pick([
+    `❤️ Asmara & Relasi: Sapa pasangan atau orang terdekat dengan hangat tanpa membahas kesibukan—perhatian tulus adalah pengisi daya hati terbaik.`,
+    `❤️ Asmara & Relasi: Letakkan HP sejenak saat berbincang dengan orang tersayang; kehadiran penuh jauh lebih bernilai daripada seribu janji.`,
+    `❤️ Asmara & Relasi: Jaga kelembutan nada bicara meski lelah—orang yang paling mencintaimu layak mendapatkan sisi terbaik dirimu hari ini.`,
+  ]));
+
+  // 6. Spiritual & kesehatan
+  if (ctx.wiridan === 0) {
+    list.push(`🕌 Spiritual: Ketuk kartu Wiridan buat mulai istighfar & sholawat—hati yang tenang akan melahirkan keputusan paling bijak hari ini.`);
+  } else {
+    list.push(`🕌 Spiritual: Alhamdulillah, wiridan sudah ${ctx.wiridan.toLocaleString("id-ID")}x. Rawat pula hidrasimu (${ctx.air}/8 gelas) agar ibadah & karya selalu bertenaga.`);
   }
 
   return list;
@@ -1613,19 +1707,22 @@ async function eksekusiAnimasiTeks() {
 
 async function muatNasehatLatarBelakang() {
   try {
-    let url = PERSONAL_AI_URL;
-    if (window.location.protocol === "file:") {
-      url = "https://script.google.com/macros/s/AKfycbzUg2PbvCWboeldk3_cgcDDfMHP7BbtXVvPVzpbKMZkDwUCIdNVqXXX6Oj1KvkxnEIJvw/exec";
-    }
-    const response = await fetch(url);
+    const payload = kumpulkanKonteksLiveAI();
+    const response = await fetch(PERSONAL_AI_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
     if (response.ok) {
       const result = await response.json();
       if (result && result.success && result.nasehat) {
         const rawList = Array.isArray(result.nasehat) ? result.nasehat : [result.nasehat];
         const cleanList = filterNasehatBerkualitas(rawList);
-        localStorage.setItem("fuqohak_ai_advices_cache", JSON.stringify(cleanList));
-        remoteValidAdvices = cleanList;
-        mulaiSiklusTampilan(bangunNasehatKontekstualHariIni().concat(cleanList.slice(0, 2)));
+        if (cleanList.length > 0) {
+          localStorage.setItem("fuqohak_ai_advices_cache", JSON.stringify(cleanList));
+          remoteValidAdvices = cleanList;
+          mulaiSiklusTampilan(cleanList);
+        }
       }
     }
   } catch (e) {
@@ -1635,59 +1732,48 @@ async function muatNasehatLatarBelakang() {
 
 async function panggilAnalisisRutinitasAI() {
   perbaruiPillJamNasehat();
+  tampilkanMotivasiAcak();
   const loadingEl = document.getElementById("ai-rutinitas-loading");
   const teksEl = document.getElementById("ai-rutinitas-teks");
-  
+
   loadingEl.classList.remove("hidden");
   teksEl.classList.add("hidden");
-  
+
   let nasehatDidapat = [];
   let idTimeout1;
-  
+
   try {
     const controller = new AbortController();
-    idTimeout1 = setTimeout(function() { controller.abort(); }, 18000); 
-    
-    let url = PERSONAL_AI_URL + "?refresh=true";
-    if (window.location.protocol === "file:") {
-      url = "https://script.google.com/macros/s/AKfycbzUg2PbvCWboeldk3_cgcDDfMHP7BbtXVvPVzpbKMZkDwUCIdNVqXXX6Oj1KvkxnEIJvw/exec?refresh=true";
-    }
-    
-    const response = await fetch(url, { 
-      signal: controller.signal 
+    idTimeout1 = setTimeout(function() { controller.abort(); }, 18000);
+
+    const payload = kumpulkanKonteksLiveAI();
+    const response = await fetch(PERSONAL_AI_URL + "?refresh=true", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
     });
-    
+
     clearTimeout(idTimeout1);
-    
+
     if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
     const result = await response.json();
-    
+
     if (result && result.success && result.nasehat) {
       nasehatDidapat = filterNasehatBerkualitas(Array.isArray(result.nasehat) ? result.nasehat : [result.nasehat]);
     }
   } catch (e) {
     if (idTimeout1) clearTimeout(idTimeout1);
-    console.warn("Skenario Utama (Proxy Backend) gagal:", e);
-    
-    try {
-      const directUrl = "https://script.google.com/macros/s/AKfycbzUg2PbvCWboeldk3_cgcDDfMHP7BbtXVvPVzpbKMZkDwUCIdNVqXXX6Oj1KvkxnEIJvw/exec?refresh=true";
-      const directRes = await fetch(directUrl);
-      if (directRes.ok) {
-        const result = await directRes.json();
-        if (result && result.success && result.nasehat) {
-          nasehatDidapat = filterNasehatBerkualitas(Array.isArray(result.nasehat) ? result.nasehat : [result.nasehat]);
-        }
-      }
-    } catch (errDirect) {
-      console.error("Failsafe Direct GAS gagal:", errDirect);
-    }
+    console.warn("Gagal memuat nasehat AI dari backend:", e);
   }
-  
+
   remoteValidAdvices = nasehatDidapat;
   if (nasehatDidapat.length > 0) {
     localStorage.setItem("fuqohak_ai_advices_cache", JSON.stringify(nasehatDidapat));
+    mulaiSiklusTampilan(nasehatDidapat);
+  } else {
+    mulaiSiklusTampilan(bangunNasehatKontekstualHariIni());
   }
-  mulaiSiklusTampilan(bangunNasehatKontekstualHariIni().concat(nasehatDidapat.slice(0, 2)));
 }
 
 let englishAutoSyncTimer = null;
@@ -1846,13 +1932,12 @@ async function muatStatusSheetTerpadu() {
     const data = await res.json();
     if (!data || !data.ok) return;
 
-    // 1. Update Mood langsung dari baris MOOD paling bawah tab DASHBOARD
+    // 1. Update Mood langsung dari baris MOOD + label persis tab DASHBOARD (sinkron 🔥 SEMANGAT)
     if (typeof data.moodScore === "number" && data.moodScore > 0) {
-      const mEl = document.getElementById("user-mood");
-      const st = String(data.moodStatus || "STABIL").toUpperCase();
-      const icon = st === "OPTIMAL" ? "🔥" : (st === "STABIL" ? "😊" : (st === "KURANG" ? "😐" : "😞"));
-      if (mEl) mEl.innerText = `${icon} ${st} (${data.moodScore})`;
-      currentMoodStatus = `${st} (${data.moodScore})`;
+      const preferredLabel = (window.__sheetMoodLabel && !/^\s*STABIL\s*$/i.test(window.__sheetMoodLabel))
+        ? window.__sheetMoodLabel
+        : String(data.moodStatus || "STABIL");
+      selaraskanMoodUI(preferredLabel, data.moodScore);
     }
 
     // 2. Sinkron nilai HP dari Sheet (otoritatif dari MacroDroid/Tasker — web tracker ini tidak dihitung)

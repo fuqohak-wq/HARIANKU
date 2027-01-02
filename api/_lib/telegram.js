@@ -347,14 +347,33 @@ export function buildOlahragaKeyboard(opts = {}) {
 export function mainReplyKeyboard() {
   return {
     keyboard: [
-      [{ text: '📋 BELUM SELESAI' }, { text: '📊 REKAP' }],
-      [{ text: '🧠 NASEHAT AI' }, { text: '📌 AGENDA' }],
-      [{ text: '📝 + TUGAS' }, { text: '🎓 + KAMPUS' }, { text: '🎤 + CERAMAH' }],
-      [{ text: '📱 CEK HP' }, { text: '📿 WIRID' }],
+      [
+        { text: '📋 Cek' },
+        { text: '📊 Rekap' },
+        { text: '📌 Agenda' },
+        { text: '🧠 AI' },
+        { text: '📿 Wirid' },
+      ],
     ],
     resize_keyboard: true,
     is_persistent: true,
   };
+}
+
+export function botCommands() {
+  return [
+    { command: 'menu', description: 'Daftar rutinitas belum selesai' },
+    { command: 'rekap', description: 'Rekap progres harian' },
+    { command: 'agenda', description: 'Lihat tugas, ceramah & kampus' },
+    { command: 'nasehat', description: 'Evaluasi & nasehat AI lengkap' },
+    { command: 'wirid', description: 'Catat atau cek wiridan' },
+    { command: 'hp', description: 'Cek batas pemakaian HP' },
+    { command: 'tambah_tugas', description: 'Tambah tugas baru' },
+    { command: 'tambah_kampus', description: 'Tambah agenda kampus' },
+    { command: 'tambah_ceramah', description: 'Tambah jadwal ceramah' },
+    { command: 'besok', description: 'Tulis agenda besok' },
+    { command: 'ramadan', description: 'Mode pengingat minum Ramadan' },
+  ];
 }
 
 /**
@@ -377,7 +396,13 @@ export async function getLiveSnapshot() {
         belum: Array.isArray(live.belum) ? live.belum : [],
         minum: Number(live.minum || 0),
         moodScore: Number(live.moodScore || 0),
-        moodStatus: String(live.moodStatus || 'STABIL'),
+        moodStatus: (() => {
+          const score = Number(live.moodScore || 0);
+          const raw = String(live.moodStatus || 'STABIL').trim().toUpperCase();
+          if (score >= 85 && raw === 'STABIL') return 'OPTIMAL';
+          if (score >= 70 && raw === 'STABIL') return 'SEMANGAT';
+          return raw;
+        })(),
         hpMinutes: Number(live.hpMinutes || 0),
         wiridTotal: Number(live.wiridTotal || 0),
         wiridIstighfar: Number(live.wiridIstighfar || 0),
@@ -517,30 +542,36 @@ export async function generateFullNasehatAI(snap, fokus = 'harian') {
   const topKampus = (snap.kampus || []).slice(0, 3).map((k) => `${k.tanggal || ''} ${k.jam || ''} ${k.kegiatan}`.trim()).join('; ') || 'tidak ada';
 
   const fallback = [
-    `Pukul ${jam} WIB — Rutinitas ${snap.hadir}/${snap.total} HADIR, Mood ${snap.moodScore || '-'} (${snap.moodStatus}).`,
-    snap.hpMinutes >= 60
-      ? `Penggunaan HP sudah ${snap.hpMinutes} menit hari ini; kurangi scrolling dan fokuskan waktu ke prioritas utama.`
-      : `Minum ${snap.minum}/10 gelas, Wiridan ${Number(snap.wiridTotal || 0).toLocaleString('id-ID')} kali, HP ${snap.hpMinutes} menit.`,
-    snap.tugasCount > 0 ? `Masih ada ${snap.tugasCount} tugas tertunda — pilih 1 yang paling penting dan tuntaskan sekarang.` : '',
-    snap.ceramahCount > 0 ? `Jangan lupa ${snap.ceramahCount} jadwal ceramah yang menunggu persiapan materi.` : '',
-  ].filter(Boolean).join(' ');
+    `📊 *Evaluasi*: Rutinitas ${snap.hadir}/${snap.total} HADIR, mood ${snap.moodScore || '-'} (${snap.moodStatus}), minum ${snap.minum}/10 gelas, wirid ${Number(snap.wiridTotal || 0).toLocaleString('id-ID')}x, HP ${snap.hpMinutes} mnt.`,
+    `🎯 *Fokus Hari Ini*: ${snap.tugasCount > 0 ? `Tuntaskan 1 prioritas dari ${snap.tugasCount} tugas tertunda agar beban pikiran langsung ringan.` : 'Jaga momentum terbaikmu dengan menutup target utama sebelum malam.'}`,
+    `💰 *Keuangan*: Utamakan disiplin arus kas—bedakan kebutuhan produktif dan keinginan sesaat agar rezeki makin lapang & berkah.`,
+    `💼 *Pekerjaan & Dakwah*: ${snap.ceramahCount > 0 || snap.kampusCount > 0 ? `Siapkan ${snap.ceramahCount} jadwal ceramah & ${snap.kampusCount} agenda kampus lebih awal supaya tampil tenang dan tajam.` : 'Cicil karya menulis atau riset minimal 20 menit hari ini untuk tabungan jangka panjang.'}`,
+    `❤️ *Asmara & Relasi*: Luangkan sapaan tulus dan dengarkan tanpa tergesa; kedekatan dengan pasangan/orang tersayang adalah penguat energi terbaik.`,
+    `🕌 *Spiritual*: Jaga shalat berjamaah, murojaah, dan istighfar—hati yang tenang akan melahirkan keputusan yang jernih.`,
+  ].join('\n');
 
   if (!apiKey) return fallback;
 
   const prompt = [
-    'Kamu adalah mentor pribadi Mas Fuqohak yang kharismatik, hangat, cerdas, tajam, dan bergaya bahasa berkelas (bukan robot kaku).',
-    'Tulis dalam Bahasa Indonesia alami yang "greget" dan mengena di hati — maksimal 2-3 kalimat pendek & padat (seperti kutipan mentor eksekutif, BUKAN paragraf panjang).',
-    `Fokus waktu: ${fokus} (pukul ${jam} WIB, tanggal ${snap.tanggal}).`,
-    `Data live hari ini:`,
+    'Kamu adalah mentor eksekutif pribadi Mas Fuqohak (akademisi, pendakwah, penulis) yang hangat, cerdas, tajam, dan benar-benar memotivasi — bukan robot dan bukan ramalan zodiak.',
+    `Waktu sekarang: pukul ${jam} WIB, tanggal ${snap.tanggal}, fokus: ${fokus}.`,
+    'Data live hari ini:',
     `- Rutinitas HADIR: ${snap.hadir}/${snap.total}`,
-    `- Mood DASHBOARD: ${snap.moodScore} (${snap.moodStatus})`,
+    `- Mood: ${snap.moodScore} (${snap.moodStatus})`,
     `- Minum air: ${snap.minum}/10 gelas`,
     `- Wiridan: ${snap.wiridTotal} kali`,
+    `- Kalori masuk: ${snap.kaloriMasuk || 0} kcal | Keluar: ${snap.kaloriKeluar || 0} kcal`,
     `- Pemakaian HP hari ini: ${snap.hpMinutes} menit (batas ideal 120 menit)`,
     `- Tugas tertunda (${snap.tugasCount}): ${topTugas}`,
     `- Jadwal ceramah (${snap.ceramahCount}): ${topCeramah}`,
-    `- Agenda/tugas kampus (${snap.kampusCount}): ${topKampus}`,
-    'Jangan mengulang angka mentah-mentah seperti laporan. Langsung beri kalimat pemantik semangat yang tajam pada hal paling mendesak.',
+    `- Agenda kampus (${snap.kampusCount}): ${topKampus}`,
+    'Tulis dalam Bahasa Indonesia alami dengan 6 poin singkat & berkelas (masing-masing 1 kalimat tajam, total maksimal ~130 kata):',
+    '1. 📊 Evaluasi: nilai keseluruhan kegiatan hari ini secara jujur & menyemangati',
+    '2. 🎯 Fokus Hari Ini: langkah konkret paling mendesak sekarang',
+    '3. 💰 Keuangan: arahan cerdas pengelolaan rezeki, pengeluaran, atau investasi diri',
+    '4. 💼 Pekerjaan & Karya: strategi untuk tugas, kampus, menulis, atau ceramah',
+    '5. ❤️ Asmara & Relasi: nasehat hangat menjaga keharmonisan, komunikasi & cinta',
+    '6. 🕌 Spiritual: pengingat hati, ibadah, dan ketenangan batin',
   ].join('\n');
 
   try {
@@ -551,7 +582,7 @@ export async function generateFullNasehatAI(snap, fokus = 'harian') {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.9, maxOutputTokens: 220 },
+          generationConfig: { temperature: 0.9, maxOutputTokens: 480 },
         }),
       }
     );

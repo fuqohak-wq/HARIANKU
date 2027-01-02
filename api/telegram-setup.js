@@ -1,4 +1,4 @@
-import { getBotToken, getEnv, tgCall, verifyBearerCron } from './_lib/telegram.js';
+import { botCommands, getBotToken, getEnv, mainReplyKeyboard, sendMsg, tgCall, verifyBearerCron } from './_lib/telegram.js';
 
 export const config = {
   maxDuration: 20,
@@ -52,11 +52,24 @@ export default async function handler(req, res) {
     const info = await tgCall(token, 'getWebhookInfo');
     if (!setRes?.ok) failedCount++;
 
+    let menuPinned = null;
+    if (key === 'utama') {
+      await tgCall(token, 'setMyCommands', { commands: botCommands() });
+      await tgCall(token, 'setChatMenuButton', { menu_button: { type: 'commands' } });
+      if (getEnv('TELEGRAM_CHAT_ID')) {
+        const pinRes = await sendMsg(token, '✅ Menu utama permanen (1 baris) sudah aktif di bawah — siap dipakai kapan saja tanpa menunggu jadwal.', {
+          replyMarkup: mainReplyKeyboard(),
+        });
+        menuPinned = Boolean(pinRes?.ok);
+      }
+    }
+
     report[key] = {
       ok: Boolean(setRes?.ok),
       botUsername: me?.result?.username || '',
       webhookUrl: hookUrl,
       setWebhook: setRes?.description || setRes?.ok,
+      menuPinned,
       pendingUpdates: info?.result?.pending_update_count ?? null,
       lastError: info?.result?.last_error_message || null,
     };

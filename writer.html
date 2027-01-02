@@ -123,7 +123,20 @@
 </head>
 <body>
 
-  <div id="homePage" class="container">
+  <div id="writerModeBar" style="position:fixed; top:0; left:0; right:0; z-index:1300; background:#0f172a; border-bottom:1px solid #334155; padding:8px 10px; display:flex; align-items:center; justify-content:space-between; gap:6px; overflow-x:auto;">
+    <a href="index.html" onclick="stopTulisLainTimer()" style="background:#1e293b; color:#e2e8f0; text-decoration:none; padding:7px 10px; border-radius:8px; font-size:12px; font-weight:700; white-space:nowrap; flex-shrink:0;">← Beranda</a>
+    <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+      <button type="button" id="tabBukuAjar" onclick="switchWriterMode('buku')" style="background:#10b981; color:#022c22; border:none; padding:7px 11px; border-radius:8px; font-size:12px; font-weight:800; cursor:pointer; white-space:nowrap;">📘 Buku Ajar AI</button>
+      <button type="button" id="tabDocsWriter" onclick="switchWriterMode('docs')" style="background:#1e293b; color:#cbd5e1; border:1px solid #334155; padding:7px 11px; border-radius:8px; font-size:12px; font-weight:700; cursor:pointer; white-space:nowrap;">✍️ Docs Writer Pro</button>
+      <button type="button" id="tabPidatoTafsir" onclick="switchWriterMode('pidato')" style="background:#1e293b; color:#cbd5e1; border:1px solid #334155; padding:7px 11px; border-radius:8px; font-size:12px; font-weight:700; cursor:pointer; white-space:nowrap;">📝 Pidato &amp; Tafsir</button>
+    </div>
+  </div>
+
+  <div id="bukuAjarPage" style="position:fixed; inset:0; top:48px; background:#f3f4f6; z-index:1100; display:flex; flex-direction:column;">
+    <iframe id="buku-ajar-iframe" src="buku-ajar.html" title="Generator Buku Ajar AI" style="flex:1; width:100%; border:0; background:#f3f4f6;" allow="clipboard-read; clipboard-write"></iframe>
+  </div>
+
+  <div id="homePage" class="container" style="display:none; padding-top:68px;">
     <div class="hero">
       <h1>✦ Docs Writer Pro ✦</h1>
       <p style="color: #8aa4c8; margin-top: 5px; font-size: 18px;">Workspace Ilmuwan (Koneksi Langsung Web App)</p>
@@ -140,22 +153,20 @@
       <select id="headingSelect"><option>Pilih heading...</option></select>
       
       <button class="btn-primary" onclick="startWriting()">✍️ Mulai Masuk Ruang Ketik</button>
-      <button class="btn-primary" style="margin-top:14px; background:linear-gradient(135deg,#059669,#0d9488); color:#ffffff;" onclick="openTulisLain()">📝 Tulis Lain (Pidato & Tafsir)</button>
-      <a href="index.html" style="display:block; text-align:center; margin-top:14px; padding:14px; border-radius:12px; background:#122845; color:#93c5fd; text-decoration:none; font-size:18px; font-weight:600;">← Kembali ke Beranda</a>
+      <button class="btn-primary" style="margin-top:14px; background:linear-gradient(135deg,#059669,#0d9488); color:#ffffff;" onclick="switchWriterMode('pidato')">📝 Tulis Lain (Pidato &amp; Tafsir)</button>
+      <button class="btn-primary" style="margin-top:12px; background:#122845; color:#93c5fd; font-size:18px; padding:14px;" onclick="switchWriterMode('buku')">📘 Kembali ke Generator Buku Ajar AI</button>
     </div>
   </div>
 
-  <div id="tulisLainPage" style="display:none; position:fixed; inset:0; background:#071120; z-index:1200; flex-direction:column;">
-    <div style="background:#0f172a; padding:10px 14px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; border-bottom:1px solid #334155;">
+  <div id="tulisLainPage" style="display:none; position:fixed; inset:0; top:48px; background:#071120; z-index:1200; flex-direction:column;">
+    <div style="background:#111c33; padding:8px 12px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; border-bottom:1px solid #334155;">
       <div style="display:flex; align-items:center; gap:8px;">
-        <a href="index.html" onclick="stopTulisLainTimer()" style="background:#1e293b; color:#ffffff; text-decoration:none; padding:8px 12px; border-radius:8px; font-size:13px; font-weight:700;">← Beranda</a>
-        <button type="button" onclick="closeTulisLain()" style="background:#334155; color:#e2e8f0; border:none; padding:8px 12px; border-radius:8px; font-size:13px; font-weight:700; cursor:pointer;">Menu Tulis</button>
-        <span id="tlTimer" style="font-family:monospace; font-weight:800; color:#34d399; background:#022c22; padding:6px 10px; border-radius:8px; font-size:13px;">00:00</span>
+        <span id="tlTimer" style="font-family:monospace; font-weight:800; color:#34d399; background:#022c22; padding:5px 9px; border-radius:8px; font-size:12px;">00:00</span>
+        <span id="tlSyncStatus" style="font-size:11px; color:#94a3b8;">Otomatis sinkron TG</span>
       </div>
-      <div style="display:flex; align-items:center; gap:8px;">
-        <span id="tlSyncStatus" style="font-size:12px; color:#94a3b8;">Otomatis sinkron TG</span>
-        <button type="button" onclick="syncMenulisKeSistem('Selesai menulis di Pidato & Tafsir', true)" style="background:#10b981; color:#022c22; border:none; padding:8px 12px; border-radius:8px; font-size:13px; font-weight:800; cursor:pointer;">✅ Selesai Menulis</button>
-        <a href="https://pidatotafsir.vercel.app" target="_blank" rel="noopener" style="background:#1d4ed8; color:#ffffff; text-decoration:none; padding:8px 12px; border-radius:8px; font-size:13px; font-weight:700;">↗ Buka Penuh</a>
+      <div style="display:flex; align-items:center; gap:6px;">
+        <button type="button" onclick="syncMenulisKeSistem('Selesai menulis di Pidato & Tafsir', true)" style="background:#10b981; color:#022c22; border:none; padding:6px 10px; border-radius:8px; font-size:12px; font-weight:800; cursor:pointer;">✅ Selesai Menulis</button>
+        <a href="https://pidatotafsir.vercel.app" target="_blank" rel="noopener" style="background:#1d4ed8; color:#ffffff; text-decoration:none; padding:6px 10px; border-radius:8px; font-size:12px; font-weight:700;">↗ Buka Penuh</a>
       </div>
     </div>
     <iframe id="tulis-lain-iframe" src="about:blank" title="Pidato & Tafsir - Tulis Lain" style="flex:1; width:100%; border:0; background:#ffffff;" allow="clipboard-read; clipboard-write; microphone"></iframe>
@@ -234,7 +245,7 @@
     let selectedZoteroItem = null;
     let savedRange = null;
 
-    // Memuat otomatis URL GAS yang tersimpan di memori browser
+    // Memuat otomatis URL GAS yang tersimpan di memori browser & membuka Buku Ajar AI secara default
     window.onload = function() {
       const savedUrl = localStorage.getItem("gas_webapp_url");
       if (savedUrl) {
@@ -242,7 +253,66 @@
         GAS_URL = savedUrl;
         connectToGas();
       }
+      const modeParam = new URLSearchParams(window.location.search).get("mode");
+      if (modeParam === "docs" || modeParam === "pidato" || modeParam === "buku") {
+        switchWriterMode(modeParam);
+      } else {
+        switchWriterMode("buku");
+      }
     };
+
+    function switchWriterMode(mode) {
+      const bukuPage = document.getElementById("bukuAjarPage");
+      const homePage = document.getElementById("homePage");
+      const pidatoPage = document.getElementById("tulisLainPage");
+      const writerPage = document.getElementById("writerPage");
+      const modeBar = document.getElementById("writerModeBar");
+
+      const btnBuku = document.getElementById("tabBukuAjar");
+      const btnDocs = document.getElementById("tabDocsWriter");
+      const btnPidato = document.getElementById("tabPidatoTafsir");
+
+      const activeStyle = (el) => {
+        if (!el) return;
+        el.style.background = "#10b981";
+        el.style.color = "#022c22";
+        el.style.border = "none";
+        el.style.fontWeight = "800";
+      };
+      const idleStyle = (el) => {
+        if (!el) return;
+        el.style.background = "#1e293b";
+        el.style.color = "#cbd5e1";
+        el.style.border = "1px solid #334155";
+        el.style.fontWeight = "700";
+      };
+
+      idleStyle(btnBuku);
+      idleStyle(btnDocs);
+      idleStyle(btnPidato);
+
+      if (modeBar) modeBar.style.display = "flex";
+      if (writerPage) writerPage.style.display = "none";
+
+      if (mode === "docs") {
+        stopTulisLainTimer();
+        if (bukuPage) bukuPage.style.display = "none";
+        if (pidatoPage) pidatoPage.style.display = "none";
+        if (homePage) homePage.style.display = "block";
+        activeStyle(btnDocs);
+      } else if (mode === "pidato") {
+        if (bukuPage) bukuPage.style.display = "none";
+        if (homePage) homePage.style.display = "none";
+        openTulisLain();
+        activeStyle(btnPidato);
+      } else {
+        stopTulisLainTimer();
+        if (homePage) homePage.style.display = "none";
+        if (pidatoPage) pidatoPage.style.display = "none";
+        if (bukuPage) bukuPage.style.display = "flex";
+        activeStyle(btnBuku);
+      }
+    }
 
     function saveGasUrl() {
       GAS_URL = document.getElementById("gasUrlInput").value.trim();
@@ -319,6 +389,8 @@
       document.getElementById("editor").innerHTML = savedDraft ? savedDraft : "<div><br></div>";
       rebuildFootnoteNumbers();
       document.getElementById("homePage").style.display = "none";
+      const modeBar = document.getElementById("writerModeBar");
+      if (modeBar) modeBar.style.display = "none";
       document.getElementById("writerPage").style.display = "flex";
       savedRange = null;
       updateWordCount();
@@ -326,6 +398,8 @@
 
     function closeEditor() {
       document.getElementById("writerPage").style.display = "none";
+      const modeBar = document.getElementById("writerModeBar");
+      if (modeBar) modeBar.style.display = "flex";
       document.getElementById("homePage").style.display = "block";
     }
 

@@ -17,7 +17,7 @@ const app = express();
 const PORT = 3000;
 const HOST = '0.0.0.0';
 
-app.all('/api/nasehat', async (req, res) => {
+app.all('/api/nasehat', express.json({ limit: '64kb' }), async (req, res) => {
   await nasehatHandler(req, res);
 });
 

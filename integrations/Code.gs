@@ -68,8 +68,9 @@ function fmtDate(pattern) {
 function deriveMoodStatus(score) {
   const n = Number(score);
   if (!isFinite(n)) return "STABIL";
-  if (n >= 80) return "OPTIMAL";
-  if (n >= 60) return "STABIL";
+  if (n >= 85) return "OPTIMAL";
+  if (n >= 70) return "SEMANGAT";
+  if (n >= 55) return "STABIL";
   if (n >= 40) return "KURANG";
   return "BURUK";
 }
@@ -133,12 +134,19 @@ function readDashboardSnapshot(ss) {
 
     if (key.indexOf("MOOD") !== -1) {
       moodRow = i + 1;
-      const numeric = Number(cVal !== "" && cVal !== null ? cVal : bVal);
+      const numeric = Number(String(cVal !== "" && cVal !== null ? cVal : bVal).replace(",", "."));
       if (isFinite(numeric) && numeric >= 0) {
         moodScore = numeric;
         moodStatus = deriveMoodStatus(numeric);
       } else if (typeof cVal === "string" && cVal.trim()) {
         moodStatus = cVal.trim().toUpperCase();
+      }
+      // Baca label mood tepat di bawah baris MOOD di sheet (mis. "🔥 SEMANGAT") agar selalu 100% sinkron
+      if (i + 1 < vals.length) {
+        const nextLabel = String(vals[i + 1][0] || "").replace(/[^\p{L}\p{N}\s]/gu, "").trim().toUpperCase();
+        if (nextLabel && /(OPTIMAL|SEMANGAT|LUAR BIASA|BAIK|STABIL|CUKUP|KURANG|LELAH|BURUK|TURUN|BANGKIT)/.test(nextLabel)) {
+          moodStatus = nextLabel;
+        }
       }
     }
     if (key.indexOf("MENGURANGI HP") !== -1 || key === "HP" || key.indexOf("GADGET") !== -1) {

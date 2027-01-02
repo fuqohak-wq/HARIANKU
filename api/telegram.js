@@ -16,6 +16,7 @@ import {
   buildRekapFromSnapshot,
   clearPendingInputMode,
   escapeMd,
+  generateFullNasehatAI,
   getAppBaseUrl,
   getBotToken,
   getDailyState,
@@ -318,37 +319,33 @@ async function handleBotUtama(update, token) {
     return;
   }
 
-  if (low === '/start' || low === '/menu' || low === 'cek' || text === '📋 BELUM SELESAI') {
+  if (low === '/start' || low === '/menu' || low === 'cek' || text === '📋 BELUM SELESAI' || text === '📋 Cek') {
     await clearPendingInputMode(chatId);
-    await sendMsg(token, 'Menu utama siap — pilih tombol cepat di bawah kapan saja:', { replyMarkup: mainReplyKeyboard() });
+    await sendMsg(token, 'Menu utama aktif (1 baris permanen di bawah):', { replyMarkup: mainReplyKeyboard() });
     await sendMenuUtama(token);
     return;
   }
-  if (low === 'rekap' || low === '/rekap' || text === '📊 REKAP') {
+  if (low === 'rekap' || low === '/rekap' || text === '📊 REKAP' || text === '📊 Rekap') {
     await clearPendingInputMode(chatId);
     const snap = await getLiveSnapshot();
     await sendMsg(token, buildRekapFromSnapshot(snap), { replyMarkup: mainReplyKeyboard() });
     return;
   }
-  if (low === '/nasehat' || low === 'nasehat' || low === 'ai' || text === '🧠 NASEHAT AI') {
+  if (low === '/nasehat' || low === 'nasehat' || low === 'ai' || text === '🧠 NASEHAT AI' || text === '🧠 AI') {
     await clearPendingInputMode(chatId);
     const snap = await getLiveSnapshot();
-    const stN = await getDailyState();
-    const fitDoneN = Boolean(stN.done?.fitness) || (snap.rows || []).some(
-      (r) => /(fitnes|fitness|gym)/i.test(String(r.kegiatan || '')) && r.status === 'HADIR'
-    );
-    const radar = await buildExecutiveRadarCard(snap, fitDoneN);
-    await sendMsg(token, radar.text, { replyMarkup: radar.replyMarkup });
+    const nasehat = await generateFullNasehatAI(snap, 'refleksi menyeluruh');
+    await sendMsg(token, `🧠 *MENTOR & NASEHAT AI (${timeWib()} WIB)*\n━━━━━━━━━━━━━━━━━━\n${nasehat}`, { replyMarkup: mainReplyKeyboard() });
     return;
   }
-  if (low === '/agenda' || low === 'agenda' || low === 'tugas' || low === 'ceramah' || low === 'kampus' || text === '📌 AGENDA') {
+  if (low === '/agenda' || low === 'agenda' || low === 'tugas' || low === 'ceramah' || low === 'kampus' || text === '📌 AGENDA' || text === '📌 Agenda') {
     await clearPendingInputMode(chatId);
     const snap = await getLiveSnapshot();
     const { text: agText, inlineButtons } = buildAgendaFromSnapshot(snap);
     await sendMsg(token, agText, { replyMarkup: { inline_keyboard: inlineButtons } });
     return;
   }
-  if (low === '/hp' || low === 'hp' || low === 'gadget' || text === '📱 CEK HP') {
+  if (low === '/hp' || low === 'hp' || low === 'gadget' || text === '📱 CEK HP' || text === '📱 HP') {
     await clearPendingInputMode(chatId);
     const snap = await getLiveSnapshot();
     const mins = snap.hpMinutes || 0;
@@ -357,7 +354,7 @@ async function handleBotUtama(update, token) {
     await sendMsg(token, `📱 *PEMBATASAN HP (${snap.tanggal})*\nPemakaian: *${mins} / 120 menit* (${statusLabel})\n\n${advice}`, { replyMarkup: mainReplyKeyboard() });
     return;
   }
-  if (low === '/wirid' || low === 'wirid' || low === 'wiridan' || text === '📿 WIRID') {
+  if (low === '/wirid' || low === 'wirid' || low === 'wiridan' || text === '📿 WIRID' || text === '📿 Wirid') {
     await clearPendingInputMode(chatId);
     const snap = await getLiveSnapshot();
     const ist = Math.max(snap.wiridIstighfar || 0, snap.zikirDone ? 1000 : 0);
@@ -510,7 +507,7 @@ async function handleBotUtama(update, token) {
     return;
   }
 
-  await sendMenuUtama(token, 'Tombol cepat tersedia di bawah: `📝 + TUGAS`, `🎓 + KAMPUS`, `🎤 + CERAMAH`, atau `/menu`, `/agenda`, `/besok`, `/rekap`, `/nasehat`, `/hp`, `/wirid`, `/ramadan`, `/batal`.');
+  await sendMenuUtama(token, 'Menu cepat permanen ada di bawah (1 baris). Ketuk `/` untuk perintah lengkap: `/menu`, `/agenda`, `/rekap`, `/nasehat`, `/hp`, `/wirid`, `/tambah_tugas`, `/tambah_kampus`, `/tambah_ceramah`, `/besok`, `/ramadan`.');
 }
 
 async function handleBotMurojaah(update, token) {
