@@ -155,6 +155,37 @@ export function isRedisConfigured() {
   return hasRedis();
 }
 
+export function getAppBaseUrl() {
+  const explicit = getEnv('APP_URL');
+  if (explicit && /^https?:\/\//i.test(explicit)) return explicit.replace(/\/+$/, '');
+  const vercelUrl = getEnv('VERCEL_URL');
+  if (vercelUrl) return `https://${vercelUrl.replace(/^https?:\/\//i, '').replace(/\/+$/, '')}`;
+  return '';
+}
+
+export async function getFitnessSession(dateKey = todayWib()) {
+  const raw = await redisCmd(['GET', `tracker:fitness_session:${dateKey}`]);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveFitnessSession(session, dateKey = todayWib()) {
+  if (!session || typeof session !== 'object') return null;
+  session.tanggal = session.tanggal || dateKey;
+  session.updatedAt = Date.now();
+  await redisCmd(['SET', `tracker:fitness_session:${dateKey}`, JSON.stringify(session), 'EX', String(60 * 60 * 24 * 3)]);
+  return session;
+}
+
+export async function clearFitnessSession(dateKey = todayWib()) {
+  await redisCmd(['DEL', `tracker:fitness_session:${dateKey}`]);
+}
+
 export async function getRamadanOverride() {
   if (!hasRedis()) return 'auto';
   const val = await redisCmd(['GET', 'tracker:ramadan_override']);
@@ -266,13 +297,24 @@ export function buildMurojaahKeyboard(snap) {
   });
 }
 
-export function buildOlahragaKeyboard() {
-  return [
-    [{ text: '🏋️ Fitness / Gym', callback_data: 'GYM_FITNESS' }],
-    [{ text: '🚴 Sepedaan', callback_data: 'GYM_SEPEDA' }],
-    [{ text: '🚶 Jalan Kaki', callback_data: 'GYM_JALAN' }],
-    [{ text: '⏭️ Belum / Nanti', callback_data: 'GYM_SKIP' }],
-  ];
+export function buildOlahragaKeyboard(opts = {}) {
+  const baseUrl = getAppBaseUrl();
+  const daySuffix = Number.isFinite(Number(opts.dayIdx)) ? `?day=${Number(opts.dayIdx)}` : '';
+  const rows = [];
+  if (baseUrl) {
+    rows.push([{ text: '▶️ Panduan Bergambar & Timer 60m', url: `${baseUrl}/fitness.html${daySuffix}` }]);
+  }
+  rows.push([
+    { text: '📋 Kirim Panduan 60m', callback_data: 'GYM_GUIDE' },
+    { text: '⏱️ Mulai Countdown', callback_data: 'GYM_START' },
+  ]);
+  rows.push([{ text: '✅ Selesai Fitness / Gym', callback_data: 'GYM_FITNESS' }]);
+  rows.push([
+    { text: '🚴 Sepedaan', callback_data: 'GYM_SEPEDA' },
+    { text: '🚶 Jalan Kaki', callback_data: 'GYM_JALAN' },
+  ]);
+  rows.push([{ text: '⏭️ Belum / Nanti', callback_data: 'GYM_SKIP' }]);
+  return rows;
 }
 
 export function mainReplyKeyboard() {

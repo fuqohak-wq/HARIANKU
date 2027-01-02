@@ -19,6 +19,8 @@ for (const file of [
   'api/telegram-cron.js',
   'api/telegram-setup.js',
   'api/sync-murojaah.js',
+  'api/_lib/fitness-plan.js',
+  'api/fitness.js',
 ]) {
   const fullPath = path.join(__dirname, file);
   if (fs.existsSync(fullPath)) {
@@ -40,6 +42,13 @@ for (const entry of fs.readdirSync(__dirname, { withFileTypes: true })) {
   if (staticExtRegex.test(name) || staticAllowList.has(name)) {
     fs.copyFileSync(path.join(__dirname, name), path.join(distDir, name));
   }
+}
+
+// 4. Copy fitness exercise illustration assets
+const fitnessAssetsSrc = path.join(__dirname, 'fitness-assets');
+if (fs.existsSync(fitnessAssetsSrc)) {
+  const fitnessAssetsDst = path.join(distDir, 'fitness-assets');
+  fs.cpSync(fitnessAssetsSrc, fitnessAssetsDst, { recursive: true });
 }
 
 console.log('Static build complete -> dist/');

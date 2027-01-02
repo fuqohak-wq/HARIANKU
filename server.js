@@ -8,6 +8,7 @@ import telegramCronHandler from './api/telegram-cron.js';
 import telegramSetupHandler from './api/telegram-setup.js';
 import syncMurojaahHandler from './api/sync-murojaah.js';
 import sheetHandler from './api/sheet.js';
+import fitnessHandler from './api/fitness.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -50,6 +51,10 @@ app.all('/api/sync-murojaah', express.json({ limit: '64kb' }), async (req, res) 
 
 app.all('/api/sheet', express.json({ limit: '64kb' }), async (req, res) => {
   await sheetHandler(req, res);
+});
+
+app.all('/api/fitness', express.json({ limit: '64kb' }), async (req, res) => {
+  await fitnessHandler(req, res);
 });
 
 app.use((req, res, next) => {

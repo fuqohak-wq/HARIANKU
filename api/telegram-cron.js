@@ -1,3 +1,4 @@
+import { formatFitnessGuideTelegram, getFitnessPlanByDay } from './_lib/fitness-plan.js';
 import { fetchSheetStatus, isSheetBridgeConfigured, postSheetAction } from './_lib/sheets.js';
 import {
   askGeminiStrictChase,
@@ -12,8 +13,10 @@ import {
   currentWibMinutes,
   escapeMd,
   generateFullNasehatAI,
+  getAppBaseUrl,
   getBotToken,
   getDailyState,
+  getFitnessSession,
   getLiveSnapshot,
   getPendingMurojaahRows,
   getWaterScheduleSlots,
@@ -21,6 +24,7 @@ import {
   mainReplyKeyboard,
   makeProgressBar,
   parseStartMinutes,
+  saveFitnessSession,
   sendMsg,
   tgCall,
   timeWib,
@@ -237,19 +241,85 @@ export default async function handler(req, res) {
       }
     }
 
-    // 3. Kejar FITNESS terus-menerus (06:00–18:00 WIB, tiap ~50 menit) jika belum klik sudah Fitness hari ini!
+    // 3. Kawal Countdown Fitness Latar Belakang (berjalan meski layar HP dikunci!)
+    const activeFit = await getFitnessSession();
+    if (activeFit && activeFit.status === 'running') {
+      const nowMs = Date.now();
+      const baseUrl = getAppBaseUrl();
+      if (!activeFit.halfwaySent && activeFit.halfwayAt && nowMs >= Number(activeFit.halfwayAt)) {
+        activeFit.halfwaySent = true;
+        await saveFitnessSession(activeFit);
+        const halfMin = Math.round(Number(activeFit.durationMin || 60) / 2);
+        const halfRes = await sendMsg(
+          tokOlahraga,
+          [
+            `🔥 *SETENGAH JALAN! (${halfMin} MENIT TERCAPAI)*`,
+            `Program: *${escapeMd(activeFit.planTitle || 'Fitness Home Gym')}*`,
+            `Tetap jaga napas, minum 3-4 teguk air putih 💧, dan lanjutkan setengah sesi terakhir dengan teknik rapi!`,
+          ].join('\n'),
+          {
+            replyMarkup: {
+              inline_keyboard: [
+                ...(baseUrl ? [[{ text: '▶️ Buka Timer & Panduan', url: `${baseUrl}/fitness.html?day=${activeFit.dayIdx ?? ''}` }]] : []),
+                [{ text: '✅ Selesai & Catat Fitness', callback_data: 'GYM_FINISH_60' }],
+              ],
+            },
+          }
+        );
+        if (!result?.ok) result = halfRes;
+        sentParts.push('fit_halfway');
+      }
+      if (!activeFit.finishSent && activeFit.endsAt && nowMs >= Number(activeFit.endsAt)) {
+        activeFit.finishSent = true;
+        await saveFitnessSession(activeFit);
+        const doneRes = await sendMsg(
+          tokOlahraga,
+          [
+            `🏆 *WAKTUNYA TUNTAS! COUNTDOWN ${activeFit.durationMin || 60} MENIT SELESAI!*`,
+            `Program: *${escapeMd(activeFit.planTitle || 'Fitness Home Gym')}* (~${activeFit.estCalories || 400} kkal)`,
+            `Luar biasa Mas! Lakukan pendinginan singkat lalu ketuk tombol di bawah agar *FITNESS otomatis tercatat HADIR* di Telegram & Google Sheet:`,
+          ].join('\n'),
+          {
+            replyMarkup: {
+              inline_keyboard: [
+                [{ text: '✅ SELESAI & CATAT FITNESS', callback_data: 'GYM_FINISH_60' }],
+                ...(baseUrl ? [[{ text: '▶️ Buka Ringkasan Sesi', url: `${baseUrl}/fitness.html?day=${activeFit.dayIdx ?? ''}` }]] : []),
+              ],
+            },
+          }
+        );
+        if (!result?.ok) result = doneRes;
+        sentParts.push('fit_finish_alert');
+      }
+    }
+
+    // 3b. Kirim jadwal & panduan fitness otomatis 60-65 mnt sekali setiap pagi (05:00-06:30 WIB)
     const dayState = await getDailyState();
     const fitnessDoneToday = Boolean(dayState.done?.fitness) || (snap.rows || []).some(
       (r) => /(fitnes|fitness|gym)/i.test(String(r.kegiatan || '')) && r.status === 'HADIR'
     );
-    if (!fitnessDoneToday && nowMin >= 6 * 60 && nowMin <= 18 * 60) {
+    if (!fitnessDoneToday && nowMin >= 5 * 60 && nowMin <= 6 * 60 + 30) {
+      if (await claimDailySlot('fit_guide_daily')) {
+        const plan = getFitnessPlanByDay();
+        const guideRes = await sendMsg(tokOlahraga, formatFitnessGuideTelegram(plan, getAppBaseUrl()), {
+          replyMarkup: { inline_keyboard: buildOlahragaKeyboard({ dayIdx: plan.dayIdx }) },
+        });
+        if (!result?.ok) result = guideRes;
+        sentParts.push('fit_guide_daily');
+      }
+    }
+
+    // 3c. Kejar FITNESS terus-menerus (06:00–18:00 WIB, tiap ~50 menit) jika belum selesai & tidak sedang sesi aktif!
+    const isActivelyTraining = activeFit && activeFit.status === 'running' && Date.now() < Number(activeFit.endsAt || 0);
+    if (!fitnessDoneToday && !isActivelyTraining && nowMin >= 6 * 60 && nowMin <= 18 * 60) {
       const fitBucket = Math.floor(nowMin / 50);
       if (await claimDailySlot(`fit_chase_${fitBucket}`)) {
+        const plan = getFitnessPlanByDay();
         const strictFit = await askGeminiStrictChase('fitness', snap);
         const fitRes = await sendMsg(
           tokOlahraga,
-          `🚨 *BELUM FITNESS! (${timeWib()} WIB)*\n\n${strictFit}\n\nSudah fitness hari ini? Klik tombol di bawah agar tidak dikejar lagi:`,
-          { replyMarkup: { inline_keyboard: buildOlahragaKeyboard() } }
+          `🚨 *BELUM FITNESS! (${timeWib()} WIB)*\nJadwal hari ini: *${escapeMd(plan.title)}* (${plan.totalMinutes} mnt)\n\n${strictFit}\n\nKlik *Panduan / Mulai Countdown* atau *Selesai* agar tidak dikejar lagi:`,
+          { replyMarkup: { inline_keyboard: buildOlahragaKeyboard({ dayIdx: plan.dayIdx }) } }
         );
         if (!result?.ok) result = fitRes;
         sentParts.push(`fit_chase:${fitBucket}`);
@@ -346,10 +416,11 @@ export default async function handler(req, res) {
   } else if (job === 'olahraga') {
     const belumOlahraga = (snap.belum || []).some((r) => /olahraga|fitness|fitnes|gym|sepeda|jalan/i.test(r.kegiatan));
     if (!snap.fromSheet || belumOlahraga) {
+      const plan = getFitnessPlanByDay();
       result = await sendMsg(
         tokOlahraga,
-        `🏋️ *WAKTUNYA OLAHRAGA / FITNESS (${timeWib()} WIB)*\nPilih jenis latihan hari ini (sepedaan & jalan kaki tercatat terpisah, tidak ikut mencentang FITNES):`,
-        { replyMarkup: { inline_keyboard: buildOlahragaKeyboard() } }
+        formatFitnessGuideTelegram(plan, getAppBaseUrl()),
+        { replyMarkup: { inline_keyboard: buildOlahragaKeyboard({ dayIdx: plan.dayIdx }) } }
       );
     } else {
       result = { ok: true, skipped: 'Olahraga sudah HADIR di RUTINITAS' };
