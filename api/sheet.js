@@ -1,5 +1,5 @@
 import { fetchRoutineChart, fetchSheetStatus, isSheetBridgeConfigured, postSheetAction } from './_lib/sheets.js';
-import { getEnv, safeEqual } from './_lib/telegram.js';
+import { getDailyState, getEnv, isRedisConfigured, safeEqual } from './_lib/telegram.js';
 
 export const config = {
   maxDuration: 15,
@@ -57,6 +57,27 @@ export default async function handler(req, res) {
     }
 
     const status = await fetchSheetStatus();
+    if (status.ok && isRedisConfigured()) {
+      try {
+        const dayState = await getDailyState();
+        const resetAt = Number(dayState.wiridResetAt || 0);
+        const updatedAt = Number(dayState.wiridUpdatedAt || 0);
+        if (updatedAt > 0 || resetAt > 0) {
+          const isFreshReset = resetAt > 0 && resetAt === updatedAt;
+          status.wiridResetAt = resetAt;
+          status.wiridUpdatedAt = updatedAt;
+          if (isFreshReset) {
+            status.wiridIstighfar = Number(dayState.wiridIstighfar || 0);
+            status.wiridSholawat = Number(dayState.wiridSholawat || 0);
+            status.wiridTotal = Math.max(Number(dayState.zikir || 0), status.wiridIstighfar, status.wiridSholawat);
+          } else {
+            status.wiridIstighfar = Math.max(Number(status.wiridIstighfar || 0), Number(dayState.wiridIstighfar || 0));
+            status.wiridSholawat = Math.max(Number(status.wiridSholawat || 0), Number(dayState.wiridSholawat || 0));
+            status.wiridTotal = Math.max(Number(status.wiridTotal || 0), Number(dayState.zikir || 0), status.wiridIstighfar, status.wiridSholawat);
+          }
+        }
+      } catch {}
+    }
     return res.status(status.ok ? 200 : 502).json(status);
   }
 

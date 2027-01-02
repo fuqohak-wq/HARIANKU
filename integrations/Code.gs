@@ -183,41 +183,45 @@ function hitungMinumHariIni(ss) {
 
 function readWiridanToday(ss) {
   const sh = ss.getSheetByName(SHEET_WIRIDAN_LOG);
-  if (!sh) return { istighfar: 0, sholawat: 0 };
+  if (!sh) return { istighfar: 0, sholawat: 0, hasTodayRow: false };
   const disp = sh.getDataRange().getDisplayValues();
   const todayIso = fmtDate("yyyy-MM-dd");
   const todayId = fmtDate("dd/MM/yyyy");
   let istighfar = 0;
   let sholawat = 0;
+  let hasTodayRow = false;
   for (let i = 1; i < disp.length; i++) {
     const tgl = String(disp[i][0] || "").trim();
     if (tgl === todayIso || tgl === todayId) {
+      hasTodayRow = true;
       istighfar = Math.max(istighfar, Number(disp[i][1] || 0) || 0);
       sholawat = Math.max(sholawat, Number(disp[i][2] || 0) || 0);
     }
   }
-  return { istighfar, sholawat };
+  return { istighfar, sholawat, hasTodayRow };
 }
 
-function upsertWiridanLog(ss, istighfar, sholawat, total, sourceLabel) {
+function upsertWiridanLog(ss, istighfar, sholawat, total, sourceLabel, isReset) {
   const sh = ensureLogSheet(ss, SHEET_WIRIDAN_LOG, ["Tanggal", "Istighfar", "Sholawat", "Total", "Sumber"]);
   const todayIso = fmtDate("yyyy-MM-dd");
   const disp = sh.getDataRange().getDisplayValues();
+  const inIst = Math.max(0, Number(istighfar || 0) || 0);
+  const inSho = Math.max(0, Number(sholawat || 0) || 0);
+  const inTot = Math.max(0, Number(total || 0) || 0, Math.max(inIst, inSho));
   for (let i = disp.length - 1; i >= 1; i--) {
     const tgl = String(disp[i][0] || "").trim();
     if (tgl === todayIso) {
-      const nextIst = Math.max(Number(disp[i][1] || 0) || 0, Number(istighfar || 0) || 0);
-      const nextSho = Math.max(Number(disp[i][2] || 0) || 0, Number(sholawat || 0) || 0);
-      const nextTot = Math.max(Number(disp[i][3] || 0) || 0, Number(total || 0) || 0, Math.max(nextIst, nextSho));
+      const nextIst = isReset ? inIst : Math.max(Number(disp[i][1] || 0) || 0, inIst);
+      const nextSho = isReset ? inSho : Math.max(Number(disp[i][2] || 0) || 0, inSho);
+      const nextTot = isReset
+        ? inTot
+        : Math.max(Number(disp[i][3] || 0) || 0, inTot, Math.max(nextIst, nextSho));
       sh.getRange(i + 1, 2, 1, 4).setValues([[nextIst, nextSho, nextTot, String(sourceLabel || "sync").slice(0, 40)]]);
       return { istighfar: nextIst, sholawat: nextSho, total: nextTot };
     }
   }
-  const initIst = Math.max(0, Number(istighfar || 0) || 0);
-  const initSho = Math.max(0, Number(sholawat || 0) || 0);
-  const initTot = Math.max(0, Number(total || 0) || 0, Math.max(initIst, initSho));
-  sh.appendRow([todayIso, initIst, initSho, initTot, String(sourceLabel || "sync").slice(0, 40)]);
-  return { istighfar: initIst, sholawat: initSho, total: initTot };
+  sh.appendRow([todayIso, inIst, inSho, inTot, String(sourceLabel || "sync").slice(0, 40)]);
+  return { istighfar: inIst, sholawat: inSho, total: inTot };
 }
 
 function readRoutineChart(ss, limit) {
@@ -401,14 +405,16 @@ function nowWibMinGS() {
 
 /**
  * Tandai HANYA 1 baris RUTINITAS: baris specificRow jika dikirim,
+ * baris paling atas yang belum HADIR (jika preferTopRow=true),
  * atau 1 baris BELUM yang paling dekat dengan jam sekarang.
  */
-function markSingleNextRowByKeywords(ss, keywords, statusValue, specificRow, excludeKeywords) {
+function markSingleNextRowByKeywords(ss, keywords, statusValue, specificRow, excludeKeywords, preferTopRow) {
   const sh = ss.getSheetByName(SHEET_RUTINITAS);
-  if (!sh) return { updated: [], remaining: 0 };
+  if (!sh) return { updated: [], alreadyDone: [], remaining: 0 };
   const vals = sh.getDataRange().getValues();
   const excludes = Array.isArray(excludeKeywords) ? excludeKeywords : [];
   const pendingMatches = [];
+  const alreadyDone = [];
 
   for (let i = 1; i < vals.length; i++) {
     const rowIdx = i + 1;
@@ -433,11 +439,13 @@ function markSingleNextRowByKeywords(ss, keywords, statusValue, specificRow, exc
         const jExc = excludes.some(function (kw) { return jLow.indexOf(kw) !== -1; });
         if (jHit && !jExc && jStat !== "HADIR") rem++;
       }
-      return { updated: [{ row: rowIdx, jam: jam, nama: nama }], remaining: rem };
+      return { updated: [{ row: rowIdx, jam: jam, nama: nama }], alreadyDone: [], remaining: rem };
     }
 
     if (status !== "HADIR") {
       pendingMatches.push({ row: rowIdx, jam: jam, nama: nama, startMin: parseStartMinGS(jam) });
+    } else {
+      alreadyDone.push({ row: rowIdx, jam: jam, nama: nama });
     }
   }
 
@@ -446,32 +454,35 @@ function markSingleNextRowByKeywords(ss, keywords, statusValue, specificRow, exc
     const nama = String(sh.getRange(specificRow, 2).getValue() || "").trim();
     if (nama) {
       sh.getRange(specificRow, 3).setValue(statusValue);
-      return { updated: [{ row: specificRow, nama: nama }], remaining: pendingMatches.length };
+      return { updated: [{ row: specificRow, nama: nama }], alreadyDone: alreadyDone, remaining: pendingMatches.length };
     }
   }
 
   if (pendingMatches.length === 0) {
-    return { updated: [], remaining: 0 };
+    return { updated: [], alreadyDone: alreadyDone, remaining: 0 };
   }
 
-  const nowMin = nowWibMinGS();
-  // Prioritaskan slot yang sudah mulai / paling dekat ke jam sekarang (hindari loncat ke malam saat pagi)
   let chosen = pendingMatches[0];
-  let bestScore = 1e9;
-  for (let k = 0; k < pendingMatches.length; k++) {
-    const p = pendingMatches[k];
-    if (p.startMin === null) continue;
-    const diff = nowMin - p.startMin;
-    const score = diff >= -15 ? Math.abs(diff) : (10000 + Math.abs(diff));
-    if (score < bestScore) {
-      bestScore = score;
-      chosen = p;
+  if (!preferTopRow) {
+    const nowMin = nowWibMinGS();
+    // Prioritaskan slot yang sudah mulai / paling dekat ke jam sekarang
+    let bestScore = 1e9;
+    for (let k = 0; k < pendingMatches.length; k++) {
+      const p = pendingMatches[k];
+      if (p.startMin === null) continue;
+      const diff = nowMin - p.startMin;
+      const score = diff >= -15 ? Math.abs(diff) : (10000 + Math.abs(diff));
+      if (score < bestScore) {
+        bestScore = score;
+        chosen = p;
+      }
     }
   }
 
   sh.getRange(chosen.row, 3).setValue(statusValue);
   return {
     updated: [{ row: chosen.row, jam: chosen.jam, nama: chosen.nama }],
+    alreadyDone: alreadyDone,
     remaining: Math.max(0, pendingMatches.length - 1),
   };
 }
@@ -530,7 +541,8 @@ function doGet(e) {
     });
     const effIstighfar = Math.max(wiridToday.istighfar, zikirHadir ? 1000 : 0);
     const effSholawat = Math.max(wiridToday.sholawat, zikirHadir ? 1000 : 0);
-    const effWiridTotal = Math.max(dashboard.wiridTotal, effIstighfar, effSholawat);
+    const effDashWirid = (wiridToday.hasTodayRow || zikirHadir) ? dashboard.wiridTotal : 0;
+    const effWiridTotal = Math.max(effDashWirid, effIstighfar, effSholawat);
     const chart = readRoutineChart(ss, 30);
     const tugas = readPendingTugas(ss);
     const ceramah = readPendingCeramah(ss);
@@ -699,7 +711,7 @@ function doPost(e) {
         return jsonOut({ ok: true, action, updated, remaining: 0 });
       }
       const reqRow = parseInt(body.rowIndex || 0, 10) || 0;
-      const single = markSingleNextRowByKeywords(ss, ["murojaah", "murajaah"], "HADIR", reqRow, []);
+      const single = markSingleNextRowByKeywords(ss, ["murojaah", "murajaah"], "HADIR", reqRow, [], true);
       return jsonOut({ ok: true, action, updated: single.updated, remaining: single.remaining });
     }
 
@@ -741,36 +753,44 @@ function doPost(e) {
       log.appendRow([todayIso, jamNow, kind.toUpperCase(), detail]);
 
       let updated = [];
+      let alreadyDone = [];
       let fitnessMarked = false;
       const reqRow = parseInt(body.rowIndex || 0, 10) || 0;
       if (reqRow >= 2) {
-        const resRow = markSingleNextRowByKeywords(ss, ["olahraga", "fitness", "fitnes", "gym"], "HADIR", reqRow, []);
+        const resRow = markSingleNextRowByKeywords(ss, ["olahraga", "fitness", "fitnes", "gym"], "HADIR", reqRow, [], true);
         updated = resRow.updated;
+        alreadyDone = resRow.alreadyDone || [];
         fitnessMarked = updated.some(function (u) { return /(fitnes|fitness|gym)/i.test(u.nama); });
       } else if (kind === "fitness") {
         updated = markRowsByKeywords(ss, ["fitnes", "fitness", "gym", "workout"], "HADIR");
         if (updated.length === 0) updated = markRowsByKeywords(ss, ["olahraga"], "HADIR");
         fitnessMarked = true;
       } else if (kind === "sepeda") {
-        const resSp = markSingleNextRowByKeywords(ss, ["sepeda", "gowes", "cycling"], "HADIR", 0, []);
+        const resSp = markSingleNextRowByKeywords(ss, ["sepeda", "gowes", "cycling"], "HADIR", 0, [], true);
         updated = resSp.updated;
-        if (updated.length === 0) {
-          const resOl = markSingleNextRowByKeywords(ss, ["olahraga"], "HADIR", 0, ["fitnes", "fitness", "gym"]);
+        alreadyDone = resSp.alreadyDone || [];
+        if (updated.length === 0 && alreadyDone.length === 0) {
+          const resOl = markSingleNextRowByKeywords(ss, ["olahraga"], "HADIR", 0, ["fitnes", "fitness", "gym"], true);
           updated = resOl.updated;
+          alreadyDone = resOl.alreadyDone || [];
         }
       } else if (kind === "jalan") {
-        const resJl = markSingleNextRowByKeywords(ss, ["jalan", "lari", "jogging", "senam"], "HADIR", 0, ["fitnes", "fitness", "gym"]);
+        const resJl = markSingleNextRowByKeywords(ss, ["jalan kaki", "jalan", "langkah", "5000", "lari", "jogging", "senam"], "HADIR", 0, ["fitnes", "fitness", "gym"], true);
         updated = resJl.updated;
-        if (updated.length === 0) {
-          const resOl = markSingleNextRowByKeywords(ss, ["olahraga"], "HADIR", 0, ["fitnes", "fitness", "gym"]);
+        alreadyDone = resJl.alreadyDone || [];
+        if (updated.length === 0 && alreadyDone.length === 0) {
+          const resOl = markSingleNextRowByKeywords(ss, ["olahraga"], "HADIR", 0, ["fitnes", "fitness", "gym"], true);
           updated = resOl.updated;
+          alreadyDone = resOl.alreadyDone || [];
         }
       } else {
-        const resUm = markSingleNextRowByKeywords(ss, ["olahraga"], "HADIR", 0, ["fitnes", "fitness", "gym"]);
+        const resUm = markSingleNextRowByKeywords(ss, ["olahraga"], "HADIR", 0, ["fitnes", "fitness", "gym"], true);
         updated = resUm.updated;
+        alreadyDone = resUm.alreadyDone || [];
       }
 
-      return jsonOut({ ok: true, action, kind, detail, fitnessMarked, updated });
+      const alreadyHadir = updated.length === 0 && alreadyDone.length > 0;
+      return jsonOut({ ok: true, action, kind, detail, fitnessMarked, updated, alreadyHadir, alreadyDone });
     }
 
     if (action === "sync_minum") {
@@ -781,12 +801,15 @@ function doPost(e) {
     }
 
     if (action === "sync_wiridan") {
+      const isReset = body.reset === true;
       const totalIn = Math.max(0, parseInt(body.total || 0, 10) || 0);
-      const bothComplete = body.bothComplete === true;
+      const bothComplete = !isReset && body.bothComplete === true;
       const istIn = bothComplete ? Math.max(1000, parseInt(body.istighfar || 0, 10) || 0) : Math.max(0, parseInt(body.istighfar || 0, 10) || 0);
       const shoIn = bothComplete ? Math.max(1000, parseInt(body.sholawat || 0, 10) || 0) : Math.max(0, parseInt(body.sholawat || 0, 10) || 0);
-      const savedLog = upsertWiridanLog(ss, istIn, shoIn, totalIn, body.label || "Web");
-      const dashValue = Math.max(totalIn, savedLog.total, savedLog.istighfar, savedLog.sholawat);
+      const savedLog = upsertWiridanLog(ss, istIn, shoIn, totalIn, body.label || "Web", isReset);
+      const dashValue = isReset
+        ? Math.max(totalIn, savedLog.total, savedLog.istighfar, savedLog.sholawat)
+        : Math.max(totalIn, savedLog.total, savedLog.istighfar, savedLog.sholawat);
       const dash = ss.getSheetByName(SHEET_DASHBOARD);
       let cellInfo = { written: false };
       if (dash) {
@@ -806,10 +829,13 @@ function doPost(e) {
       let updated = [];
       if (savedLog.istighfar >= 1000 || savedLog.sholawat >= 1000 || dashValue >= 1000) {
         updated = markRowsByKeywords(ss, ["zikir", "dzikir", "wirid", "sholawat", "istighfar"], "HADIR");
+      } else if (isReset && dashValue === 0) {
+        updated = markRowsByKeywords(ss, ["zikir", "dzikir", "wirid", "sholawat", "istighfar"], "");
       }
       return jsonOut({
         ok: true,
         action,
+        reset: isReset,
         total: dashValue,
         istighfar: savedLog.istighfar,
         sholawat: savedLog.sholawat,

@@ -591,9 +591,21 @@ async function handleBotOlahraga(update, token) {
     const names = Array.isArray(res?.updated) && res.updated.length
       ? res.updated.map((u) => u.nama).join(', ')
       : '';
-    const sheetNote = names
-      ? `✅ Baris RUTINITAS: *${escapeMd(names)}* ➔ *HADIR*`
-      : `📝 Tercatat di *OLAHRAGA_LOG* _(baris FITNES sengaja TIDAK ikut ditandai HADIR)_`;
+    const alreadyNames = Array.isArray(res?.alreadyDone) && res.alreadyDone.length
+      ? res.alreadyDone.map((u) => u.nama).join(', ')
+      : '';
+    let sheetNote = '';
+    if (names) {
+      sheetNote = `✅ Baris RUTINITAS: *${escapeMd(names)}* ➔ *HADIR*`;
+    } else if (res?.alreadyHadir && alreadyNames) {
+      sheetNote = `✅ Baris RUTINITAS: *${escapeMd(alreadyNames)}* sudah *HADIR* hari ini`;
+    } else if (kind === 'jalan') {
+      sheetNote = res
+        ? `📝 Tercatat di *OLAHRAGA_LOG* _(baris JALAN KAKI 5000 LANGKAH belum tertandai — pastikan Code.gs terbaru sudah di-deploy ulang)_`
+        : `📝 Tercatat di Telegram _(jembatan Google Sheet belum merespons)_`;
+    } else {
+      sheetNote = `📝 Tercatat di *OLAHRAGA_LOG* _(baris FITNES sengaja TIDAK ikut ditandai HADIR)_`;
+    }
     const ai = await askGeminiCoach(label, 'HADIR', 'Jenis olahraga dicatat terpisah agar data jujur.');
     await sendMsg(token, `🏅 *${escapeMd(label)} Tercatat!*\n${sheetNote}\n\n${ai}`);
     if (utamaTok && utamaTok !== token) {

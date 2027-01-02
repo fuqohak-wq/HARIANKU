@@ -398,9 +398,22 @@
     const STORAGE_KEY = 'wiridku_state_v1';
     const RING_CIRCUMFERENCE = 2 * Math.PI * 96; // 603.19
 
+    function formatWibKey(dateObj) {
+      try {
+        return new Intl.DateTimeFormat('en-CA', {
+          timeZone: 'Asia/Jakarta',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+        }).format(dateObj || new Date());
+      } catch {
+        const d = dateObj || new Date();
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      }
+    }
+
     function todayKey() {
-      const d = new Date();
-      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      return formatWibKey(new Date());
     }
 
     function formatIdNumber(num) {
@@ -413,6 +426,8 @@
         mode: 'irama', // 'irama' | 'cocok'
         thresholdDb: 6,
         darkMode: false,
+        lastDate: todayKey(),
+        lastResetAt: 0,
         wirids: [
           {
             id: 'istighfar',
@@ -437,13 +452,42 @@
       };
     }
 
+    function ensureDailyReset(st) {
+      const tk = todayKey();
+      if (!st.daily || typeof st.daily !== 'object') st.daily = {};
+      const day = st.daily[tk] && typeof st.daily[tk] === 'object'
+        ? { total: Number(st.daily[tk].total || 0), byId: { ...(st.daily[tk].byId || {}) } }
+        : { total: 0, byId: {} };
+      let changed = false;
+      if (st.lastDate !== tk) {
+        st.lastDate = tk;
+        st.daily[tk] = day;
+        changed = true;
+      } else if (!st.daily[tk]) {
+        st.daily[tk] = day;
+        changed = true;
+      }
+      st.wirids.forEach((w) => {
+        const todayVal = Number(day.byId[w.id] || 0);
+        if (Number(w.count || 0) !== todayVal) {
+          w.count = todayVal;
+          changed = true;
+        }
+      });
+      return changed;
+    }
+
     function loadState() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (!raw) return defaultState();
         const parsed = JSON.parse(raw);
         if (!parsed || !Array.isArray(parsed.wirids) || parsed.wirids.length === 0) return defaultState();
-        return { ...defaultState(), ...parsed };
+        const merged = { ...defaultState(), ...parsed };
+        if (ensureDailyReset(merged)) {
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(merged)); } catch {}
+        }
+        return merged;
       } catch {
         return defaultState();
       }
@@ -481,61 +525,96 @@
     const $ = (id) => document.getElementById(id);
 
     let wiridSyncTimer = null;
+    function getTodayWiridPayload() {
+      ensureDailyReset(state);
+      const tk = todayKey();
+      const day = state.daily[tk] || { total: 0, byId: {} };
+      const byId = day.byId || {};
+      const total = Number(day.total) || 0;
+      const istObj = state.wirids.find((x) => /istigh/i.test(x.id) || /istigh/i.test(x.label));
+      const shoObj = state.wirids.find((x) => /sh[ao]law/i.test(x.id) || /sh[ao]law/i.test(x.label));
+      const istighfar = istObj ? Number(byId[istObj.id] || 0) : 0;
+      const sholawat = shoObj ? Number(byId[shoObj.id] || 0) : 0;
+      const w = getActiveWirid();
+      return { total, istighfar, sholawat, label: w ? w.label : 'Wiridan' };
+    }
+
     function scheduleWiridSheetSync() {
       if (wiridSyncTimer) clearTimeout(wiridSyncTimer);
       wiridSyncTimer = setTimeout(() => {
-        const tk = todayKey();
-        const day = state.daily[tk] || { total: 0, byId: {} };
-        const total = Number(day.total) || 0;
-        const istObj = state.wirids.find((x) => /istigh/i.test(x.id) || /istigh/i.test(x.label));
-        const shoObj = state.wirids.find((x) => /sh[ao]law/i.test(x.id) || /sh[ao]law/i.test(x.label));
-        const istighfar = istObj ? Number((day.byId && day.byId[istObj.id]) || istObj.count || 0) : 0;
-        const sholawat = shoObj ? Number((day.byId && day.byId[shoObj.id]) || shoObj.count || 0) : 0;
-        const w = getActiveWirid();
+        const payload = getTodayWiridPayload();
         fetch('/api/sync-murojaah', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'sync_wiridan', total, istighfar, sholawat, label: w ? w.label : 'Wiridan' }),
+          body: JSON.stringify({ action: 'sync_wiridan', ...payload }),
         }).catch(() => {});
-      }, 1800);
+      }, 1500);
     }
 
     async function pullWiridFromSheet() {
       try {
+        if (ensureDailyReset(state)) {
+          saveState(false);
+          renderAll();
+        }
         const res = await fetch('/api/sheet?action=status', { cache: 'no-store' });
         if (!res.ok) return;
         const data = await res.json();
         if (!data || !data.ok) return;
+
         const serverWirid = Number(data.wiridTotal || 0);
-        const zikirHadir = Array.isArray(data.rows) && data.rows.some((r) => /(zikir|dzikir|wirid)/i.test(String(r.kegiatan || '')) && String(r.status || '').toUpperCase() === 'HADIR');
+        const serverResetAt = Number(data.wiridResetAt || 0);
+        const serverUpdatedAt = Number(data.wiridUpdatedAt || 0);
+        const isFreshReset = serverResetAt > 0 && serverResetAt === serverUpdatedAt;
+        const zikirHadir = !isFreshReset && Array.isArray(data.rows) && data.rows.some((r) => /(zikir|dzikir|wirid)/i.test(String(r.kegiatan || '')) && String(r.status || '').toUpperCase() === 'HADIR');
         const targetIst = Math.max(Number(data.wiridIstighfar || 0), (zikirHadir || serverWirid >= 1000) ? 1000 : 0);
         const targetSho = Math.max(Number(data.wiridSholawat || 0), (zikirHadir || serverWirid >= 1000) ? 1000 : 0);
-        if (!serverWirid && !targetIst && !targetSho) return;
+
         const tk = todayKey();
         if (!state.daily[tk]) state.daily[tk] = { total: 0, byId: {} };
         if (!state.daily[tk].byId) state.daily[tk].byId = {};
         let changed = false;
         const istObj = state.wirids.find((x) => /istigh/i.test(x.id) || /istigh/i.test(x.label));
         const shoObj = state.wirids.find((x) => /sh[ao]law/i.test(x.id) || /sh[ao]law/i.test(x.label));
-        if (istObj && targetIst > Number(state.daily[tk].byId[istObj.id] || 0)) {
-          state.daily[tk].byId[istObj.id] = targetIst;
-          istObj.count = Math.max(Number(istObj.count || 0), targetIst);
+
+        if (serverResetAt > Number(state.lastResetAt || 0)) {
+          state.lastResetAt = serverResetAt;
+          if (istObj) {
+            state.daily[tk].byId[istObj.id] = targetIst;
+            istObj.count = targetIst;
+          }
+          if (shoObj) {
+            state.daily[tk].byId[shoObj.id] = targetSho;
+            shoObj.count = targetSho;
+          }
+          if (targetIst === 0 && targetSho === 0 && serverWirid === 0) {
+            state.wirids.forEach((item) => {
+              state.daily[tk].byId[item.id] = 0;
+              item.count = 0;
+            });
+          }
+          state.daily[tk].total = Math.max(serverWirid, targetIst, targetSho);
           changed = true;
-        }
-        if (shoObj && targetSho > Number(state.daily[tk].byId[shoObj.id] || 0)) {
-          state.daily[tk].byId[shoObj.id] = targetSho;
-          shoObj.count = Math.max(Number(shoObj.count || 0), targetSho);
-          changed = true;
-        }
-        const nextTotal = Math.max(Number(state.daily[tk].total || 0), serverWirid, targetIst, targetSho);
-        if (nextTotal > Number(state.daily[tk].total || 0)) {
-          state.daily[tk].total = nextTotal;
-          changed = true;
+        } else if (serverWirid || targetIst || targetSho) {
+          if (istObj && targetIst > Number(state.daily[tk].byId[istObj.id] || 0)) {
+            state.daily[tk].byId[istObj.id] = targetIst;
+            istObj.count = targetIst;
+            changed = true;
+          }
+          if (shoObj && targetSho > Number(state.daily[tk].byId[shoObj.id] || 0)) {
+            state.daily[tk].byId[shoObj.id] = targetSho;
+            shoObj.count = targetSho;
+            changed = true;
+          }
+          const nextTotal = Math.max(Number(state.daily[tk].total || 0), serverWirid, targetIst, targetSho);
+          if (nextTotal > Number(state.daily[tk].total || 0)) {
+            state.daily[tk].total = nextTotal;
+            changed = true;
+          }
         }
         if (changed) {
           saveState(false);
           renderAll();
-          showToast('Tersinkron dari Telegram/Sheet (Istighfar & Sholawat).');
         }
       } catch {}
     }
@@ -602,7 +681,7 @@
         d.setDate(d.getDate() - 1);
       }
       for (let i = 0; i < 365; i++) {
-        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const key = formatWibKey(d);
         if (days[key] && days[key].total > 0) {
           streak++;
           d.setDate(d.getDate() - 1);
@@ -619,17 +698,20 @@
     }
 
     function incrementWirid(delta = 1, source = 'tap') {
+      ensureDailyReset(state);
       const w = getActiveWirid();
       if (!w) return;
-      const next = Math.max(0, (w.count || 0) + delta);
-      const actualDelta = next - (w.count || 0);
+      const tk = todayKey();
+      if (!state.daily[tk]) state.daily[tk] = { total: 0, byId: {} };
+      if (!state.daily[tk].byId) state.daily[tk].byId = {};
+      const curCount = Number(state.daily[tk].byId[w.id] || 0);
+      const next = Math.max(0, curCount + delta);
+      const actualDelta = next - curCount;
       if (actualDelta === 0) return;
 
       w.count = next;
-      const tk = todayKey();
-      if (!state.daily[tk]) state.daily[tk] = { total: 0, byId: {} };
-      state.daily[tk].total = Math.max(0, (state.daily[tk].total || 0) + actualDelta);
-      state.daily[tk].byId[w.id] = Math.max(0, (state.daily[tk].byId[w.id] || 0) + actualDelta);
+      state.daily[tk].byId[w.id] = next;
+      state.daily[tk].total = Math.max(0, (Number(state.daily[tk].total) || 0) + actualDelta);
       saveState(true);
       renderAll();
 
@@ -1186,12 +1268,33 @@
 
     // Reset
     $('resetBtn').addEventListener('click', () => {
+      ensureDailyReset(state);
       const w = getActiveWirid();
-      openConfirm('Reset Hitungan?', `Hitungan aktif ${w.label} (${formatIdNumber(w.count)}) akan dikembalikan ke 0. Riwayat harian tetap aman.`, () => {
+      openConfirm('Reset Hitungan Hari Ini?', `Hitungan ${w.label} hari ini (${formatIdNumber(w.count)}) akan dikembalikan ke 0 di semua perangkat. Riwayat hari sebelumnya tetap aman.`, async () => {
+        if (wiridSyncTimer) clearTimeout(wiridSyncTimer);
+        const tk = todayKey();
+        if (!state.daily[tk]) state.daily[tk] = { total: 0, byId: {} };
+        if (!state.daily[tk].byId) state.daily[tk].byId = {};
         w.count = 0;
-        saveState();
+        state.daily[tk].byId[w.id] = 0;
+        state.daily[tk].total = Object.values(state.daily[tk].byId).reduce((acc, v) => acc + (Number(v) || 0), 0);
+        state.lastResetAt = Date.now();
+        saveState(false);
         renderAll();
-        showToast(`Hitungan ${w.label} direset ke 0.`);
+        showToast(`Hitungan ${w.label} hari ini direset ke 0.`);
+        const payload = getTodayWiridPayload();
+        try {
+          const resp = await fetch('/api/sync-murojaah', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'sync_wiridan', reset: true, ...payload }),
+          });
+          const data = await resp.json();
+          if (data && data.wiridResetAt) {
+            state.lastResetAt = Number(data.wiridResetAt);
+            saveState(false);
+          }
+        } catch {}
       });
     });
 
@@ -1265,9 +1368,20 @@
       if (typeof fn === 'function') fn();
     });
 
-    // Init
+    // Init & sinkronisasi lintas perangkat + reset otomatis pergantian hari WIB
     renderAll();
     pullWiridFromSheet();
+    window.addEventListener('focus', pullWiridFromSheet);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') pullWiridFromSheet();
+    });
+    window.addEventListener('storage', (e) => {
+      if (e.key === STORAGE_KEY) {
+        state = loadState();
+        renderAll();
+      }
+    });
+    setInterval(pullWiridFromSheet, 30000);
     const params = new URLSearchParams(window.location.search);
     if (params.get('autoStart') === '1') {
       try {

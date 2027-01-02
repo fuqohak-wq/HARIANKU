@@ -253,9 +253,19 @@ export default async function handler(req, res) {
     const rowNames = Array.isArray(sheetRes?.updated) && sheetRes.updated.length
       ? sheetRes.updated.map((u) => u.nama).join(', ')
       : '';
-    const note = rowNames
-      ? `HADIR: *${escapeMd(rowNames)}*`
-      : `Tercatat di *OLAHRAGA_LOG* _(baris FITNES tidak ikut ditandai)_`;
+    const alreadyNames = Array.isArray(sheetRes?.alreadyDone) && sheetRes.alreadyDone.length
+      ? sheetRes.alreadyDone.map((u) => u.nama).join(', ')
+      : '';
+    let note = '';
+    if (rowNames) {
+      note = `HADIR: *${escapeMd(rowNames)}*`;
+    } else if (sheetRes?.alreadyHadir && alreadyNames) {
+      note = `Sudah HADIR: *${escapeMd(alreadyNames)}*`;
+    } else if (kind === 'jalan') {
+      note = `Tercatat di *OLAHRAGA_LOG* _(baris JALAN KAKI 5000 LANGKAH belum tertandai — pastikan Code.gs terbaru sudah di-deploy ulang)_`;
+    } else {
+      note = `Tercatat di *OLAHRAGA_LOG* _(baris FITNES tidak ikut ditandai)_`;
+    }
     if (tokUtama) {
       await sendMsg(tokUtama, `🏋️ *Sinkron Olahraga (${timeWib()} WIB)*\n${escapeMd(state.olahragaDetail)}\n${note}`);
     }
@@ -274,8 +284,9 @@ export default async function handler(req, res) {
   }
 
   if (action === 'sync_wiridan') {
+    const isReset = body.reset === true;
     const total = Math.max(0, parseInt(body.total || 0, 10) || 0);
-    const bothComplete = body.bothComplete === true;
+    const bothComplete = !isReset && body.bothComplete === true;
     const istighfar = bothComplete
       ? Math.max(1000, parseInt(body.istighfar || 0, 10) || 0)
       : Math.max(0, parseInt(body.istighfar || 0, 10) || 0);
@@ -283,11 +294,24 @@ export default async function handler(req, res) {
       ? Math.max(1000, parseInt(body.sholawat || 0, 10) || 0)
       : Math.max(0, parseInt(body.sholawat || 0, 10) || 0);
 
-    state.wiridIstighfar = Math.max(state.wiridIstighfar || 0, istighfar);
-    state.wiridSholawat = Math.max(state.wiridSholawat || 0, sholawat);
-    state.zikir = Math.max(state.zikir || 0, total, state.wiridIstighfar, state.wiridSholawat);
-    const completedNow = state.wiridIstighfar >= 1000 || state.wiridSholawat >= 1000 || state.zikir >= 1000;
-    if (completedNow) state.done.wirid = true;
+    const nowTs = Date.now();
+    if (isReset) {
+      state.wiridIstighfar = istighfar;
+      state.wiridSholawat = sholawat;
+      state.zikir = Math.max(total, istighfar, sholawat);
+      state.wiridResetAt = nowTs;
+      state.wiridUpdatedAt = nowTs;
+      state.done.wirid = state.wiridIstighfar >= 1000 || state.wiridSholawat >= 1000 || state.zikir >= 1000;
+    } else {
+      state.wiridIstighfar = Math.max(state.wiridIstighfar || 0, istighfar);
+      state.wiridSholawat = Math.max(state.wiridSholawat || 0, sholawat);
+      state.zikir = Math.max(state.zikir || 0, total, state.wiridIstighfar, state.wiridSholawat);
+      state.wiridUpdatedAt = nowTs;
+      if (state.wiridIstighfar >= 1000 || state.wiridSholawat >= 1000 || state.zikir >= 1000) {
+        state.done.wirid = true;
+      }
+    }
+    const completedNow = !isReset && (state.wiridIstighfar >= 1000 || state.wiridSholawat >= 1000 || state.zikir >= 1000);
     await saveDailyState(state);
 
     const sheetRes = isSheetBridgeConfigured()
@@ -296,6 +320,7 @@ export default async function handler(req, res) {
           istighfar: state.wiridIstighfar,
           sholawat: state.wiridSholawat,
           bothComplete,
+          reset: isReset,
           label: String(body.label || 'Web').slice(0, 40),
         })
       : null;
@@ -312,9 +337,12 @@ export default async function handler(req, res) {
     return res.status(200).json({
       ok: true,
       action,
+      reset: isReset,
       total: state.zikir,
       istighfar: state.wiridIstighfar,
       sholawat: state.wiridSholawat,
+      wiridResetAt: state.wiridResetAt || 0,
+      wiridUpdatedAt: state.wiridUpdatedAt || nowTs,
       completed: completedNow,
       sheet: sheetRes,
     });
@@ -322,14 +350,26 @@ export default async function handler(req, res) {
 
   if (action === 'sync_hp') {
     const delta = Math.max(0, Math.round(Number(body.delta || 0)));
-    const source = String(body.source || (delta > 0 ? 'macrodroid' : 'web')).slice(0, 40);
+    const source = String(body.source || (delta > 0 ? 'macrodroid' : 'manual')).slice(0, 40);
+    // Web tracker produktif tidak boleh dihitung sebagai waktu bermain HP
+    if (source === 'web-auto' && !body.requestAdvice) {
+      return res.status(200).json({
+        ok: true,
+        action,
+        ignored: true,
+        minutes: Number(state.hpMinutes) || 0,
+        reason: 'Membuka web tracker produktif tidak dihitung sebagai waktu bermain HP.',
+      });
+    }
     const minutes = delta > 0
       ? Math.max(0, (Number(state.hpMinutes) || 0) + delta)
-      : Math.max(Number(state.hpMinutes) || 0, Math.round(Number(body.minutes || 0)));
+      : (source === 'web-auto'
+        ? Math.max(0, Number(state.hpMinutes) || 0)
+        : Math.max(Number(state.hpMinutes) || 0, Math.round(Number(body.minutes || 0))));
     state.hpMinutes = minutes;
 
     let sheetRes = null;
-    if (isSheetBridgeConfigured()) {
+    if (isSheetBridgeConfigured() && source !== 'web-auto') {
       sheetRes = await postSheetAction('sync_hp', { minutes, source });
     }
 

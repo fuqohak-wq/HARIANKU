@@ -1476,14 +1476,16 @@ function bacaWiridanHariIni() {
     const raw = localStorage.getItem("wiridku_state_v1");
     if (!raw) return { todayTotal: 0, activeCount: 0, activeTarget: 1000, activeLabel: "Istighfar" };
     const st = JSON.parse(raw);
-    const d = new Date();
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    const todayTotal = (st.daily && st.daily[key] && Number(st.daily[key].total)) || 0;
+    const key = todayWiridKey();
+    const dayObj = (st.daily && st.daily[key]) || { total: 0, byId: {} };
+    const byId = dayObj.byId || {};
+    const todayTotal = Number(dayObj.total || 0);
     const list = Array.isArray(st.wirids) ? st.wirids : [];
-    const active = list.find((w) => w.id === st.activeId) || list[0] || { count: 0, target: 1000, label: "Istighfar" };
+    const active = list.find((w) => w.id === st.activeId) || list[0] || { id: "istighfar", count: 0, target: 1000, label: "Istighfar" };
+    const activeCount = Number(byId[active.id] || 0);
     return {
       todayTotal,
-      activeCount: Number(active.count || 0),
+      activeCount,
       activeTarget: Number(active.target || 1000),
       activeLabel: String(active.label || "Istighfar"),
     };
@@ -1507,10 +1509,13 @@ function segarkanKartuWiridan() {
 }
 
 window.addEventListener("storage", (e) => {
-  if (e.key === "wiridku_state_v1") segarkanKartuWiridan();
+  if (e.key === "wiridku_state_v1") {
+    segarkanKartuWiridan();
+    if (typeof renderInlineWiridBar === "function") renderInlineWiridBar();
+  }
 });
-window.addEventListener("pageshow", segarkanKartuWiridan);
-window.addEventListener("focus", segarkanKartuWiridan);
+window.addEventListener("pageshow", () => { segarkanKartuWiridan(); if (typeof muatStatusSheetTerpadu === "function") muatStatusSheetTerpadu(); });
+window.addEventListener("focus", () => { segarkanKartuWiridan(); if (typeof muatStatusSheetTerpadu === "function") muatStatusSheetTerpadu(); });
 document.addEventListener("DOMContentLoaded", segarkanKartuWiridan);
 
 let remoteValidAdvices = [];
@@ -1838,14 +1843,16 @@ async function muatStatusSheetTerpadu() {
       currentMoodStatus = `${st} (${data.moodScore})`;
     }
 
-    // 2. Sinkron nilai HP dari Sheet jika lebih besar (mis. dari MacroDroid/Tasker Android)
-    const serverHp = Number(data.hpMinutes || 0);
-    const hpState = loadHpState();
-    if (serverHp > hpState.minutes) {
-      hpState.minutes = serverHp;
-      hpState.seconds = serverHp * 60;
-      saveHpState(hpState);
-      renderHpUI(hpState);
+    // 2. Sinkron nilai HP dari Sheet (otoritatif dari MacroDroid/Tasker — web tracker ini tidak dihitung)
+    if (typeof data.hpMinutes === "number" && isFinite(data.hpMinutes)) {
+      const serverHp = Math.max(0, Math.round(data.hpMinutes));
+      const hpState = loadHpState();
+      if (serverHp !== hpState.minutes) {
+        hpState.minutes = serverHp;
+        hpState.seconds = serverHp * 60;
+        saveHpState(hpState);
+        renderHpUI(hpState);
+      }
     }
 
     // 3. Sinkron minum dari Sheet jika lebih segar
@@ -1855,28 +1862,52 @@ async function muatStatusSheetTerpadu() {
       if (data.minum > curAir && airEl) airEl.innerText = data.minum;
     }
 
-    // 4. Sinkron dua arah Wiridan (Istighfar & Sholawat) lintas perangkat & Telegram Cincin
+    // 4. Sinkron dua arah Wiridan (Istighfar & Sholawat) lintas perangkat & reset harian WIB
     const serverWirid = Number(data.wiridTotal || 0);
     const serverIst = Number(data.wiridIstighfar || 0);
     const serverSho = Number(data.wiridSholawat || 0);
-    const zikirHadir = Array.isArray(data.rows) && data.rows.some((r) => /(zikir|dzikir|wirid)/i.test(String(r.kegiatan || "")) && String(r.status || "").toUpperCase() === "HADIR");
+    const serverResetAt = Number(data.wiridResetAt || 0);
+    const serverUpdatedAt = Number(data.wiridUpdatedAt || 0);
+    const isFreshReset = serverResetAt > 0 && serverResetAt === serverUpdatedAt;
+    const zikirHadir = !isFreshReset && Array.isArray(data.rows) && data.rows.some((r) => /(zikir|dzikir|wirid)/i.test(String(r.kegiatan || "")) && String(r.status || "").toUpperCase() === "HADIR");
     const targetIst = Math.max(serverIst, (zikirHadir || serverWirid >= 1000) ? 1000 : 0);
     const targetSho = Math.max(serverSho, (zikirHadir || serverWirid >= 1000) ? 1000 : 0);
-    if (serverWirid > 0 || targetIst > 0 || targetSho > 0) {
-      const stW = loadFullWiridState();
-      const tk = todayWiridKey();
-      if (!stW.daily[tk]) stW.daily[tk] = { total: 0, byId: {} };
-      let changedW = false;
-      const istObj = stW.wirids.find((x) => /istigh/i.test(x.id) || /istigh/i.test(x.label));
-      const shoObj = stW.wirids.find((x) => /sh[ao]law/i.test(x.id) || /sh[ao]law/i.test(x.label));
+
+    const stW = loadFullWiridState();
+    const tk = todayWiridKey();
+    if (!stW.daily[tk]) stW.daily[tk] = { total: 0, byId: {} };
+    if (!stW.daily[tk].byId) stW.daily[tk].byId = {};
+    let changedW = false;
+    const istObj = stW.wirids.find((x) => /istigh/i.test(x.id) || /istigh/i.test(x.label));
+    const shoObj = stW.wirids.find((x) => /sh[ao]law/i.test(x.id) || /sh[ao]law/i.test(x.label));
+
+    if (serverResetAt > Number(stW.lastResetAt || 0)) {
+      stW.lastResetAt = serverResetAt;
+      if (istObj) {
+        stW.daily[tk].byId[istObj.id] = targetIst;
+        istObj.count = targetIst;
+      }
+      if (shoObj) {
+        stW.daily[tk].byId[shoObj.id] = targetSho;
+        shoObj.count = targetSho;
+      }
+      if (targetIst === 0 && targetSho === 0 && serverWirid === 0) {
+        stW.wirids.forEach((item) => {
+          stW.daily[tk].byId[item.id] = 0;
+          item.count = 0;
+        });
+      }
+      stW.daily[tk].total = Math.max(serverWirid, targetIst, targetSho);
+      changedW = true;
+    } else if (serverWirid > 0 || targetIst > 0 || targetSho > 0) {
       if (istObj && targetIst > Number(stW.daily[tk].byId[istObj.id] || 0)) {
         stW.daily[tk].byId[istObj.id] = targetIst;
-        istObj.count = Math.max(Number(istObj.count || 0), targetIst);
+        istObj.count = targetIst;
         changedW = true;
       }
       if (shoObj && targetSho > Number(stW.daily[tk].byId[shoObj.id] || 0)) {
         stW.daily[tk].byId[shoObj.id] = targetSho;
-        shoObj.count = Math.max(Number(shoObj.count || 0), targetSho);
+        shoObj.count = targetSho;
         changedW = true;
       }
       const nextDailyTotal = Math.max(
@@ -1889,11 +1920,11 @@ async function muatStatusSheetTerpadu() {
         stW.daily[tk].total = nextDailyTotal;
         changedW = true;
       }
-      if (changedW) {
-        try { localStorage.setItem(WIRID_KEY, JSON.stringify(stW)); } catch {}
-        segarkanKartuWiridan();
-        renderInlineWiridBar();
-      }
+    }
+    if (changedW) {
+      try { localStorage.setItem(WIRID_KEY, JSON.stringify(stW)); } catch {}
+      segarkanKartuWiridan();
+      renderInlineWiridBar();
     }
 
     // 5. Sinkron badge Tugas, Ceramah, dan Kampus lintas semua perangkat (otoritatif — tidak tertimpa cache lama)!
@@ -1930,8 +1961,42 @@ let inlineWiridLastCount = 0;
 let inlineWiridSyncTimer = null;
 
 function todayWiridKey() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Jakarta",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+  } catch {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+}
+
+function ensureWiridDailyReset(st) {
+  const tk = todayWiridKey();
+  if (!st.daily || typeof st.daily !== "object") st.daily = {};
+  const day = st.daily[tk] && typeof st.daily[tk] === "object"
+    ? { total: Number(st.daily[tk].total || 0), byId: { ...(st.daily[tk].byId || {}) } }
+    : { total: 0, byId: {} };
+  let changed = false;
+  if (st.lastDate !== tk) {
+    st.lastDate = tk;
+    st.daily[tk] = day;
+    changed = true;
+  } else if (!st.daily[tk]) {
+    st.daily[tk] = day;
+    changed = true;
+  }
+  st.wirids.forEach((w) => {
+    const todayVal = Number(day.byId[w.id] || 0);
+    if (Number(w.count || 0) !== todayVal) {
+      w.count = todayVal;
+      changed = true;
+    }
+  });
+  return changed;
 }
 
 function loadFullWiridState() {
@@ -1940,6 +2005,8 @@ function loadFullWiridState() {
     mode: "irama",
     thresholdDb: 6,
     darkMode: false,
+    lastDate: todayWiridKey(),
+    lastResetAt: 0,
     wirids: [
       { id: "istighfar", label: "Istighfar", arabic: "أَسْتَغْفِرُ اللَّهَ الْعَظِيمَ", latin: "Astaghfirullahal 'azhim", target: 1000, count: 0, samples: [] },
       { id: "shalawat", label: "Shalawat", arabic: "صَلَّى اللَّهُ عَلَى مُحَمَّدٍ", latin: "Shollallahu 'ala Muhammad", target: 1000, count: 0, samples: [] },
@@ -1951,7 +2018,11 @@ function loadFullWiridState() {
     if (!raw) return def;
     const parsed = JSON.parse(raw);
     if (!parsed || !Array.isArray(parsed.wirids) || !parsed.wirids.length) return def;
-    return { ...def, ...parsed };
+    const merged = { ...def, ...parsed };
+    if (ensureWiridDailyReset(merged)) {
+      try { localStorage.setItem(WIRID_KEY, JSON.stringify(merged)); } catch {}
+    }
+    return merged;
   } catch {
     return def;
   }
@@ -1970,24 +2041,27 @@ function scheduleWiridSyncDashboard(total, label, istighfar = 0, sholawat = 0) {
 
 function incrementInlineWirid(delta = 1) {
   const st = loadFullWiridState();
+  ensureWiridDailyReset(st);
   const w = st.wirids.find((x) => x.id === st.activeId) || st.wirids[0];
   if (!w) return;
-  const next = Math.max(0, (Number(w.count) || 0) + delta);
-  const diff = next - (Number(w.count) || 0);
-  if (diff === 0) return;
-  w.count = next;
   const tk = todayWiridKey();
   if (!st.daily[tk]) st.daily[tk] = { total: 0, byId: {} };
-  st.daily[tk].total = Math.max(0, (st.daily[tk].total || 0) + diff);
-  st.daily[tk].byId[w.id] = Math.max(0, (st.daily[tk].byId[w.id] || 0) + diff);
+  if (!st.daily[tk].byId) st.daily[tk].byId = {};
+  const curCount = Number(st.daily[tk].byId[w.id] || 0);
+  const next = Math.max(0, curCount + delta);
+  const diff = next - curCount;
+  if (diff === 0) return;
+  w.count = next;
+  st.daily[tk].byId[w.id] = next;
+  st.daily[tk].total = Math.max(0, (Number(st.daily[tk].total) || 0) + diff);
   try { localStorage.setItem(WIRID_KEY, JSON.stringify(st)); } catch {}
   if (navigator.vibrate) navigator.vibrate(w.count === w.target ? [60, 40, 80] : 18);
   segarkanKartuWiridan();
   renderInlineWiridBar();
   const istObj = st.wirids.find((x) => /istigh/i.test(x.id) || /istigh/i.test(x.label));
   const shoObj = st.wirids.find((x) => /sh[ao]law/i.test(x.id) || /sh[ao]law/i.test(x.label));
-  const istCnt = istObj ? Number(st.daily[tk].byId[istObj.id] || istObj.count || 0) : 0;
-  const shoCnt = shoObj ? Number(st.daily[tk].byId[shoObj.id] || shoObj.count || 0) : 0;
+  const istCnt = istObj ? Number(st.daily[tk].byId[istObj.id] || 0) : 0;
+  const shoCnt = shoObj ? Number(st.daily[tk].byId[shoObj.id] || 0) : 0;
   scheduleWiridSyncDashboard(st.daily[tk].total, w.label, istCnt, shoCnt);
 }
 
@@ -2198,17 +2272,17 @@ function renderHpUI(st) {
   if (sub) {
     sub.innerText = mins >= 120
       ? "Melewati batas harian — letakkan HP & istirahat mata."
-      : (mins >= 60 ? `Sisa kuota nyaman ${Math.max(0, HP_LIMIT_MIN - mins)} mnt hari ini.` : "Otomatis aktif saat layar terbuka • sinkron ke DASHBOARD");
+      : (mins >= 60 ? `Sisa kuota nyaman ${Math.max(0, HP_LIMIT_MIN - mins)} mnt (web ini tidak dihitung).` : "Khusus TikTok/YT/WA via MacroDroid • web ini tidak dihitung");
   }
 }
 
-async function syncHpKeServer(minutes, forceAdvice = false) {
+async function syncHpKeServer(minutes, forceAdvice = false, source = "manual") {
   hpLastSyncedMin = minutes;
   try {
     const res = await fetch("/api/sync-murojaah", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "sync_hp", minutes, source: "web-auto", requestAdvice: forceAdvice }),
+      body: JSON.stringify({ action: "sync_hp", minutes, source, requestAdvice: forceAdvice }),
     });
     const data = await res.json();
     if (data && data.advice) {
@@ -2250,48 +2324,23 @@ function salinWebhookHp() {
 }
 
 function initHpAutoTracker() {
-  let st = loadHpState();
+  // Membuka web tracker ini dianggap PRODUKTIF, sehingga TIDAK dihitung sebagai waktu bermain HP.
+  // Nilai menit HP disinkronkan dari MacroDroid/Tasker (TikTok, YouTube, WA, IG, dll.) via Google Sheet.
+  const st = loadHpState();
   renderHpUI(st);
-  hpLastTickMs = Date.now();
-
-  setInterval(() => {
-    const now = Date.now();
-    const deltaSec = Math.min(30, Math.max(0, Math.round((now - hpLastTickMs) / 1000)));
-    hpLastTickMs = now;
-    if (document.visibilityState !== "visible") return;
-    st = loadHpState();
-    st.seconds = (st.seconds || 0) + deltaSec;
-    const newMin = Math.floor(st.seconds / 60);
-    const minChanged = newMin !== st.minutes;
-    st.minutes = newMin;
-    saveHpState(st);
-    if (minChanged) {
-      renderHpUI(st);
-      const hitThreshold = [60, 90, 120, 180].some((t) => newMin >= t && !(st.warned || []).includes(t));
-      if (hitThreshold) {
-        if (!Array.isArray(st.warned)) st.warned = [];
-        [60, 90, 120, 180].forEach((t) => { if (newMin >= t && !st.warned.includes(t)) st.warned.push(t); });
-        saveHpState(st);
-        syncHpKeServer(newMin, true);
-      } else if (newMin - hpLastSyncedMin >= 3) {
-        syncHpKeServer(newMin, false);
-      }
-    }
-  }, 15000);
-
-  window.addEventListener("pagehide", () => {
-    const cur = loadHpState();
-    if (cur.minutes > 0 && cur.minutes !== hpLastSyncedMin && navigator.sendBeacon) {
-      const blob = new Blob([JSON.stringify({ action: "sync_hp", minutes: cur.minutes, source: "web-auto" })], { type: "application/json" });
-      navigator.sendBeacon("/api/sync-murojaah", blob);
-    }
-  });
 }
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") {
+    segarkanKartuWiridan();
+    muatStatusSheetTerpadu();
+  }
+});
 
 document.addEventListener("DOMContentLoaded", () => {
   initHpAutoTracker();
   muatStatusSheetTerpadu();
-  setInterval(muatStatusSheetTerpadu, 90000);
+  setInterval(muatStatusSheetTerpadu, 60000);
 });
 </script>
 
@@ -2340,13 +2389,13 @@ document.addEventListener("DOMContentLoaded", () => {
       <button type="button" onclick="tutupModalHp()" class="text-slate-400 hover:text-slate-700 font-bold text-sm px-1">✕</button>
     </div>
     <p class="text-[11px] text-slate-600 leading-relaxed">
-      <strong>Penting:</strong> Karena aturan keamanan Android/browser, versi web saja <strong>hanya bisa menghitung</strong> waktu saat aplikasi ini sedang terbuka — <strong>belum bisa</strong> otomatis membaca TikTok, WhatsApp, Email, atau YouTube tanpa bantuan aplikasi Android.
+      <strong>Produktif ≠ Main HP:</strong> Membuka web tracker ini <strong>tidak dihitung</strong> sebagai waktu bermain HP. Penghitung di sini khusus mencatat aplikasi hiburan seperti <strong>TikTok, YouTube, WhatsApp, IG</strong> melalui bantuan <strong>MacroDroid</strong> di Android.
     </p>
     <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-2.5 space-y-1.5">
-      <p class="text-[10px] font-extrabold text-indigo-800">Hitung OTOMATIS Semua Aplikasi (TikTok / WA / Email / Layar HP)</p>
+      <p class="text-[10px] font-extrabold text-indigo-800">Hitung OTOMATIS Khusus Aplikasi Hiburan (TikTok / YT / WA / IG)</p>
       <ol class="text-[10px] text-indigo-700 leading-snug list-decimal pl-4 space-y-0.5">
         <li>Pasang <strong>MacroDroid</strong> (gratis di Play Store).</li>
-        <li>Trigger: <em>Regular Interval</em> setiap <strong>1 menit</strong> + Constraint: <em>Screen On</em> (atau pilih aplikasi TikTok, WA, Email, IG, YT).</li>
+        <li>Trigger: <em>Regular Interval</em> setiap <strong>1 menit</strong> + Constraint: <em>Application in foreground</em> (pilih TikTok, YouTube, WA, IG, dll. — jangan pilih browser tracker ini).</li>
         <li>Action: <em>HTTP Request (POST)</em> ke URL di bawah dengan body JSON:</li>
       </ol>
       <code class="block text-[9px] bg-white border border-indigo-200 rounded-lg px-2 py-1 font-mono text-indigo-900">{"action":"sync_hp","delta":1,"source":"macrodroid"}</code>
@@ -2356,7 +2405,7 @@ document.addEventListener("DOMContentLoaded", () => {
       </div>
       <p class="text-[9px] text-indigo-600 leading-snug">Otomatis terakumulasi ke <code>DASHBOARD!B9</code> &amp; Telegram memberi peringatan di menit <strong>60 / 90 / 120 / 180</strong>.</p>
     </div>
-    <button type="button" onclick="syncHpKeServer(loadHpState().minutes, true)" class="w-full bg-amber-500 hover:bg-amber-600 text-white font-black text-xs py-2 rounded-xl transition">💬 Minta Nasehat HP Sekarang</button>
+    <button type="button" onclick="syncHpKeServer(loadHpState().minutes, true, 'manual-advice')" class="w-full bg-amber-500 hover:bg-amber-600 text-white font-black text-xs py-2 rounded-xl transition">💬 Minta Nasehat HP Sekarang</button>
   </div>
 </div>
 </body>
